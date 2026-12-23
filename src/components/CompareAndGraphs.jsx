@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy } from '@phosphor-icons/react';
 import { buildSessionComparison, computeSessionEffortScore, getMovementTimeline } from '../lib/analytics.js';
+import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import ShareCardButton from './ShareCardButton.jsx';
 
@@ -374,28 +375,31 @@ export default function CompareAndGraphs({
               <div className="compare-row">
                 <div className="compare-row-top">
                   <div className="compare-row-title">
-                    <span className="compare-name">{row.name}</span>
+                    <span className="compare-name">{getShortExerciseName(row.name)}</span>
                     {row.isPr && <span className="pr-pill">PR</span>}
                   </div>
-                  <div className="compare-row-metrics">
-                    <Sparkline points={sparkPoints} improved={row.isImproved} declined={row.isDeclined} />
-                    <span className={`delta ${row.isImproved ? 'good' : row.isDeclined ? 'bad' : 'neutral'}`}>
-                      {row.isImproved && <ArrowUp size={13} aria-hidden="true" />}
-                      {row.isDeclined && <ArrowDown size={13} aria-hidden="true" />}
-                      {!row.isImproved && !row.isDeclined && <Minus size={13} aria-hidden="true" />}
-                      {row.deltaText}
-                      {row.pctText ? ` (${row.pctText})` : ''}
-                    </span>
-                  </div>
+                  {comparison.previousSession && (
+                    <div className="compare-row-metrics">
+                      <Sparkline points={sparkPoints} improved={row.isImproved} declined={row.isDeclined} />
+                      <span className={`delta ${row.isImproved ? 'good' : row.isDeclined ? 'bad' : 'neutral'}`}>
+                        {row.isImproved && <ArrowUp size={13} aria-hidden="true" />}
+                        {row.isDeclined && <ArrowDown size={13} aria-hidden="true" />}
+                        {!row.isImproved && !row.isDeclined && <Minus size={13} aria-hidden="true" />}
+                        {row.deltaText}
+                        {row.pctText ? ` (${row.pctText})` : ''}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="compare-row-sub">
-                  <span className="muted num">
-                    Prev: {row.prevText}
-                    {row.prevDate ? ` (${row.prevDate})` : ''}
-                  </span>
+                  {row.prevDate && (
+                    <span className="muted num">
+                      Prev: {row.prevText} ({row.prevDate})
+                    </span>
+                  )}
                   <span className="num compare-latest">
-                    Now: <strong>{row.latestText}</strong>
+                    {row.prevDate ? 'Now: ' : ''}<strong>{row.latestText}</strong>
                   </span>
                 </div>
 

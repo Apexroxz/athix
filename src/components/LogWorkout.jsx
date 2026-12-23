@@ -16,7 +16,7 @@ import {
   parseTimeToSeconds,
 } from '../lib/modalities.js';
 import { parseCrossFitScore, parseRawSetsInput, parseWorkoutPlan } from '../lib/workoutParser.js';
-import { getExerciseSubstitutes, searchExerciseCatalog, resolveMovementName } from '../lib/exerciseCatalog.js';
+import { getExerciseSubstitutes, getFocusStarterLifts, getShortExerciseName, searchExerciseCatalog, resolveMovementName } from '../lib/exerciseCatalog.js';
 import { computeOverloadSuggestion } from '../lib/gymClassifier.js';
 
 const LIFTING_MODS = ['weightlifting', 'hypertrophy', 'calisthenics'];
@@ -314,8 +314,12 @@ export default function LogWorkout({
   const [openNoteRows, setOpenNoteRows] = useState({});
   const [actionSheetIndex, setActionSheetIndex] = useState(null);
   const [partialSavePrompt, setPartialSavePrompt] = useState(null);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [keypadTarget, setKeypadTarget] = useState(null);
   const [plateCalcWeight, setPlateCalcWeight] = useState(null);
   const actionSheetRef = useRef(null);
+  const sessionMenuRef = useRef(null);
+  const keypadDialogRef = useRef(null);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [items, setItems] = useState([]);
@@ -550,14 +554,49 @@ export default function LogWorkout({
     if (actionSheetIndex === null && dlg.open) dlg.close();
   }, [actionSheetIndex]);
 
-  const swapResults = useMemo(() => searchExerciseCatalog(swapQuery, 8), [swapQuery]);
+  useEffect(() => {
+    const dlg = sessionMenuRef.current;
+    if (!dlg) return;
+    if (sessionMenuOpen && !dlg.open) dlg.showModal();
+    if (!sessionMenuOpen && dlg.open) dlg.close();
+  }, [sessionMenuOpen]);
+
+  useEffect(() => {
+    const dlg = keypadDialogRef.current;
+    if (!dlg) return;
+    if (keypadTarget !== null && !dlg.open) dlg.showModal();
+    if (keypadTarget === null && dlg.open) dlg.close();
+  }, [keypadTarget]);
+
+  const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
+  const recentPickerLifts = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const s of sortedPrevCompleted) {
+      for (const it of s.items || []) {
+        const key = (it.name || '').toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push({ id: it.canonicalId || key, name: it.name, category: it.itemModality || s.modality });
+        if (out.length >= 4) return out;
+      }
+    }
+    return out;
+  }, [sortedPrevCompleted]);
+
+  const swapResults = useMemo(() => {
+    if (swapQuery.trim()) return searchExerciseCatalog(swapQuery, 8);
+    const focusLifts = getFocusStarterLifts(athleteProfile?.focuses || athleteProfile?.focus);
+    const recentNames = new Set(recentPickerLifts.map((r) => r.name.toLowerCase()));
+    return [...recentPickerLifts, ...focusLifts.filter((f) => !recentNames.has(f.name.toLowerCase()))].slice(0, 8);
+  }, [swapQuery, recentPickerLifts, athleteProfile]);
+
   const swapSubstitutes = useMemo(() => {
     if (exercisePicker?.mode !== 'swap' || swapQuery.trim()) return [];
     const targetName = items[exercisePicker.index]?.name;
     return targetName ? getExerciseSubstitutes(targetName, 4) : [];
   }, [exercisePicker, swapQuery, items]);
   const suggestedNext = useMemo(() => getSuggestedNextDay(activeProgram, allSessions), [activeProgram, allSessions]);
-  const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
 
   function getPickerPrevHint(name, canonicalId) {
     for (const ps of sortedPrevCompleted) {
@@ -1064,7 +1103,7 @@ export default function LogWorkout({
   }
 
   return (
-    <section aria-labelledby="today-heading">
+    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '4.5rem' : undefined }}>
       {clockMode && (
         <div className="pinned-rest-bar" role="status" aria-live="polite">
           <span className="num" style={{ fontWeight: 700 }}>
@@ -1079,98 +1118,52 @@ export default function LogWorkout({
       )}
 
       {restSecondsLeft > 0 && (
-        <div className="pinned-rest-bar" role="status" aria-live="polite">
-          <span>REST · {formatSecondsToTime(restSecondsLeft)}</span>
-          <button type="button" onClick={() => startRestTimer(0)}>
-            Stop
-          </button>
+        <div className="docked-rest-bar" role="status" aria-live="polite">
+          <div>
+            <div className="small" style={{ color: '#C5CAD8', lineHeight: 1.1 }}>Rest</div>
+            <div className="num" style={{ fontSize: '1.75rem', lineHeight: 1 }}>{formatSecondsToTime(restSecondsLeft)}</div>
+          </div>
+          <div className="toolbar" style={{ gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: '#2A3248', color: '#FFFFFF' }}
+              onClick={() => startRestTimer(restSecondsLeft + 30)}
+            >
+              +30 s
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: '#F5C518', color: '#0E1424' }}
+              onClick={() => startRestTimer(0)}
+            >
+              Skip
+            </button>
+          </div>
         </div>
       )}
 
-      <div className="sheet-header">
+      <div className="sheet-header" style={{ marginBlockEnd: '0.75rem' }}>
         <div>
           <h2 id="today-heading" className="sheet-title">
             {displayTitle}
           </h2>
           <p className="small muted">
-            {editingSession
-              ? 'Editing saved session'
-              : freestyleMode
-              ? 'No plan · Tracks every movement against history'
-              : activeProgram.name}{' '}
-            · {isHybridSession ? `Hybrid (${activeDisciplines.length} disciplines)` : dayMeta.label}
+            {completedCount}/{items.length} done · {isHybridSession ? `Hybrid (${activeDisciplines.length})` : dayMeta.label}
+            {status === 'deload' ? ' · Light Day' : ''}
           </p>
         </div>
 
-        <div className="toolbar">
-          {!editingSession && (freestyleMode || !items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done))) && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={async () => {
-                if (freestyleMode && items.length > 0) {
-                  skipDraftSaveRef.current = true;
-                  await db.drafts.delete(draftKey).catch(() => {});
-                  setItems([]);
-                }
-                setFreestyleMode(false);
-                setSessionStarted(false);
-              }}
-            >
-              {freestyleMode && items.length > 0 ? 'Discard' : 'Back'}
-            </button>
-          )}
-          <label className="btn btn-ghost btn-sm" style={{ cursor: 'pointer' }} title="Attach treadmill, dumbbell, or workout photo">
-            <Camera size={15} weight="duotone" aria-hidden="true" />
-            <span>{photos.length > 0 ? `+Photo (${photos.length})` : 'Photo'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (!file) return;
-                try {
-                  const compressed = await compressImageFile(file);
-                  setPhotos((prev) => [...prev, compressed]);
-                  onNotify('Photo attached to session (hidden until viewed).');
-                } catch (err) {
-                  onNotify(err.message || 'Could not attach photo.');
-                }
-              }}
-            />
-          </label>
-          {photos.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              aria-expanded={showPhotos}
-              onClick={() => setShowPhotos((v) => !v)}
-            >
-              {showPhotos ? 'Hide Photos' : `View (${photos.length})`}
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Change workout date (currently ${localDate})`}
-            onClick={() => setCalendarOpen(true)}
-          >
-            <Calendar size={15} aria-hidden="true" />
-            <span>{formatFriendlyDate(localDate)}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-expanded={showOptions}
-            onClick={() => setShowOptions((v) => !v)}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            Options
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn"
+          aria-label="Session tools, rest timer, and options"
+          style={{ minInlineSize: '48px', minBlockSize: '48px', padding: '0.5rem' }}
+          onClick={() => setSessionMenuOpen(true)}
+        >
+          <DotsThree size={22} weight="bold" aria-hidden="true" />
+        </button>
       </div>
 
       {showPhotos && photos.length > 0 && (
@@ -1188,145 +1181,6 @@ export default function LogWorkout({
               </button>
             </div>
           ))}
-        </div>
-      )}
-
-      {!editingSession && (
-        <div className="day-strip" role="group" aria-label="Program days">
-          {days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
-              onClick={() => {
-                setFreestyleMode(false);
-                setSelectedDayId(d.id);
-              }}
-            >
-              {d.title}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`seg-btn ${freestyleMode ? 'active' : ''}`}
-            onClick={() => setFreestyleMode(true)}
-          >
-            Freestyle
-          </button>
-        </div>
-      )}
-
-      <div className="utility-bar">
-        <div className="toolbar" style={{ gap: '0.45rem' }}>
-          <Timer size={14} aria-hidden="true" />
-          {restSecondsLeft > 0 ? (
-            <>
-              <strong className="num" style={{ color: 'var(--text)' }}>
-                Rest {formatSecondsToTime(restSecondsLeft)}
-              </strong>
-              <button type="button" className="text-link" onClick={() => startRestTimer(0)}>
-                Stop
-              </button>
-            </>
-          ) : (
-            <>
-              <span>Auto-rest:</span>
-              {[60, 90, 120].map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  className="text-link"
-                  style={{ color: restPresetSec === sec ? 'var(--text)' : undefined, fontWeight: restPresetSec === sec ? 700 : 500 }}
-                  onClick={() => {
-                    setRestPresetSec(sec);
-                    startRestTimer(sec);
-                  }}
-                >
-                  {sec === 120 ? '2m' : `${sec}s`}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="text-link"
-                aria-expanded={showTimerPresets}
-                style={{ color: showTimerPresets ? 'var(--signal)' : undefined, fontWeight: showTimerPresets ? 700 : 500 }}
-                onClick={() => setShowTimerPresets((v) => !v)}
-              >
-                Timers ▾
-              </button>
-            </>
-          )}
-        </div>
-
-        <div className="toolbar" style={{ gap: '0.65rem' }}>
-          <button
-            type="button"
-            className="text-link"
-            aria-label={restSoundEnabled ? 'Mute rest timer chime' : 'Unmute rest timer chime'}
-            onClick={async () => {
-              const next = !restSoundEnabled;
-              setRestSoundEnabled(next);
-              await setSetting('restSound', next);
-              if (next) playRestCompleteChime(audioCtxRef);
-            }}
-          >
-            {restSoundEnabled ? <SpeakerHigh size={14} weight="duotone" aria-hidden="true" /> : <SpeakerSlash size={14} weight="duotone" aria-hidden="true" />}
-            {restSoundEnabled ? 'Chime' : 'Muted'}
-          </button>
-
-          <button
-            type="button"
-            className="text-link"
-            aria-pressed={status === 'deload'}
-            style={{ color: status === 'deload' ? 'var(--signal)' : undefined, fontWeight: status === 'deload' ? 700 : 500 }}
-            onClick={() => {
-              const next = status === 'deload' ? 'completed' : 'deload';
-              setStatus(next);
-              onNotify(next === 'deload' ? 'Light / Recovery day — won’t count as a drop.' : 'Normal day restored.');
-            }}
-          >
-            {status === 'deload' ? 'Light Day: ON' : 'Light Day'}
-          </button>
-        </div>
-      </div>
-
-      {showTimerPresets && (
-        <div className="day-strip" style={{ marginBlockEnd: '0.75rem', gap: '0.35rem' }}>
-          {[3, 8, 12].map((rds) => (
-            <button
-              key={rds}
-              type="button"
-              className="seg-btn"
-              onClick={() => {
-                try { getSharedAudioContext(audioCtxRef); } catch {}
-                startRestTimer(0);
-                setShowTimerPresets(false);
-                setClockMode({
-                  type: 'rounds',
-                  round: 1,
-                  totalRounds: rds,
-                  workSec: 180,
-                  restSec: 60,
-                  phase: 'work',
-                  phaseEndsAt: Date.now() + 180 * 1000,
-                  secLeft: 180,
-                });
-              }}
-            >
-              Boxing {rds}×3m
-            </button>
-          ))}
-          <button
-            type="button"
-            className="seg-btn"
-            onClick={() => {
-              startRestTimer(0);
-              setShowTimerPresets(false);
-              setClockMode({ type: 'wod', startedAt: Date.now(), elapsedSec: 0 });
-            }}
-          >
-            Stopwatch
-          </button>
         </div>
       )}
 
@@ -1523,8 +1377,7 @@ export default function LogWorkout({
                   style={{ cursor: 'pointer' }}
                 >
                   <div className="movement-name">
-                    <span className="telemetry-index">{String(idx + 1).padStart(2, '0')} //</span>
-                    {item.name}
+                    {getShortExerciseName(item.name)}
                     {item.isPerSide && (
                       <span className="small muted" style={{ fontWeight: 400 }}>
                         {' '}
@@ -1637,8 +1490,8 @@ export default function LogWorkout({
                 <div>
                   {isLifting && (
                     <>
-                      <label htmlFor={`quick-raw-${idx}`} className="visually-hidden">
-                        Quick text entry for {item.name}
+                      <label htmlFor={`quick-raw-${idx}`} className="field-label" style={{ marginBlockStart: '0.35rem' }}>
+                        Quick entry (e.g. 60 10 10)
                       </label>
                       <input
                         id={`quick-raw-${idx}`}
@@ -1895,9 +1748,22 @@ export default function LogWorkout({
                           {s.isWarmup ? 'W' : `#${sIdx + 1}`}
                         </span>
 
-                        <div className="hero-num">
+                        <button
+                          type="button"
+                          className="hero-num-btn"
+                          aria-label={`Edit set ${sIdx + 1} weight and reps`}
+                          onClick={() =>
+                            setKeypadTarget({
+                              idx,
+                              setIdx: sIdx,
+                              weightDisplay: String(dispW),
+                              reps: String(s.reps ?? 8),
+                              isBodyweight: Boolean(item.isBodyweight),
+                            })
+                          }
+                        >
                           {item.isBodyweight ? `${s.reps} reps` : `${dispW} ${weightUnit} × ${s.reps}`}
-                        </div>
+                        </button>
 
                         <div className="stepper-group">
                           {!item.isBodyweight && (
@@ -2173,6 +2039,292 @@ export default function LogWorkout({
         weightUnit={weightUnit}
         onClose={() => setPlateCalcWeight(null)}
       />
+
+      <dialog
+        ref={sessionMenuRef}
+        className="app-dialog"
+        aria-labelledby="session-menu-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setSessionMenuOpen(false);
+        }}
+      >
+        <div className="dialog-header">
+          <h2 id="session-menu-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
+            Session Tools
+          </h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSessionMenuOpen(false)} aria-label="Close session tools">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gap: '0.75rem' }}>
+          {!editingSession && days.length > 0 && (
+            <div>
+              <div className="field-label">Switch Day</div>
+              <div className="day-strip" style={{ flexWrap: 'wrap', marginBlockEnd: 0 }}>
+                {days.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setFreestyleMode(false);
+                      setSelectedDayId(d.id);
+                      setSessionMenuOpen(false);
+                    }}
+                  >
+                    {d.title}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`seg-btn ${freestyleMode ? 'active' : ''}`}
+                  onClick={() => {
+                    setFreestyleMode(true);
+                    setSessionMenuOpen(false);
+                  }}
+                >
+                  Quick Workout
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <div className="field-label">Auto-Rest Timer</div>
+            <div className="toolbar">
+              {[60, 90, 120].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className={`seg-btn ${restPresetSec === sec ? 'active' : ''}`}
+                  style={{ minInlineSize: '48px', minBlockSize: '48px' }}
+                  onClick={() => {
+                    setRestPresetSec(sec);
+                    startRestTimer(sec);
+                    setSessionMenuOpen(false);
+                  }}
+                >
+                  {sec === 120 ? '2m' : `${sec}s`}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="seg-btn"
+                style={{ minInlineSize: '48px', minBlockSize: '48px' }}
+                onClick={() => {
+                  startRestTimer(0);
+                  setSessionMenuOpen(false);
+                  setClockMode({ type: 'wod', startedAt: Date.now(), elapsedSec: 0 });
+                }}
+              >
+                Stopwatch
+              </button>
+            </div>
+          </div>
+
+          <div className="btn-grid-2">
+            <label className="btn" style={{ cursor: 'pointer' }}>
+              <Camera size={16} weight="duotone" aria-hidden="true" />
+              <span>{photos.length > 0 ? `+Photo (${photos.length})` : 'Photo'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const compressed = await compressImageFile(file);
+                    setPhotos((prev) => [...prev, compressed]);
+                    setSessionMenuOpen(false);
+                    onNotify('Photo attached to session.');
+                  } catch (err) {
+                    onNotify(err.message || 'Could not attach photo.');
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSessionMenuOpen(false);
+                setCalendarOpen(true);
+              }}
+            >
+              <Calendar size={16} aria-hidden="true" />
+              <span>{formatFriendlyDate(localDate)}</span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                const next = !restSoundEnabled;
+                setRestSoundEnabled(next);
+                await setSetting('restSound', next);
+                if (next) playRestCompleteChime(audioCtxRef);
+              }}
+            >
+              {restSoundEnabled ? <SpeakerHigh size={16} weight="duotone" aria-hidden="true" /> : <SpeakerSlash size={16} weight="duotone" aria-hidden="true" />}
+              <span>{restSoundEnabled ? 'Chime: ON' : 'Chime: OFF'}</span>
+            </button>
+            <button
+              type="button"
+              className={`btn ${status === 'deload' ? 'btn-primary' : ''}`}
+              onClick={() => {
+                const next = status === 'deload' ? 'completed' : 'deload';
+                setStatus(next);
+                onNotify(next === 'deload' ? 'Light / Recovery day — won’t count as a drop.' : 'Normal day restored.');
+              }}
+            >
+              <span>{status === 'deload' ? 'Light Day: ON' : 'Light Day'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSessionMenuOpen(false);
+                setShowOptions((v) => !v);
+              }}
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              <span>{showOptions ? 'Hide Notes' : 'Notes & Zone'}</span>
+            </button>
+            {!editingSession && (freestyleMode || !items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done))) && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  setSessionMenuOpen(false);
+                  if (freestyleMode && items.length > 0) {
+                    skipDraftSaveRef.current = true;
+                    await db.drafts.delete(draftKey).catch(() => {});
+                    setItems([]);
+                  }
+                  setFreestyleMode(false);
+                  setSessionStarted(false);
+                }}
+              >
+                <span>{freestyleMode && items.length > 0 ? 'Discard' : 'Back'}</span>
+              </button>
+            )}
+          </div>
+          {photos.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setShowPhotos((v) => !v);
+                setSessionMenuOpen(false);
+              }}
+            >
+              {showPhotos ? 'Hide Photos' : `View Photos (${photos.length})`}
+            </button>
+          )}
+        </div>
+      </dialog>
+
+      <dialog
+        ref={keypadDialogRef}
+        className="app-dialog"
+        aria-labelledby="keypad-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setKeypadTarget(null);
+        }}
+      >
+        {keypadTarget && (
+          <div>
+            <div className="dialog-header">
+              <h2 id="keypad-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
+                Set #{keypadTarget.setIdx + 1}
+              </h2>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setKeypadTarget(null)} aria-label="Close keypad">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid-2" style={{ gap: '0.75rem', marginBlockEnd: '0.85rem' }}>
+              {!keypadTarget.isBodyweight && (
+                <div>
+                  <label htmlFor="keypad-weight" className="field-label">
+                    Weight ({weightUnit})
+                  </label>
+                  <input
+                    id="keypad-weight"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    min="0"
+                    value={keypadTarget.weightDisplay}
+                    onChange={(e) => setKeypadTarget((p) => ({ ...p, weightDisplay: e.target.value }))}
+                    style={{ fontSize: '1.5rem', fontFamily: 'var(--font-display)', fontWeight: 700 }}
+                  />
+                </div>
+              )}
+              <div>
+                <label htmlFor="keypad-reps" className="field-label">
+                  Reps
+                </label>
+                <input
+                  id="keypad-reps"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={keypadTarget.reps}
+                  onChange={(e) => setKeypadTarget((p) => ({ ...p, reps: e.target.value }))}
+                  style={{ fontSize: '1.5rem', fontFamily: 'var(--font-display)', fontWeight: 700 }}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gap: '0.6rem' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = keypadTarget;
+                  const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
+                  const r = Math.max(0, Math.round(Number(reps) || 0));
+                  const targetItem = items[tIdx];
+                  if (targetItem) {
+                    const nextSets = (targetItem.sets || []).map((st, k) =>
+                      k === tSetIdx ? { ...st, weightKg: kg, reps: r, done: true, edited: true } : st
+                    );
+                    updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true }, true);
+                    startRestTimer(restPresetSec);
+                  }
+                  setKeypadTarget(null);
+                }}
+              >
+                Done set
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = keypadTarget;
+                  const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
+                  const r = Math.max(0, Math.round(Number(reps) || 0));
+                  const targetItem = items[tIdx];
+                  if (targetItem) {
+                    const nextSets = (targetItem.sets || []).map((st, k) =>
+                      k >= tSetIdx ? { ...st, weightKg: kg, reps: r, edited: true } : st
+                    );
+                    updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
+                    onNotify('Applied to remaining sets.');
+                  }
+                  setKeypadTarget(null);
+                }}
+              >
+                Apply to remaining sets
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
 
       <dialog
         ref={actionSheetRef}

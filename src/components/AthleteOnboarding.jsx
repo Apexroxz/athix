@@ -69,7 +69,7 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
           Make Athix Yours
         </h2>
         <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
-          Required once to calculate your ×BW strength ratios, HR training zones, Trophy Case badges, and share cards. Stored 100% offline on your phone — you can update this anytime in Settings (⚙).
+          Used for ×BW ratios, HR zones, and share cards. Stored 100% offline.
         </p>
 
         <div style={{ display: 'grid', gap: '0.8rem' }}>
@@ -155,6 +155,17 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
             </button>
           </div>
+          {!isFormValid && (
+            <p className="small muted" style={{ marginBlockStart: '0.2rem' }}>
+              {!name.trim()
+                ? 'Enter your name to continue.'
+                : !Number.isFinite(bwNum) || bwNum < 25 || bwNum > 350
+                ? `Enter a valid bodyweight (25–350 ${weightUnit}).`
+                : !Number.isFinite(ageNum) || ageNum < 12 || ageNum > 99
+                ? 'Enter your age (12–99).'
+                : 'Select at least 1 training focus.'}
+            </p>
+          )}
         </div>
       </div>
     </section>

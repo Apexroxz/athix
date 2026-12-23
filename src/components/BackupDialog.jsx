@@ -31,6 +31,7 @@ export default function BackupDialog({
   const [busy, setBusy] = useState(false);
   const [importMode, setImportMode] = useState('merge');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [resetTyped, setResetTyped] = useState('');
   const [profName, setProfName] = useState(athleteProfile?.name || '');
   const [profBw, setProfBw] = useState(
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
@@ -154,6 +155,11 @@ export default function BackupDialog({
   async function handleClearAll() {
     if (!confirmClear) {
       setConfirmClear(true);
+      setResetTyped('');
+      return;
+    }
+    if (resetTyped.trim().toUpperCase() !== 'RESET') {
+      onNotify('Type RESET to confirm erasing all device data.');
       return;
     }
     await db.transaction('rw', db.programs, db.sessions, db.drafts, db.settings, db.memory, async () => {
@@ -165,6 +171,7 @@ export default function BackupDialog({
       await db.settings.delete('athleteProfile');
     });
     setConfirmClear(false);
+    setResetTyped('');
     await onDataChanged({ reset: true });
     onNotify('Cleared all local data.');
     onClose();
@@ -189,8 +196,8 @@ export default function BackupDialog({
         </button>
       </div>
 
-      <div className="bento-card" style={{ marginBlockEnd: '1rem', padding: '0.75rem 0.85rem' }}>
-        <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>Athlete Profile</div>
+      <div className="bento-card" style={{ marginBlockEnd: '1rem', padding: '0.85rem' }}>
+        <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>1 · Profile</div>
         <div className="grid-2" style={{ gap: '0.5rem', marginBlockEnd: '0.5rem' }}>
           <input
             type="text"
@@ -264,6 +271,7 @@ export default function BackupDialog({
         </div>
       </div>
 
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>2 · Units</div>
       <div className="grid-2" style={{ marginBlockEnd: '1rem' }}>
         <div>
           <label htmlFor="weight-unit-select" className="field-label">
@@ -302,6 +310,7 @@ export default function BackupDialog({
         </div>
       </div>
 
+      <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>3 · Backup &amp; Data</div>
       <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
         Saved locally on your device (
         {storagePersisted ? 'protected storage active' : 'add to Home Screen for best protection'}).{' '}
@@ -345,17 +354,40 @@ export default function BackupDialog({
         </label>
       </div>
 
-      <div style={{ borderBlockStart: '1px solid var(--border)', paddingBlockStart: '0.85rem' }}>
-        <button type="button" className="btn btn-danger" style={{ width: '100%' }} onClick={handleClearAll}>
+      <div style={{ paddingBlockStart: '0.85rem' }}>
+        {confirmClear && (
+          <div style={{ marginBlockEnd: '0.55rem' }}>
+            <label htmlFor="reset-confirm-input" className="field-label">
+              Type RESET to erase all local data
+            </label>
+            <input
+              id="reset-confirm-input"
+              type="text"
+              value={resetTyped}
+              onChange={(e) => setResetTyped(e.target.value)}
+              placeholder="RESET"
+            />
+          </div>
+        )}
+        <button
+          type="button"
+          className="btn btn-danger"
+          style={{ width: '100%' }}
+          disabled={confirmClear && resetTyped.trim().toUpperCase() !== 'RESET'}
+          onClick={handleClearAll}
+        >
           <Trash size={16} weight="bold" aria-hidden="true" />
-          {confirmClear ? 'Tap again to erase all device data' : 'Reset All Local Data'}
+          {confirmClear ? 'Confirm Erase All Data' : 'Reset All Local Data'}
         </button>
         {confirmClear && (
           <button
             type="button"
             className="text-link"
             style={{ marginInline: 'auto', display: 'block', marginBlockStart: '0.45rem' }}
-            onClick={() => setConfirmClear(false)}
+            onClick={() => {
+              setConfirmClear(false);
+              setResetTyped('');
+            }}
           >
             Cancel reset
           </button>

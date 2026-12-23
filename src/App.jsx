@@ -243,8 +243,11 @@ export default function App() {
 
   const activeProgram = programs.find((p) => p.isActive === 1) || programs[0] || null;
 
+  const onboardingPending =
+    !athleteProfile?.onboarded || !athleteProfile?.name || !(athleteProfile?.bodyweightKg > 0);
+
   return (
-    <div className={`app-shell ${activeTab === 'recap' ? 'wrap-shell' : ''}`}>
+    <div className="app-shell">
       <header className="app-header">
         <div className="brand">
           <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.5rem' }}>
@@ -257,33 +260,36 @@ export default function App() {
           </h1>
         </div>
 
-        <div className="header-actions">
-          {isOffline && (
-            <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginInlineEnd: '0.35rem' }}>
-              <WifiSlash size={14} weight="bold" aria-hidden="true" />
-              Offline
-            </span>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={toggleTheme}
-            aria-label="Toggle light or dark theme"
-          >
-            {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setBackupOpen(true)}
-            aria-label="Settings and backups"
-          >
-            <GearSix size={16} weight="duotone" aria-hidden="true" />
-          </button>
-        </div>
+        {!onboardingPending && (
+          <div className="header-actions">
+            {isOffline && (
+              <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginInlineEnd: '0.35rem' }}>
+                <WifiSlash size={14} weight="bold" aria-hidden="true" />
+                Offline
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={toggleTheme}
+              aria-label="Toggle light or dark theme"
+            >
+              {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setBackupOpen(true)}
+              aria-label="Settings and backups"
+            >
+              <GearSix size={16} weight="duotone" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </header>
 
-      <nav aria-label="Primary sections">
+      {!onboardingPending && (
+        <nav aria-label="Primary sections">
         <div role="tablist" aria-label="Athix views" className="tablist">
           {TABS.map((tab, idx) => {
             const Icon = tab.icon;
@@ -315,6 +321,7 @@ export default function App() {
           })}
         </div>
       </nav>
+      )}
 
       <main>
         {needRefresh && (
@@ -343,8 +350,7 @@ export default function App() {
         ) : (
           <Suspense fallback={<p className="muted small">Loading view...</p>}>
             <div role="tabpanel" aria-labelledby="tab-log" hidden={activeTab !== 'log'}>
-              {activeTab === 'log' &&
-              (!athleteProfile?.onboarded || !athleteProfile?.name || !(athleteProfile?.bodyweightKg > 0)) ? (
+              {activeTab === 'log' && onboardingPending ? (
                 <AthleteOnboarding
                   weightUnit={weightUnit}
                   onComplete={async (profile) => {

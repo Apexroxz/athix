@@ -749,12 +749,17 @@ export function getPeriodBounds(periodType, offset = 0) {
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
     const prevStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 7);
     const prevEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const label =
+      start.getMonth() === end.getMonth()
+        ? `${start.getDate()}–${end.getDate()} ${months[end.getMonth()]}`
+        : `${start.getDate()} ${months[start.getMonth()]}–${end.getDate()} ${months[end.getMonth()]}`;
     return {
       startStr: toLocalDateString(start),
       endStr: toLocalDateString(end),
       prevStartStr: toLocalDateString(prevStart),
       prevEndStr: toLocalDateString(prevEnd),
-      label: `${toLocalDateString(start)} to ${toLocalDateString(end)}`,
+      label,
       daysInPeriod: 7,
     };
   }

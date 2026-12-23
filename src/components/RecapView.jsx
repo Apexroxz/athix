@@ -59,6 +59,27 @@ export default function RecapView({
     ],
   };
 
+  if (allSessions.length === 0) {
+    return (
+      <section aria-labelledby="wrap-heading">
+        <h2 id="wrap-heading" className="sheet-title" style={{ marginBlockEnd: '0.5rem' }}>
+          Weekly Wrap
+        </h2>
+        <div className="bento-card" style={{ padding: '1.5rem' }}>
+          <h3 style={{ marginBlockEnd: '0.35rem' }}>Log your first workout</h3>
+          <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
+            Your weekly volume, muscle balance, streaks, and Trophy Case appear here after your first session.
+          </p>
+          {onGoToLog && (
+            <button type="button" className="btn btn-primary" onClick={onGoToLog}>
+              Go to Today →
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="wrap-heading">
       <div className="sheet-header">

@@ -307,6 +307,66 @@ export function resolveMovementName(rawName) {
   };
 }
 
+export function getShortExerciseName(name) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  const map = {
+    'Barbell Bench Press - Medium Grip': 'Bench Press',
+    'Standing Military Press': 'Overhead Press',
+    'Bent Over Barbell Row': 'Barbell Row',
+    'Wide-Grip Lat Pulldown': 'Lat Pulldown',
+    'Dips - Chest Version': 'Chest Dips',
+    'Close-Grip Barbell Bench Press': 'Close-Grip Bench',
+    'Side Lateral Raise': 'Lateral Raise',
+    'Lying Leg Curls': 'Leg Curl',
+    'Standing Calf Raises': 'Calf Raise',
+  };
+  if (map[s]) return map[s];
+  return s
+    .replace(/\s*-\s*Medium Grip$/i, '')
+    .replace(/^Barbell\s+(Squat|Deadlift|Hip Thrust)$/i, '$1')
+    .replace(/^Dumbbell\s+/i, 'DB ');
+}
+
+export function getFocusStarterLifts(focuses = []) {
+  const f = Array.isArray(focuses) ? focuses : [focuses];
+  const picks = [];
+  if (f.includes('Boxing / Combat')) {
+    picks.push('Heavy Bag Rounds', 'Shadowboxing', 'Pad Work / Mitt Drills', 'Jump Rope / Skipping');
+  }
+  if (f.includes('Running')) {
+    picks.push('5K Run', 'Easy / Zone 2 Run', 'Tempo Run', 'Track Intervals');
+  }
+  if (f.includes('CrossFit')) {
+    picks.push('Thrusters', 'Wall Balls', 'Box Jumps', 'Burpees', 'Kettlebell Swings');
+  }
+  picks.push(
+    'Barbell Bench Press - Medium Grip',
+    'Barbell Squat',
+    'Barbell Deadlift',
+    'Standing Military Press',
+    'Bent Over Barbell Row',
+    'Pullups',
+    'Incline Dumbbell Press',
+    'Romanian Deadlift'
+  );
+  const seen = new Set();
+  const out = [];
+  for (const name of picks) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const resolved = resolveMovementName(name);
+    out.push({
+      id: resolved.canonicalId,
+      name: resolved.canonicalName,
+      category: resolved.category,
+      equipment: resolved.equipment,
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 export function searchExerciseCatalog(query, limit = 8) {
   if (!query || !query.trim()) {
     return [...customExercisesList, ...ALL_EXERCISES].slice(0, limit);

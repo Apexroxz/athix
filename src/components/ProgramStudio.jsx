@@ -379,14 +379,17 @@ export default function ProgramStudio({
           </div>
 
           {days.length === 0 ? (
-            <div className="bento-card" style={{ textAlign: 'center', padding: '1.75rem 1rem', marginBlockEnd: '0.85rem' }}>
+            <div className="bento-card" style={{ textAlign: 'center', padding: '1.5rem 1rem', marginBlockEnd: '0.85rem' }}>
               <p className="muted small" style={{ marginBlockEnd: '0.85rem' }}>
-                Start by picking a Starter Template above, adding Day 1, or pasting a plan from Notes / WhatsApp / ChatGPT.
+                Choose how to create your training plan:
               </p>
               <div className="toolbar" style={{ justifyContent: 'center' }}>
-                <button type="button" className="btn btn-primary" onClick={handleAddDay}>
-                  <Plus size={15} aria-hidden="true" />
-                  Add Day 1
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => loadTemplate(orderedTemplates[0])}
+                >
+                  Template ({orderedTemplates[0]?.label})
                 </button>
                 <button
                   type="button"
@@ -396,7 +399,11 @@ export default function ProgramStudio({
                     setViewMode('paste');
                   }}
                 >
-                  Quick Paste &amp; Auto-Structure →
+                  Paste Text
+                </button>
+                <button type="button" className="btn" onClick={handleAddDay}>
+                  <Plus size={15} aria-hidden="true" />
+                  Build
                 </button>
               </div>
             </div>
