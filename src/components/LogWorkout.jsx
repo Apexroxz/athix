@@ -1226,6 +1226,31 @@ export default function LogWorkout({
         </button>
       </div>
 
+      {!editingSession && days.length > 1 && (
+        <div className="day-strip" role="group" aria-label="Switch workout day" style={{ marginBlockEnd: '0.75rem' }}>
+          {days.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
+              onClick={() => {
+                setFreestyleMode(false);
+                setSelectedDayId(d.id);
+              }}
+            >
+              {d.title}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`seg-btn ${freestyleMode ? 'active' : ''}`}
+            onClick={() => setFreestyleMode(true)}
+          >
+            Quick
+          </button>
+        </div>
+      )}
+
       {showPhotos && photos.length > 0 && (
         <div className="session-photo-grid" aria-label="Attached session photos">
           {photos.map((ph) => (
