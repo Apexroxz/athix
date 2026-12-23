@@ -770,9 +770,11 @@ export default function LogWorkout({
             <div key={day.id} className="bento-card swipe-card">
               <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <span>
-                  {idx === 0 && suggestedNext?.lastDayTitle
-                    ? `Last: ${suggestedNext.lastDayTitle} (${formatFriendlyDate(suggestedNext.lastDate)})`
-                    : `Plan: ${activeProgram.name}`}
+                  {idx === 0
+                    ? suggestedNext?.lastDayTitle
+                      ? `Up next · Last: ${suggestedNext.lastDayTitle}`
+                      : `Up next · ${activeProgram.name}`
+                    : activeProgram.name}
                 </span>
                 {orderedDays.length > 1 && (
                   <span>
@@ -781,18 +783,9 @@ export default function LogWorkout({
                 )}
               </div>
               <h2 id={idx === 0 ? 'start-session-heading' : undefined} className="sheet-title" style={{ marginBlockEnd: '0.35rem' }}>
-                {idx === 0
-                  ? athleteProfile?.name
-                    ? `Ready to train, ${athleteProfile.name}?`
-                    : 'Start New Session?'
-                  : day.title}
+                {day.title}
               </h2>
               <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
-                {idx === 0 ? (
-                  <>
-                    Up next: <strong>{day.title}</strong> —{' '}
-                  </>
-                ) : null}
                 {(day.items || []).slice(0, 4).map((it) => it.name).join(' · ')}
                 {(day.items || []).length > 4 ? ` +${day.items.length - 4} more` : ''}
               </p>
@@ -1255,7 +1248,7 @@ export default function LogWorkout({
             {displayTitle}
           </h2>
           <p className="small muted">
-            {completedCount}/{items.length} done · {isHybridSession ? `Hybrid (${activeDisciplines.length})` : dayMeta.label}
+            {isHybridSession ? `Hybrid (${activeDisciplines.length} sports)` : dayMeta.label}
             {status === 'deload' ? ' · Light Day' : ''}
           </p>
         </div>
@@ -1536,6 +1529,16 @@ export default function LogWorkout({
                         SS {item.supersetGroup}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      className="text-link"
+                      aria-label={`More actions for ${item.name}`}
+                      onClick={() => setActionSheetIndex(idx)}
+                      style={{ marginInlineStart: 'auto' }}
+                    >
+                      <DotsThree size={18} weight="bold" aria-hidden="true" />
+                      {item.note || item.setTag ? 'More*' : 'More'}
+                    </button>
                   </div>
                   <div className="movement-prev num">
                     Last{prev?.prevDate ? ` (${prev.prevDate})` : ''}: {prevSummary}
@@ -1604,16 +1607,6 @@ export default function LogWorkout({
                         )}
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="text-link"
-                      aria-label={`More actions for ${item.name}`}
-                      onClick={() => setActionSheetIndex(idx)}
-                      style={{ marginInlineStart: 'auto' }}
-                    >
-                      <DotsThree size={18} weight="bold" aria-hidden="true" />
-                      {item.note || item.setTag ? 'More*' : 'More'}
-                    </button>
                   </div>
                 </div>
 
@@ -1621,7 +1614,7 @@ export default function LogWorkout({
                   {isLifting && (
                     <>
                       <label htmlFor={`quick-raw-${idx}`} className="field-label" style={{ marginBlockStart: '0.35rem' }}>
-                        Quick entry (e.g. 60 10 10)
+                        Quick entry (weight reps reps, e.g. 60 10 10)
                       </label>
                       <input
                         id={`quick-raw-${idx}`}

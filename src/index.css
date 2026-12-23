@@ -102,8 +102,17 @@ p, li {
   letter-spacing: -0.02em;
 }
 
-:where(button, select, input:not([type='checkbox'], [type='radio']), [role='tab']) {
+:where(button:not(.swipe-dot), select:not(.compact-select), input:not([type='checkbox'], [type='radio']), [role='tab']:not(.swipe-dot)) {
   min-block-size: var(--target-size);
+}
+
+.compact-select {
+  min-block-size: 36px;
+  height: 36px;
+  width: auto;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
+  line-height: 1.2;
 }
 
 :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
@@ -1254,6 +1263,8 @@ textarea {
 .swipe-dot {
   width: 7px;
   height: 7px;
+  min-block-size: 0;
+  min-inline-size: 0;
   border-radius: 999px;
   background: var(--border-strong);
   border: 0;
@@ -1427,9 +1438,14 @@ dialog.app-dialog::backdrop {
 }
 
 .live-toast {
-  font-size: 0.84rem;
-  color: var(--muted);
-  padding-block-end: 0.75rem;
+  display: inline-block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--signal);
+  background: var(--signal-bg);
+  padding: 0.38rem 0.8rem;
+  border-radius: 999px;
+  margin-block-end: 0.75rem;
 }
 
 @media (forced-colors: active) {

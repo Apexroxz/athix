@@ -327,8 +327,12 @@ export default function CompareAndGraphs({
       {overall && (
         <div className={`progress-summary ${overall.direction}`}>
           <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-            <div className="small muted">{comparison.previousSession ? 'Overall Session Change' : 'Baseline'}</div>
-            <div className="small">{comparison.previousSession ? overall.headline : 'First session logged.'}</div>
+            <div className="small muted">{comparison.previousSession ? 'Overall Session Change' : 'First Session'}</div>
+            <div className="small">
+              {comparison.previousSession
+                ? overall.headline
+                : 'Baseline saved — repeat this workout next time to see your % progress.'}
+            </div>
             {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
               <div className="rollup-chips">
                 {overall.disciplineRollups.map((r) => (
@@ -341,19 +345,21 @@ export default function CompareAndGraphs({
             )}
           </div>
 
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div className="progress-pct">
-              {overall.direction === 'up' && <ArrowUp size={18} aria-hidden="true" />}
-              {overall.direction === 'down' && <ArrowDown size={18} aria-hidden="true" />}
-              {overall.direction === 'flat' && <Minus size={18} aria-hidden="true" />}
-              <span>{overall.pctText}</span>
-            </div>
-            {overall.totalCompared > 0 && (
-              <div className="small muted num">
-                {overall.improvedCount} up · {overall.declinedCount} down · {overall.matchedCount} same
+          {comparison.previousSession && (
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div className="progress-pct">
+                {overall.direction === 'up' && <ArrowUp size={18} aria-hidden="true" />}
+                {overall.direction === 'down' && <ArrowDown size={18} aria-hidden="true" />}
+                {overall.direction === 'flat' && <Minus size={18} aria-hidden="true" />}
+                <span>{overall.pctText}</span>
               </div>
-            )}
-          </div>
+              {overall.totalCompared > 0 && (
+                <div className="small muted num">
+                  {overall.improvedCount} up · {overall.declinedCount} down · {overall.matchedCount} same
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -315,7 +315,8 @@ export default function ProgramStudio({
               <span className="field-label" style={{ marginBlockEnd: 0 }}>Recommended Simple Format</span>
               <button
                 type="button"
-                className="text-link"
+                className="btn btn-ghost btn-sm"
+                style={{ minBlockSize: '34px', padding: '0.2rem 0.65rem', fontSize: '0.78rem' }}
                 onClick={() => setRawText(EXAMPLE_PASTE)}
               >
                 Load Example
@@ -657,6 +658,7 @@ export default function ProgramStudio({
                                     <span className="muted num small" style={{ fontWeight: 700 }}>{formatTargetSummary(item)}</span>
                                     <select
                                       aria-label={`Workout type for ${item.name}`}
+                                      className="compact-select"
                                       value={item.itemModality === 'hypertrophy' ? 'weightlifting' : item.itemModality}
                                       onChange={async (e) => {
                                         const nextMod = e.target.value;
@@ -664,7 +666,6 @@ export default function ProgramStudio({
                                         await rememberModalityCorrection(item.name, nextMod);
                                         if (onMemoryChanged) await onMemoryChanged();
                                       }}
-                                      style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.78rem', minBlockSize: '36px' }}
                                     >
                                       {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
                                         <option key={m.id} value={m.id}>
