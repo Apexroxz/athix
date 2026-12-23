@@ -332,6 +332,10 @@ export default function LogWorkout({
   const sessionMenuRef = useRef(null);
   const keypadDialogRef = useRef(null);
   const partialSaveDialogRef = useRef(null);
+  const dayPickerDialogRef = useRef(null);
+  const [dayPickerOpen, setDayPickerOpen] = useState(false);
+  const longPressTimerRef = useRef(null);
+  const longPressTriggeredRef = useRef(false);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [items, setItems] = useState([]);
@@ -628,6 +632,13 @@ export default function LogWorkout({
     if (partialSavePrompt === null && dlg.open) dlg.close();
   }, [partialSavePrompt]);
 
+  useEffect(() => {
+    const dlg = dayPickerDialogRef.current;
+    if (!dlg) return;
+    if (dayPickerOpen && !dlg.open) dlg.showModal();
+    if (!dayPickerOpen && dlg.open) dlg.close();
+  }, [dayPickerOpen]);
+
   const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
   const recentPickerLifts = useMemo(() => {
     const seen = new Set();
@@ -731,7 +742,7 @@ export default function LogWorkout({
   }
 
   if (!editingSession && !freestyleMode && !sessionStarted && activeProgram && days.length > 0) {
-    const nextDay = suggestedNext?.day || days[0];
+    const nextDay = days.find((d) => d.id === selectedDayId) || suggestedNext?.day || days[0];
     return (
       <section aria-labelledby="start-session-heading">
         <div className="bento-card" style={{ marginBlockEnd: '1rem' }}>
@@ -747,11 +758,33 @@ export default function LogWorkout({
             Up next: <strong>{nextDay.title}</strong> — {(nextDay.items || []).slice(0, 4).map((it) => it.name).join(' · ')}
             {(nextDay.items || []).length > 4 ? ` +${nextDay.items.length - 4} more` : ''}
           </p>
-          <div className="toolbar" style={{ gap: '0.5rem' }}>
+          <div className="toolbar" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-primary"
+              onPointerDown={() => {
+                if (days.length <= 1) return;
+                longPressTriggeredRef.current = false;
+                clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = setTimeout(() => {
+                  longPressTriggeredRef.current = true;
+                  triggerHaptic('selection');
+                  setDayPickerOpen(true);
+                }, 420);
+              }}
+              onPointerUp={() => clearTimeout(longPressTimerRef.current)}
+              onPointerCancel={() => clearTimeout(longPressTimerRef.current)}
+              onContextMenu={(e) => {
+                if (days.length > 1) {
+                  e.preventDefault();
+                  setDayPickerOpen(true);
+                }
+              }}
               onClick={() => {
+                if (longPressTriggeredRef.current) {
+                  longPressTriggeredRef.current = false;
+                  return;
+                }
                 setSelectedDayId(nextDay.id);
                 setFreestyleMode(false);
                 setSessionStarted(true);
@@ -760,6 +793,15 @@ export default function LogWorkout({
               <Play size={15} weight="fill" aria-hidden="true" />
               Start {nextDay.title}
             </button>
+            {days.length > 1 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDayPickerOpen(true)}
+              >
+                Switch Day
+              </button>
+            )}
             <button
               type="button"
               className="btn"
@@ -774,29 +816,59 @@ export default function LogWorkout({
               Quick Workout
             </button>
           </div>
+          {days.length > 1 && (
+            <p className="small muted" style={{ marginBlockStart: '0.6rem', marginBlockEnd: 0 }}>
+              Tip: Long-press Start {nextDay.title} or tap Switch Day to pick another day.
+            </p>
+          )}
         </div>
 
-        {days.length > 1 && (
-          <div>
-            <span className="field-label">Or train a different day today</span>
-            <div className="day-strip" role="group" aria-label="Choose another workout day" style={{ flexWrap: 'wrap' }}>
-              {days.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className={`seg-btn ${d.id === nextDay.id ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedDayId(d.id);
-                    setFreestyleMode(false);
-                    setSessionStarted(true);
-                  }}
-                >
-                  {d.title}
-                </button>
-              ))}
-            </div>
+        <dialog
+          ref={dayPickerDialogRef}
+          className="app-dialog"
+          aria-labelledby="day-picker-title"
+          onCancel={(e) => {
+            e.preventDefault();
+            setDayPickerOpen(false);
+          }}
+        >
+          <div className="dialog-header">
+            <h2 id="day-picker-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+              Choose Workout Day
+            </h2>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Close day picker"
+              onClick={() => setDayPickerOpen(false)}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
-        )}
+          <div className="picker-list">
+            {days.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className="picker-item"
+                onClick={() => {
+                  setDayPickerOpen(false);
+                  setSelectedDayId(d.id);
+                  setFreestyleMode(false);
+                  setSessionStarted(true);
+                }}
+              >
+                <div>
+                  <strong>{d.title}</strong>
+                  <div className="small muted">
+                    {(d.items || []).slice(0, 3).map((it) => it.name).join(' · ') || 'No exercises'}
+                  </div>
+                </div>
+                <span className="small muted">{(d.items || []).length} ex</span>
+              </button>
+            ))}
+          </div>
+        </dialog>
       </section>
     );
   }

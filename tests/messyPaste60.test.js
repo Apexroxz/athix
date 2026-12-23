@@ -162,3 +162,28 @@ Hammer Curl 3x12`;
   assert.equal(pecDec.itemModality, 'weightlifting');
   assert.ok(!parsed.days[0].items.some((it) => /asdf/i.test(it.name)), 'Gibberish should be ignored');
 });
+
+test('never turns standalone exercises like Close grip or Bicep curl into fake Day headers, and supports multi-sport plans', () => {
+  const plan = `Day 1: Arms & Chest
+Bench Press
+4x8 @ 70kg
+Close grip
+3x10
+Bicep curl
+3x12
+
+Day 2: Boxing & Running
+Shadowboxing 4 rounds 3 min
+Heavy bag 6 rounds 3 min
+Tempo run 30 min`;
+  const parsed = parseWorkoutPlan(plan, { defaultUnit: 'kg' });
+  assert.equal(parsed.days.length, 2, 'Should have exactly 2 days, not turn Close grip into a day');
+  assert.equal(parsed.days[0].items.length, 3);
+  assert.equal(parsed.days[0].items[1].name, 'Close-Grip Barbell Bench Press');
+  assert.equal(parsed.days[0].items[1].ambiguousReason, null);
+  assert.equal(parsed.days[0].items[2].name, 'Dumbbell Bicep Curl');
+  assert.equal(parsed.days[0].items[2].ambiguousReason, null);
+  assert.equal(parsed.days[1].items.length, 3);
+  assert.equal(parsed.days[1].items[0].itemModality, 'boxing');
+  assert.equal(parsed.days[1].items[2].itemModality, 'running');
+});

@@ -1,5 +1,5 @@
 import gymModel from '../data/gymModel.js';
-import { normalizeExerciseKey } from './exerciseCatalog.js';
+import { normalizeExerciseKey, resolveMovementName } from './exerciseCatalog.js';
 
 /**
  * Tiny offline gym-specific classifier using the pre-trained
@@ -133,7 +133,18 @@ export function classifyLineRole(line) {
     return { label: 'header', confidence: 0.94 };
   }
 
-  return predictNaiveBayes(gymModel.role, trimmed);
+  // Known exercises from the Exercise DB are never day headers
+  const dbHit = resolveMovementName(trimmed);
+  if (dbHit.matchedFromDb && dbHit.confidence >= 0.85) {
+    return { label: 'exercise', confidence: dbHit.confidence };
+  }
+
+  const pred = predictNaiveBayes(gymModel.role, trimmed);
+  // Never let the statistical fallback invent a fake day header out of an exercise name (e.g. "Close grip")
+  if (pred.label === 'header') {
+    return { label: 'exercise', confidence: 0.7 };
+  }
+  return pred;
 }
 
 /**
