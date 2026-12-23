@@ -796,7 +796,7 @@ export default function LogWorkout({
                 {(day.items || []).slice(0, 4).map((it) => it.name).join(' · ')}
                 {(day.items || []).length > 4 ? ` +${day.items.length - 4} more` : ''}
               </p>
-              <div className="toolbar" style={{ gap: '0.5rem' }}>
+              <div className="action-stack">
                 <button
                   type="button"
                   className="btn btn-primary"

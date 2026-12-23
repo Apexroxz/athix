@@ -633,52 +633,55 @@ export default function ProgramStudio({
                                 </div>
                               </div>
                             ) : (
-                              <div className="preview-item-row">
-                                <div style={{ minWidth: 0 }}>
-                                  <span style={{ fontWeight: 600 }}>{item.name}</span>{' '}
-                                  <span className="muted num small">{formatTargetSummary(item)}</span>
-                                  {item.ambiguousReason && (
-                                    <div className="small" style={{ color: '#b45309', marginBlockStart: '0.2rem' }}>
-                                      <strong>Check this:</strong> {item.ambiguousReason}
-                                      {item.rawLine ? ` · "${item.rawLine}"` : ''}
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="toolbar" style={{ gap: '0.25rem', flexWrap: 'nowrap' }}>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    aria-label={`Edit ${item.name}`}
-                                    style={{ padding: '0.2rem', minBlockSize: '26px' }}
-                                    onClick={() => setEditingItemId(item.id)}
-                                  >
-                                    <PencilSimple size={13} weight="bold" aria-hidden="true" />
-                                  </button>
-                                  <select
-                                    aria-label={`Workout type for ${item.name}`}
-                                    value={item.itemModality === 'hypertrophy' ? 'weightlifting' : item.itemModality}
-                                    onChange={async (e) => {
-                                      const nextMod = e.target.value;
-                                      handleUpdateItem(day.id, item.id, { itemModality: nextMod });
-                                      await rememberModalityCorrection(item.name, nextMod);
-                                      if (onMemoryChanged) await onMemoryChanged();
-                                    }}
-                                    style={{ width: 'auto', padding: '0.15rem 0.35rem', fontSize: '0.72rem', minBlockSize: '26px' }}
-                                  >
-                                    {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
-                                      <option key={m.id} value={m.id}>
-                                        {m.shortLabel}
-                                      </option>
-                                    ))}
-                                  </select>
+                              <div style={{ display: 'grid', gap: '0.4rem' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                                  <span style={{ fontWeight: 600, minWidth: 0, lineHeight: 1.3 }}>{item.name}</span>
                                   <button
                                     type="button"
                                     className="btn btn-ghost btn-sm"
                                     aria-label={`Remove ${item.name}`}
-                                    style={{ padding: '0.2rem', minBlockSize: '26px' }}
+                                    style={{ minBlockSize: '44px', minInlineSize: '44px', padding: '0.35rem', flexShrink: 0 }}
                                     onClick={() => handleDeleteItem(day.id, item.id)}
                                   >
-                                    <X size={13} aria-hidden="true" />
+                                    <X size={15} aria-hidden="true" />
+                                  </button>
+                                </div>
+                                {item.ambiguousReason && (
+                                  <div className="small" style={{ color: '#b45309' }}>
+                                    <strong>Check this:</strong> {item.ambiguousReason}
+                                    {item.rawLine ? ` · "${item.rawLine}"` : ''}
+                                  </div>
+                                )}
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                                  <div className="toolbar" style={{ gap: '0.4rem', flexWrap: 'nowrap' }}>
+                                    <span className="muted num small" style={{ fontWeight: 700 }}>{formatTargetSummary(item)}</span>
+                                    <select
+                                      aria-label={`Workout type for ${item.name}`}
+                                      value={item.itemModality === 'hypertrophy' ? 'weightlifting' : item.itemModality}
+                                      onChange={async (e) => {
+                                        const nextMod = e.target.value;
+                                        handleUpdateItem(day.id, item.id, { itemModality: nextMod });
+                                        await rememberModalityCorrection(item.name, nextMod);
+                                        if (onMemoryChanged) await onMemoryChanged();
+                                      }}
+                                      style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.78rem', minBlockSize: '36px' }}
+                                    >
+                                      {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                          {m.shortLabel}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    aria-label={`Edit ${item.name}`}
+                                    style={{ minBlockSize: '36px', padding: '0.25rem 0.65rem', fontSize: '0.78rem' }}
+                                    onClick={() => setEditingItemId(item.id)}
+                                  >
+                                    <PencilSimple size={14} weight="bold" aria-hidden="true" />
+                                    Edit
                                   </button>
                                 </div>
                               </div>
@@ -691,13 +694,14 @@ export default function ProgramStudio({
 
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn"
+                    style={{ width: '100%', justifyContent: 'center' }}
                     onClick={() => {
                       setPickerQuery('');
                       setPickerDayId(day.id);
                     }}
                   >
-                    <Plus size={14} aria-hidden="true" />
+                    <Plus size={15} aria-hidden="true" />
                     Add Exercise
                   </button>
                 </div>
@@ -714,11 +718,7 @@ export default function ProgramStudio({
                 </div>
               )}
 
-              <div className="toolbar" style={{ marginBlockStart: '0.25rem' }}>
-                <button type="button" className="btn" onClick={handleAddDay}>
-                  <Plus size={15} aria-hidden="true" />
-                  Add Day
-                </button>
+              <div className="action-stack" style={{ marginBlockStart: '0.35rem' }}>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -731,28 +731,35 @@ export default function ProgramStudio({
                   <Check size={15} aria-hidden="true" />
                   {saving ? 'Saving...' : activeProgram ? 'Update Plan' : 'Save Active Plan'}
                 </button>
-                {activeProgram && (
-                  <>
+                <div className={activeProgram ? 'action-grid-2' : 'action-stack'}>
+                  <button type="button" className="btn" onClick={handleAddDay}>
+                    <Plus size={15} aria-hidden="true" />
+                    Add Day
+                  </button>
+                  {activeProgram && (
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn"
                       disabled={saving || !programName.trim() || days.length === 0}
                       onClick={() => {
                         triggerHaptic('success');
                         handleSaveProgram('new');
                       }}
                     >
-                      Save New Version
+                      Save Version
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => setConfirmDeleteId(activeProgram.id)}
-                    >
-                      <Trash size={14} weight="bold" aria-hidden="true" />
-                      Delete Plan
-                    </button>
-                  </>
+                  )}
+                </div>
+                {activeProgram && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ color: 'var(--bad)' }}
+                    onClick={() => setConfirmDeleteId(activeProgram.id)}
+                  >
+                    <Trash size={15} weight="bold" aria-hidden="true" />
+                    Delete Plan
+                  </button>
                 )}
               </div>
             </div>
