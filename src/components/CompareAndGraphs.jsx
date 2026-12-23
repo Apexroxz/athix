@@ -327,8 +327,8 @@ export default function CompareAndGraphs({
       {overall && (
         <div className={`progress-summary ${overall.direction}`}>
           <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-            <div className="small muted">Overall Session Change</div>
-            <div className="small">{overall.headline}</div>
+            <div className="small muted">{comparison.previousSession ? 'Overall Session Change' : 'Baseline'}</div>
+            <div className="small">{comparison.previousSession ? overall.headline : 'First session logged.'}</div>
             {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
               <div className="rollup-chips">
                 {overall.disciplineRollups.map((r) => (
