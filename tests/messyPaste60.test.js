@@ -187,3 +187,69 @@ Tempo run 30 min`;
   assert.equal(parsed.days[1].items[0].itemModality, 'boxing');
   assert.equal(parsed.days[1].items[2].itemModality, 'running');
 });
+
+test('parses real 5-day weekday/slash plan with Rest/Off day, shorthand sets (2x, 3x), RDL, Pec dec, and Hinglish notes', () => {
+  const realPlan = `Monday / Pull
+• Pull up - 1 set max
+• Biceps curl - 2x max weight
+• Preacher curl - 2x
+• Hammer curl - 2x
+• Wide grip row - 3x
+• Front pull down - 3x
+• Close grip - 3x
+• Shrugs - 3x
+• Crunches - weight increase kriyega
+Tuesday / Leg Day
+• Air bike - 10 min
+• Squat / leg press - 3x
+• Leg curl - 2x
+• Leg extension - 3x
+• RDL - 3x
+• Calf raise - 3x
+Wednesday / PUSH DAY
+• Push ups - 1 set
+• Flat bench - 3x
+• SHOULDER press - 2x
+• Incline bench press - 2x
+• Lateral raise - 3x
+• Pec dec - 3x
+• Overhead Extension - 3x
+• Triceps - 2x
+• Leg raises - update Progression
+THURSDAY / Off
+Friday / Posterior Day
+• Pull ups - 1x
+• Wide grip - 3x
+• Front pull down - 2x
+• Close grip row - 2x
+• Biceps curl - 2x
+• Preacher - 2x
+• Forearm - 2x
+• RDL - 3 sets
+• Leg curl - 3 sets
+• Calf - 2x
+Saturday / Anterior Day
+• Shoulder press - 3x
+• Incline bench - 2x
+• Lateral raise - 3x
+• Pec dec - 2x
+• Vertical chest press - 2x
+• Triceps push down - 2x
+• Overhead - 2x
+• Leg extension - 3x
+• Leg press - 3x`;
+  const parsed = parseWorkoutPlan(realPlan, { defaultUnit: 'kg' });
+  assert.equal(parsed.days.length, 5);
+  assert.equal(parsed.days[0].title, 'Monday / Pull');
+  assert.equal(parsed.days[0].modality, 'weightlifting');
+  assert.equal(parsed.days[0].items.length, 9);
+  assert.equal(parsed.days[1].title, 'Tuesday / Leg Day');
+  assert.equal(parsed.days[1].items[0].itemModality, 'cardio');
+  assert.equal(parsed.days[1].items[4].name, 'Romanian Deadlift');
+  assert.equal(parsed.days[1].items[4].targetSets, 3);
+  assert.equal(parsed.days[2].title, 'Wednesday / PUSH DAY');
+  assert.equal(parsed.days[2].items[5].name, 'Pec Deck Fly');
+  assert.equal(parsed.days[3].title, 'Friday / Posterior Day');
+  assert.equal(parsed.days[4].title, 'Saturday / Anterior Day');
+  assert.equal(parsed.skippedLines.length, 0);
+});

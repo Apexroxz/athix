@@ -81,7 +81,7 @@ const MODALITY_PATTERNS = [
   },
   {
     id: 'weightlifting',
-    regex: /\b(\d+\s*x\s*\d+|\d+\s*sets?\s*x\s*\d+|kg|lbs?|rpe|1rm|squat|bench|deadlift|rdl|ohp|press|barbell|dumbbell)\b/i,
+    regex: /\b(\d+\s*x\s*\d+|\d+\s*[x×]\b|\d+\s*sets?\s*x\s*\d+|kg|lbs?|rpe|1rm|squat|bench|deadlift|rdl|ohp|press|barbell|dumbbell|curl|row|pulldown|pull\s*down|shrugs|pec\s*dec|leg\s*extension|leg\s*curl|calf)\b/i,
     weight: 1.5,
   },
 ];
@@ -105,13 +105,13 @@ export function detectModalityFromText(text, userModalityMemory = {}) {
     }
   }
 
-  // If pure bodyweight without CrossFit/boxing/HIIT or external kg/lbs weights, prefer calisthenics
+  // If pure bodyweight without CrossFit/boxing/HIIT or external weights / gym lifts, prefer calisthenics
   if (
     scores.calisthenics &&
     !scores.crossfit &&
     !scores.boxing &&
     !scores.hiit &&
-    !/\b(kg|lbs?|barbell|dumbbell)\b/i.test(text)
+    !/\b(kg|lbs?|barbell|dumbbell|curl|row|pulldown|pull\s*down|shrugs|press|extension|rdl|deadlift|squat|pec\s*dec|calf)\b/i.test(text)
   ) {
     scores.calisthenics += 2.5;
   }
@@ -200,6 +200,7 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
   const sxrMatch = line.match(/(\d+)\s*(?:sets?)?\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)/i);
   const setsOfMatch = line.match(/(\d+)(?:\s*-\s*\d+)?\s*sets?\s*of\s*(\d+(?:\s*-\s*\d+)?)/i);
   const setsMaxMatch = line.match(/(\d+)\s*(?:sets?\s*)?[x×]\s*(?:max|amrap|failure)\b/i);
+  const setsTrailingXMatch = line.match(/(\d+)\s*[x×]\b/i);
   if (sxrMatch) {
     targetSets = Number(sxrMatch[1]);
     const parts = sxrMatch[2].split('-').map((p) => Number(p.trim()));
@@ -212,6 +213,9 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     if (parts[1] && parts[1] > parts[0]) targetRepsMax = parts[1];
   } else if (setsMaxMatch) {
     targetSets = Number(setsMaxMatch[1]);
+    targetReps = 10;
+  } else if (setsTrailingXMatch) {
+    targetSets = Number(setsTrailingXMatch[1]);
     targetReps = 10;
   } else {
     const setsOnly = line.match(/(\d+)\s*sets?/i);
@@ -237,19 +241,21 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     }
   }
 
-  // Strip metrics to isolate movement name
+  // Strip metrics and trailing notes to isolate movement name
   const namePart = line
     .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
     .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
     .replace(/(\d+\s*(?:sets?\s*)?[x×]\s*\d+(?:\s*-\s*\d+)?|\d+\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?)\s+\d+(?:\.\d+)?(?=\s*(?:each|per\s*side|per\s*hand)?\s*$)/gi, '$1')
     .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
-    .replace(/\b\d+\s*(?:sets?)?\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max|amrap|failure)(?:\s*reps?)?\b/gi, '')
+    .replace(/\b\d+\s*(?:sets?)?\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max(?:\s*weight)?|amrap|failure)?(?:\s*reps?)?/gi, '')
     .replace(/\b(each(?:\s*(?:arm|hand|side|leg))?|per\s*(?:side|hand|arm|leg))\b/gi, '')
-    .replace(/\b\d+\s*sets?\b/gi, '')
+    .replace(/\b\d+\s*sets?(?:\s+max)?\b/gi, '')
     .replace(/\b\d+\s*reps?\b/gi, '')
+    .replace(/\b(?:max\s*weight|weight\s*increase\b.*|update\s*progression\b.*)\b/gi, '')
+    .replace(/\s*[-–—]\s*(?:max|amrap|failure)\b/gi, '')
     .replace(/\brpe\s*\d+(?:\.\d+)?\b/gi, '')
     .replace(/\btempo\s*[\d-]+\b/gi, '')
-    .replace(/[:\-–|]+$/g, '')
+    .replace(/[:\-–—|]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 

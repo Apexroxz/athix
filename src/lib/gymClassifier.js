@@ -105,28 +105,29 @@ export function classifyLineRole(line) {
     return { label: 'header', confidence: 0.97 };
   }
   if (
-    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b(?:\s*[:\-–|]|$|\s+(?:push|pull|legs?|upper|lower|chest|back|arms?|shoulders?|full|cardio|rest|boxing))/i.test(trimmed) &&
+    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b(?:\s*[:\-–|/]|$|\s+(?:push|pull|legs?|upper|lower|chest|back|arms?|shoulders?|full|cardio|rest|off|boxing|posterior|anterior))/i.test(trimmed) &&
     !/\d+\s*(?:[x×]\s*\d+|kg|lbs?)/i.test(trimmed)
   ) {
-    return { label: 'header', confidence: 0.97 };
+    return { label: 'header', confidence: 0.98 };
   }
-  // If line has explicit sets x reps, "sets of", weight, distance, duration, or rounds, it's an exercise
+  // If line has explicit sets x reps, trailing "2x"/"3x", "sets of", weight, distance, duration, or rounds, it's an exercise
   if (
-    /\b\d+\s*(?:sets?\s*)?[x×]\s*\d+/i.test(trimmed) ||
+    /\b\d+\s*(?:sets?\s*)?[x×](?:\s*\d+|\s*(?:max|amrap)\b|\s*$)/i.test(trimmed) ||
+    /\b\d+\s*sets?\b/i.test(trimmed) ||
     /\b\d+\s*sets?\s*of\s*\d+/i.test(trimmed) ||
     /\b\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?|km|k|mi|miles?|min|mins|minutes?|rounds?|sec)\b/i.test(trimmed) ||
     /\b\d{1,2}:\d{2}\b/.test(trimmed) ||
     /^\d+(?:\.\d+)?k\b/i.test(trimmed) ||
-    (/\b(run|jog|walk|swim|rowing|squat|bench|deadlift|curl|press|pull-?ups?|push-?ups?|dips|plank)\b/i.test(trimmed) &&
+    (/\b(run|jog|walk|swim|rowing|squat|bench|deadlift|curl|crunches|press|pull-?ups?|push-?ups?|dips|plank|shrugs|forearm|calf)\b/i.test(trimmed) &&
       !/\b(day|week|session|workout|split)\b/i.test(trimmed))
   ) {
     return { label: 'exercise', confidence: 0.96 };
   }
-  // Explicit standalone split headers like "Chest & Triceps", "Back and Bis", "Chest, Shoulders & Tri", "Full Body", "Arms Day"
+  // Explicit standalone split headers like "Chest & Triceps", "Back and Bis", "Posterior Day", "Anterior Day", "Full Body", "Arms Day"
   if (
     trimmed.length <= 48 &&
     !/\d+\s*(?:min|mins|km|mi|sec|rounds?|reps?)\b/i.test(trimmed) &&
-    /^(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|full\s*body|posterior\s*chain|conditioning|cardio|boxing|crossfit|wod|metcon|hiit|mobility|yoga|recovery|active\s*recovery|strength)(?:\s*(?:,|&|and|\+|\/|-|:)\s*(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|conditioning|cardio|mobility|day|body|heavy|volume|a|b|c|1|2)){0,3}(?:\s+day|\s+session|\s+flow|\s+workout|\s+block)?\s*(?:\([^)]+\))?\s*:?$/i.test(
+    /^(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|posterior|anterior|full\s*body|posterior\s*chain|conditioning|cardio|boxing|crossfit|wod|metcon|hiit|mobility|yoga|recovery|active\s*recovery|strength|rest|off)(?:\s*(?:,|&|and|\+|\/|-|:)\s*(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|posterior|anterior|conditioning|cardio|mobility|day|body|heavy|volume|a|b|c|1|2)){0,3}(?:\s+day|\s+session|\s+flow|\s+workout|\s+block)?\s*(?:\([^)]+\))?\s*:?$/i.test(
       trimmed
     )
   ) {
