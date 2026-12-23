@@ -6,8 +6,22 @@ import { classifyLineRole, classifyModalityML } from './gymClassifier.js';
 function normalizeConversationalLine(rawLine) {
   let text = String(rawLine || '').trim();
   if (!text) return '';
-  // Only run conversational normalization if line looks like natural prose (e.g. "did ... sets ... reps" or word numbers)
-  if (/\b(did|sets?|reps?|ran|for|today|yesterday|felt|one|two|three|four|five|six|eight|ten)\b/i.test(text)) {
+  // Normalize common Hinglish / gym typos and unit synonyms before parsing
+  text = text
+    .replace(/\b(?:kilo|kilos)\b/gi, 'kg')
+    .replace(/\bdumble\b/gi, 'dumbbell')
+    .replace(/\bdumbell\b/gi, 'dumbbell')
+    .replace(/\bsqaut\b/gi, 'squat')
+    .replace(/\bbenc\b/gi, 'bench')
+    .replace(/\bdeadlft\b/gi, 'deadlift')
+    .replace(/\bpulldwn\b/gi, 'pulldown')
+    .replace(/\bpushdwn\b/gi, 'pushdown')
+    .replace(/\bextenson\b/gi, 'extension')
+    .replace(/\bbarbel\b/gi, 'barbell')
+    .replace(/\boverhead pres\b/gi, 'overhead press');
+
+  // Only run conversational normalization if line looks like natural prose or Hinglish
+  if (/\b(did|sets?|reps?|ran|for|today|yesterday|felt|one|two|three|four|five|six|eight|ten|aaj|kal|subah|shaam|kiya|maara|mara|lagaya|kara)\b/i.test(text)) {
     try {
       text = nlp(text).numbers().toNumber().all().text();
     } catch {
@@ -15,8 +29,8 @@ function normalizeConversationalLine(rawLine) {
     }
     text = text
       .replace(/^(?:i\s+)?(?:did|completed|logged|finished)\s+/i, '')
-      .replace(/\b(?:today|yesterday|this morning|tonight|felt\s+(?:heavy|easy|good|great|light|tough))\b/gi, ' ')
-      .replace(/(\d+)\s+sets?\s+(?:of\s+)?([a-zA-Z0-9\s-]+?)\s+(?:at|@)\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s+(?:for\s+)?(\d+)\s+reps?/i, '$2 $1x$5 @ $3$4')
+      .replace(/\b(?:today|yesterday|this morning|tonight|aaj|kal|subah|shaam|kiya|maara|mara|lagaya|kara|felt\s+(?:heavy|easy|good|great|light|tough))\b/gi, ' ')
+      .replace(/(\d+)\s+sets?\s+(?:of\s+)?([a-zA-Z0-9\s-]+?)\s+(?:at|@)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s+(?:for\s+)?(\d+)\s+reps?/i, '$2 $1x$5 @ $3$4')
       .replace(/(\d+)\s+sets?\s+(?:for|of)\s+(\d+)\s+reps?/i, '$1x$2')
       .replace(/\s{2,}/g, ' ')
       .trim();
@@ -133,7 +147,7 @@ function cleanLinePrefix(line) {
   return line
     .trim()
     .replace(/^[-*•]\s*/, '')
-    .replace(/^\d+[.)]\s*/, '')
+    .replace(/^\d+(?:\)\s*|\.\s+)/, '')
     .trim();
 }
 

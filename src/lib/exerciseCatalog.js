@@ -53,6 +53,7 @@ const ALIAS_MAP = {
   dip: 'Dips - Chest Version',
   dips: 'Dips - Chest Version',
   'db curl': 'Dumbbell Bicep Curl',
+  'dumbbell curl': 'Dumbbell Bicep Curl',
   'bicep curl': 'Dumbbell Bicep Curl',
   'hammer curl': 'Hammer Curls',
   'hammer curls': 'Hammer Curls',

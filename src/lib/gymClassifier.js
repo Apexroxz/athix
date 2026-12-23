@@ -111,8 +111,11 @@ export function classifyLineRole(line) {
   if (
     /\b\d+\s*(?:sets?\s*)?[x×]\s*\d+/i.test(trimmed) ||
     /\b\d+\s*sets?\s*of\s*\d+/i.test(trimmed) ||
-    /\b\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?|km|mi|miles?|min|mins|minutes?|rounds?|sec)\b/i.test(trimmed) ||
-    /^\d+(?:\.\d+)?k\b/i.test(trimmed)
+    /\b\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?|km|k|mi|miles?|min|mins|minutes?|rounds?|sec)\b/i.test(trimmed) ||
+    /\b\d{1,2}:\d{2}\b/.test(trimmed) ||
+    /^\d+(?:\.\d+)?k\b/i.test(trimmed) ||
+    (/\b(run|jog|walk|swim|rowing|squat|bench|deadlift|curl|press|pull-?ups?|push-?ups?|dips|plank)\b/i.test(trimmed) &&
+      !/\b(day|week|session|workout|split)\b/i.test(trimmed))
   ) {
     return { label: 'exercise', confidence: 0.96 };
   }

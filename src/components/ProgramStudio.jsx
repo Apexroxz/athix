@@ -139,7 +139,7 @@ export default function ProgramStudio({
     setDays((prev) =>
       prev.map((d) =>
         d.id === dayId
-          ? { ...d, items: d.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)) }
+          ? { ...d, items: d.items.map((it) => (it.id === itemId ? { ...it, ...patch, ambiguousReason: null } : it)) }
           : d
       )
     );
@@ -573,6 +573,12 @@ export default function ProgramStudio({
                                 <div style={{ minWidth: 0 }}>
                                   <span style={{ fontWeight: 600 }}>{item.name}</span>{' '}
                                   <span className="muted num small">{formatTargetSummary(item)}</span>
+                                  {item.ambiguousReason && (
+                                    <div className="small" style={{ color: '#b45309', marginBlockStart: '0.2rem' }}>
+                                      <strong>Check this:</strong> {item.ambiguousReason}
+                                      {item.rawLine ? ` · "${item.rawLine}"` : ''}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="toolbar" style={{ gap: '0.25rem', flexWrap: 'nowrap' }}>
                                   <button
