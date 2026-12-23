@@ -717,26 +717,24 @@ export default function ProgramStudio({
                 >
                   {p.name} v{p.version}
                 </button>
-                {programs.length > 1 && (
-                  <button
-                    type="button"
-                    className={confirmDeleteId === p.id ? 'btn btn-danger btn-sm' : 'btn btn-ghost btn-sm'}
-                    style={{ minBlockSize: '28px', padding: '0.15rem 0.4rem', fontSize: '0.74rem' }}
-                    aria-label={confirmDeleteId === p.id ? `Confirm delete ${p.name} v${p.version}` : `Delete ${p.name} v${p.version}`}
-                    onClick={async () => {
-                      if (confirmDeleteId !== p.id) {
-                        setConfirmDeleteId(p.id);
-                        return;
-                      }
-                      setConfirmDeleteId(null);
-                      await deleteProgramVersion(p.id);
-                      await onProgramSaved();
-                      onNotify(`Deleted ${p.name} v${p.version}.`);
-                    }}
-                  >
-                    {confirmDeleteId === p.id ? 'Delete?' : <Trash size={13} weight="bold" aria-hidden="true" />}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={confirmDeleteId === p.id ? 'btn btn-danger btn-sm' : 'btn btn-ghost btn-sm'}
+                  style={{ minBlockSize: '32px', padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+                  aria-label={confirmDeleteId === p.id ? `Confirm delete ${p.name} v${p.version}` : `Delete ${p.name} v${p.version}`}
+                  onClick={async () => {
+                    if (confirmDeleteId !== p.id) {
+                      setConfirmDeleteId(p.id);
+                      return;
+                    }
+                    setConfirmDeleteId(null);
+                    await deleteProgramVersion(p.id);
+                    await onProgramSaved();
+                    onNotify(`Deleted ${p.name} v${p.version}.`);
+                  }}
+                >
+                  {confirmDeleteId === p.id ? 'Delete?' : <Trash size={14} weight="bold" aria-hidden="true" />}
+                </button>
               </div>
             ))}
           </div>

@@ -179,12 +179,18 @@ export async function activateProgram(programId) {
 }
 
 export async function deleteProgramVersion(programId) {
-  await db.transaction('rw', db.programs, async () => {
+  await db.transaction('rw', db.programs, db.drafts, async () => {
     const all = await db.programs.toArray();
-    if (all.length <= 1) return;
     const target = all.find((p) => p.id === programId);
     if (!target) return;
     await db.programs.delete(programId);
+    const allDrafts = await db.drafts.toArray();
+    const prefix = `draft-${programId}-`;
+    for (const d of allDrafts) {
+      if (d.key && d.key.startsWith(prefix)) {
+        await db.drafts.delete(d.key);
+      }
+    }
     if (target.isActive === 1) {
       const remaining = all.filter((p) => p.id !== programId).sort((a, b) => (b.id || 0) - (a.id || 0));
       if (remaining[0]) {
