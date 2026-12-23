@@ -322,6 +322,7 @@ export default function LogWorkout({
   const actionSheetRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const keypadDialogRef = useRef(null);
+  const partialSaveDialogRef = useRef(null);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [items, setItems] = useState([]);
@@ -523,9 +524,41 @@ export default function LogWorkout({
   }, [draftKey, selectedDay, freestyleMode, editingSession]);
 
   useEffect(() => {
+    let cancelled = false;
+    if (editingSession || sessionStarted || freestyleMode) return undefined;
+    (async () => {
+      const todayStr = toLocalDateString(new Date());
+      const keysToCheck = [
+        `draft-freestyle-${todayStr}`,
+        ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${todayStr}`),
+      ];
+      for (const k of keysToCheck) {
+        const d = await db.drafts.get(k).catch(() => null);
+        const hasTouched = d?.data?.items?.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+        if (!cancelled && hasTouched) {
+          if (k.startsWith('draft-freestyle-')) {
+            setFreestyleMode(true);
+            setSessionStarted(true);
+          } else if (activeProgram) {
+            const matchedDay = (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k);
+            if (matchedDay) {
+              setSelectedDayId(matchedDay.id);
+              setFreestyleMode(false);
+              setSessionStarted(true);
+            }
+          }
+          return;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProgram?.id]);
+
+  useEffect(() => {
     if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
-    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = setTimeout(() => {
+    const flushDraft = () => {
       if (!skipDraftSaveRef.current) {
         db.drafts.put({
           key: draftKey,
@@ -533,9 +566,18 @@ export default function LogWorkout({
           updatedAt: Date.now(),
         });
       }
-    }, 250);
+    };
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = setTimeout(flushDraft, 250);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushDraft);
     return () => {
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushDraft);
     };
   }, [draftKey, items, notes, photos, status, effortZone, selectedDay, freestyleMode, editingSession]);
 
@@ -569,6 +611,13 @@ export default function LogWorkout({
     if (keypadTarget !== null && !dlg.open) dlg.showModal();
     if (keypadTarget === null && dlg.open) dlg.close();
   }, [keypadTarget]);
+
+  useEffect(() => {
+    const dlg = partialSaveDialogRef.current;
+    if (!dlg) return;
+    if (partialSavePrompt !== null && !dlg.open) dlg.showModal();
+    if (partialSavePrompt === null && dlg.open) dlg.close();
+  }, [partialSavePrompt]);
 
   const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
   const recentPickerLifts = useMemo(() => {
@@ -2010,22 +2059,40 @@ export default function LogWorkout({
         </div>
       </div>
 
-      {partialSavePrompt !== null && (
-        <div className="bento-card" role="alertdialog" aria-modal="true" style={{ marginBlockStart: '0.75rem', padding: '1rem' }}>
-          <div style={{ fontWeight: 700, marginBlockEnd: '0.25rem' }}>Save partial session?</div>
-          <p className="small muted" style={{ marginBlockEnd: '0.75rem' }}>
-            {partialSavePrompt} {partialSavePrompt === 1 ? 'set is' : 'sets are'} still unfinished.
-          </p>
-          <div className="toolbar">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSaveSession(true)}>
-              Save Partial
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => setPartialSavePrompt(null)}>
-              Keep Logging
-            </button>
+      <dialog
+        ref={partialSaveDialogRef}
+        className="app-dialog"
+        role="alertdialog"
+        aria-labelledby="partial-save-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setPartialSavePrompt(null);
+        }}
+      >
+        {partialSavePrompt !== null && (
+          <div>
+            <div className="dialog-header">
+              <h2 id="partial-save-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
+                Save partial session?
+              </h2>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPartialSavePrompt(null)} aria-label="Close">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
+              {partialSavePrompt} {partialSavePrompt === 1 ? 'set is' : 'sets are'} still unfinished.
+            </p>
+            <div className="toolbar">
+              <button type="button" className="btn btn-primary" onClick={() => handleSaveSession(true)}>
+                Save Partial
+              </button>
+              <button type="button" className="btn" onClick={() => setPartialSavePrompt(null)}>
+                Keep Logging
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
 
       <CalendarDialog
         open={calendarOpen}
