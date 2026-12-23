@@ -1,0 +1,481 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Doughnut } from 'react-chartjs-2';
+import { CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
+import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
+import { generateWrapPosterCard } from './ShareCardButton.jsx';
+import { downloadJsonBackupFile } from '../lib/db.js';
+import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
+import { ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
+import MuscleHeatMap from './MuscleHeatMap.jsx';
+
+export default function RecapView({
+  allSessions,
+  allPrograms,
+  athleteProfile,
+  weightUnit,
+  distUnit,
+  lastBackupAt,
+  onBackupDone,
+  onOpenSession,
+  onGoToLog,
+  onNotify,
+}) {
+  const [periodType, setPeriodType] = useState('week');
+  const [offset, setOffset] = useState(0);
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [openPhotoSessions, setOpenPhotoSessions] = useState({});
+
+  useEffect(() => {
+    setSelectedDate(null);
+  }, [periodType, offset]);
+
+  const daysSinceBackup = lastBackupAt
+    ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
+    : null;
+  const showBackupNudge = allSessions.length >= 1 && (daysSinceBackup === null || daysSinceBackup >= 14);
+
+  const recap = useMemo(
+    () => computePeriodRecap(periodType, offset, allSessions, allPrograms, weightUnit, distUnit),
+    [periodType, offset, allSessions, allPrograms, weightUnit, distUnit]
+  );
+  const weekStreak = useMemo(() => computeWeekStreak(allSessions), [allSessions]);
+  const prVault = useMemo(
+    () => computeAllTimePRs(allSessions, weightUnit, distUnit),
+    [allSessions, weightUnit, distUnit]
+  );
+  const milestones = useMemo(
+    () => computeMilestones(allSessions, athleteProfile),
+    [allSessions, athleteProfile]
+  );
+
+  const doughnutData = {
+    labels: recap.modalityLabels.map((m) => m.label),
+    datasets: [
+      {
+        data: recap.modalityLabels.map((m) => m.count),
+        backgroundColor: recap.modalityLabels.map((m) => m.color),
+        borderWidth: 0,
+      },
+    ],
+  };
+
+  return (
+    <section aria-labelledby="wrap-heading">
+      <div className="sheet-header">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <h2 id="wrap-heading" className="sheet-title">
+              {periodType === 'week' ? 'Weekly Wrap' : 'Monthly Wrap'}
+            </h2>
+            {weekStreak > 0 && (
+              <span className="streak-chip">{weekStreak}W Streak</span>
+            )}
+          </div>
+          <p className="small muted">
+            {recap.bounds.label}
+            {athleteProfile?.focuses?.length
+              ? ` · ${athleteProfile.focuses.join(' · ')}`
+              : athleteProfile?.focus
+              ? ` · ${athleteProfile.focus}`
+              : ''}
+          </p>
+        </div>
+
+        <div className="toolbar">
+          <div className="day-strip" style={{ marginBlockEnd: 0 }}>
+            <button
+              type="button"
+              className={`seg-btn ${periodType === 'week' ? 'active' : ''}`}
+              onClick={() => {
+                setPeriodType('week');
+                setOffset(0);
+              }}
+            >
+              Weekly
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${periodType === 'month' ? 'active' : ''}`}
+              onClick={() => {
+                setPeriodType('month');
+                setOffset(0);
+              }}
+            >
+              Monthly
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Share wrap card"
+            title={recap.curr.sessionsCount > 0 ? 'Share wrap card' : 'Log a workout in this period to share'}
+            disabled={recap.curr.sessionsCount === 0}
+            onClick={() =>
+              generateWrapPosterCard({
+                periodType,
+                recap,
+                weekStreak,
+                weightUnit,
+                distUnit,
+                athleteProfile,
+                onNotify,
+              })
+            }
+          >
+            <ShareNetwork size={16} weight="duotone" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Previous period"
+            onClick={() => setOffset((o) => o - 1)}
+          >
+            <CaretLeft size={16} weight="bold" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Next period"
+            disabled={offset >= 0}
+            onClick={() => setOffset((o) => Math.min(0, o + 1))}
+          >
+            <CaretRight size={16} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="bento-kpi-grid">
+        <div className={`bento-kpi ${recap.curr.sessionsCount > 0 ? 'accent' : ''}`}>
+          <div className="kpi-label">Sessions</div>
+          <div className="kpi-value">{recap.curr.sessionsCount}</div>
+          <div className="kpi-sub">
+            {recap.deltas.sessions} vs prior{recap.avgEffortScore > 0 ? ` · Effort ${recap.avgEffortScore}/100` : ` · ${recap.weeklyAvgSessions}/wk`}
+          </div>
+        </div>
+
+        <div className="bento-kpi">
+          <div className="kpi-label">Volume Lifted</div>
+          <div className="kpi-value">
+            {recap.displayVolume.toLocaleString()} {weightUnit}
+          </div>
+          <div className="kpi-sub">{recap.deltas.volume} vs prior</div>
+        </div>
+
+        <div className="bento-kpi">
+          <div className="kpi-label">Distance</div>
+          <div className="kpi-value">
+            {recap.displayDistance} {distUnit}
+          </div>
+          <div className="kpi-sub">{recap.deltas.distance} vs prior</div>
+        </div>
+
+        <div className="bento-kpi">
+          <div className="kpi-label">Active Time</div>
+          <div className="kpi-value">{recap.curr.totalDurationMin}m</div>
+          <div className="kpi-sub">
+            {recap.deltas.duration} vs prior · {recap.curr.totalRounds} rds
+          </div>
+        </div>
+      </div>
+
+      <ConsistencyStrip
+        startStr={recap.bounds.startStr}
+        endStr={recap.bounds.endStr}
+        allSessions={allSessions}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+      />
+
+      {selectedDate && (() => {
+        const daySessions = (allSessions || []).filter((s) => s.localDate === selectedDate);
+        return (
+          <div className="bento-card day-activity-card" role="region" aria-label={`Activity for ${selectedDate}`}>
+            <div className="day-activity-head">
+              <div>
+                <div className="small muted">Day Activity</div>
+                <strong style={{ fontSize: '0.98rem' }}>{formatFriendlyDate(selectedDate)} · {selectedDate}</strong>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close day activity"
+                onClick={() => setSelectedDate(null)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            {daySessions.length === 0 ? (
+              <p className="small muted" style={{ marginBlockStart: '0.4rem' }}>
+                Rest day — no workout logged.
+              </p>
+            ) : (
+              <div className="day-activity-list">
+                {daySessions.map((s) => {
+                  const uniqueMods = new Set((s.items || []).map((it) => it.itemModality || s.modality).filter(Boolean));
+                  const modLabel = uniqueMods.size > 1 ? `Hybrid (${uniqueMods.size})` : getModalityMeta(s.modality).label;
+                  return (
+                    <div key={s.id} className="day-activity-session">
+                      <div className="day-activity-session-head">
+                        <div>
+                          <div style={{ fontWeight: 650 }}>{s.dayTitle}</div>
+                          <div className="small muted num">
+                            {modLabel} · Effort {computeSessionEffortScore(s)}/100
+                            {s.metrics?.totalVolumeKg > 0 ? ` · ${convertWeightFromKg(s.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}` : ''}
+                            {s.metrics?.totalDistanceKm > 0 ? ` · ${convertDistanceFromKm(s.metrics.totalDistanceKm, distUnit)} ${distUnit}` : ''}
+                            {s.metrics?.totalDurationMin > 0 ? ` · ${Math.round(s.metrics.totalDurationMin)}m` : ''}
+                          </div>
+                        </div>
+                        {onOpenSession && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => onOpenSession(s.id)}
+                          >
+                            Compare
+                            <ArrowRight size={14} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      <ul className="day-activity-items">
+                        {(s.items || []).filter((it) => !it.isWarmup).map((it, idx) => {
+                          const mod = it.itemModality || s.modality;
+                          let detail = '';
+                          if (mod === 'running' || mod === 'cardio') {
+                            detail = `${it.distanceKm ? `${convertDistanceFromKm(it.distanceKm, distUnit)} ${distUnit}` : ''}${it.paceSecPerKm ? ` @ ${formatSecondsToTime(Math.round(it.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit}` : it.durationMin ? ` · ${Math.round(it.durationMin)}m` : ''}`;
+                          } else if (mod === 'boxing' || mod === 'hiit') {
+                            detail = `${it.roundsCompleted || 0} rds (${it.durationMin || 0}m)`;
+                          } else if (mod === 'crossfit') {
+                            detail = `${it.scoreDisplay || 'Completed'} (${it.scaling || 'Rx'})`;
+                          } else if (mod === 'mobility') {
+                            detail = `${it.durationMin || 0} min`;
+                          } else if (it.isBodyweight && !it.volumeKg) {
+                            detail = `${it.totalReps || 0} reps`;
+                          } else {
+                            detail = `${convertWeightFromKg(it.topWeightKg || 0, weightUnit)} ${weightUnit} · ${it.sets?.length || 0} sets`;
+                          }
+                          return (
+                            <li key={it.id || idx} className="day-activity-item">
+                              <span>{it.name}</span>
+                              <span className="num muted">{detail}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {s.photos?.length > 0 && (
+                        <div style={{ marginBlockStart: '0.5rem' }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              setOpenPhotoSessions((p) => ({ ...p, [s.id]: !p[s.id] }))
+                            }
+                          >
+                            <Images size={14} weight="duotone" aria-hidden="true" />
+                            {openPhotoSessions[s.id] ? 'Hide Photos' : `View Photos (${s.photos.length})`}
+                          </button>
+                          {openPhotoSessions[s.id] && (
+                            <div className="session-photo-grid" style={{ marginBlockStart: '0.4rem' }}>
+                              {s.photos.map((ph) => (
+                                <div key={ph.id} className="session-photo-card">
+                                  <img src={ph.dataUrl} alt="Saved workout" />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      <div className="grid-2">
+        <div className="bento-card">
+          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.65rem' }}>Highlights</h3>
+          {recap.wins.length === 0 &&
+          (!recap.plateaus || recap.plateaus.length === 0) &&
+          recap.programSwitches.length === 0 ? (
+            <p className="small muted">
+              {recap.curr.sessionsCount > 0
+                ? 'Steady work logged. Beat a prior top weight or pace to surface PR highlights here.'
+                : 'No workouts logged in this period.'}
+              {recap.curr.sessionsCount === 0 && onGoToLog && (
+                <>
+                  {' '}
+                  <button type="button" className="text-link" onClick={onGoToLog}>
+                    Go to Today →
+                  </button>
+                </>
+              )}
+            </p>
+          ) : (
+            <ul style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '0.45rem' }}>
+              {recap.wins.map((w, idx) => (
+                <li key={idx} className="small" style={{ color: 'var(--good)' }}>
+                  {w}
+                </li>
+              ))}
+              {(recap.plateaus || []).map((pl, idx) => (
+                <li key={`pl-${idx}`} className="small" style={{ color: 'var(--warn)' }}>
+                  {pl}
+                </li>
+              ))}
+              {recap.programSwitches.map((sw, idx) => (
+                <li key={`sw-${idx}`} className="small muted">
+                  {sw}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {recap.muscleBalance && recap.muscleBalance.length > 0 && (() => {
+            const maxCount = Math.max(...recap.muscleBalance.map((b) => b.count), 1);
+            const coreGroups = ['Push', 'Pull', 'Legs'];
+            const present = new Set(recap.muscleBalance.map((b) => b.label));
+            const missing = coreGroups.filter((g) => !present.has(g));
+            return (
+              <>
+                <div className="muscle-bar-list">
+                  {recap.muscleBalance.map((b) => (
+                    <div key={b.label} className="muscle-bar-row">
+                      <span className="small muted">{b.label}</span>
+                      <div className="muscle-bar-track" aria-hidden="true">
+                        <div
+                          className="muscle-bar-fill"
+                          style={{ width: `${Math.round((b.count / maxCount) * 100)}%` }}
+                        />
+                      </div>
+                      <span className="small num" style={{ textAlign: 'right' }}>{b.count}</span>
+                    </div>
+                  ))}
+                  {recap.curr.sessionsCount >= 2 && missing.length > 0 && (
+                    <p className="small muted" style={{ margin: '0.25rem 0 0' }}>
+                      Coach note: {missing.join(' & ')} untouched this {periodType}.
+                    </p>
+                  )}
+                </div>
+                <MuscleHeatMap
+                  muscleBalance={recap.muscleBalance}
+                  muscleSetLandmarks={recap.muscleSetLandmarks}
+                />
+                {recap.muscleSetLandmarks?.length > 0 && (
+                  <p className="small muted" style={{ marginBlockStart: '0.5rem', textAlign: 'center' }}>
+                    Sets: {recap.muscleSetLandmarks.map((m) => `${m.label} ${m.sets}`).join(' · ')}
+                  </p>
+                )}
+              </>
+            );
+          })()}
+
+          {recap.modalityLabels.length > 0 && (
+            <p className="small muted" style={{ marginBlockStart: '1rem' }}>
+              {recap.modalityLabels.map((m) => `${m.count} ${m.label}`).join(' · ')}
+            </p>
+          )}
+        </div>
+
+        <div className="bento-card">
+          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.35rem' }}>Discipline Mix</h3>
+          {recap.modalityLabels.length > 0 ? (
+            <div className="chart-box" style={{ blockSize: '200px' }}>
+              <Doughnut
+                data={doughnutData}
+                options={{
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  cutout: '65%',
+                  plugins: { legend: { position: 'right', labels: { color: '#71717a', boxWidth: 10 } } },
+                }}
+              />
+            </div>
+          ) : (
+            <div>
+              <p className="small muted" style={{ marginBlockEnd: '0.65rem' }}>
+                No sessions in this window yet.
+              </p>
+              {onGoToLog && (
+                <button type="button" className="btn btn-sm" onClick={onGoToLog}>
+                  Go to Today →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {milestones.length > 0 && (
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem' }}>
+          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.55rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Trophy size={16} weight="duotone" color="var(--signal)" aria-hidden="true" />
+            Trophy Case
+          </h3>
+          <div className="trophy-grid">
+            {milestones.map((m) => (
+              <div key={m.id} className={`trophy-pill ${m.earned ? 'earned' : ''}`}>
+                <span style={{ fontWeight: 700 }}>{m.label}</span>
+                <span className="num small muted">{m.detail}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {prVault.length > 0 && (
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem' }}>
+          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.55rem' }}>All-Time PR Vault</h3>
+          <div className="pr-vault-grid">
+            {prVault.map((pr, idx) => (
+              <div key={idx} className="pr-vault-item">
+                <div className="small" style={{ fontWeight: 700, lineHeight: 1.25 }}>
+                  {pr.name}
+                </div>
+                <div className="num" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--signal)' }}>
+                  {pr.valueText}
+                  {athleteProfile?.bodyweightKg > 0 && pr.topWeightKg > 0 && (
+                    <span className="small muted" style={{ marginInlineStart: '0.35rem', fontWeight: 600 }}>
+                      ({(pr.topWeightKg / athleteProfile.bodyweightKg).toFixed(2)}× BW)
+                    </span>
+                  )}
+                </div>
+                <div className="small muted num">
+                  {pr.subText} · {pr.date}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showBackupNudge && (
+        <div
+          className="notice-line"
+          style={{ marginBlockStart: '1.5rem', marginBlockEnd: 0, border: '1px solid var(--border)' }}
+        >
+          <span className="muted">
+            {daysSinceBackup === null
+              ? `You have ${allSessions.length} local workouts — save a quick .json backup to protect against clearing browser data.`
+              : `Last backup was ${daysSinceBackup} days ago — keep a fresh .json copy in Files or Drive.`}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            onClick={async () => {
+              const saved = await downloadJsonBackupFile();
+              if (saved && onBackupDone) await onBackupDone();
+            }}
+          >
+            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+            Export .json
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

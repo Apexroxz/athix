@@ -1,0 +1,2475 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
+import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
+import PlateCalculatorDialog from './PlateCalculator.jsx';
+import { generateWarmupSets } from '../lib/gymUtilities.js';
+import { compressImageFile } from '../lib/photoUtils.js';
+import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
+import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '../lib/analytics.js';
+import {
+  convertDistanceFromKm,
+  convertDistanceToKm,
+  convertWeightFromKg,
+  convertWeightToKg,
+  formatSecondsToTime,
+  getModalityMeta,
+  parseTimeToSeconds,
+} from '../lib/modalities.js';
+import { parseCrossFitScore, parseRawSetsInput, parseWorkoutPlan } from '../lib/workoutParser.js';
+import { getExerciseSubstitutes, searchExerciseCatalog, resolveMovementName } from '../lib/exerciseCatalog.js';
+import { computeOverloadSuggestion } from '../lib/gymClassifier.js';
+
+const LIFTING_MODS = ['weightlifting', 'hypertrophy', 'calisthenics'];
+
+function isLiftingItem(item, fallbackModality) {
+  return LIFTING_MODS.includes(item.itemModality || fallbackModality);
+}
+
+function isItemCompleted(item, fallbackModality) {
+  if (isLiftingItem(item, fallbackModality)) {
+    return Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every((s) => s.done);
+  }
+  return Boolean(item.completed);
+}
+
+function getSortedCompletedSessions(allSessions) {
+  return [...allSessions]
+    .filter((s) => s.status === 'completed')
+    .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
+}
+
+function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
+  const mod = item.itemModality || fallbackModality || 'weightlifting';
+  let prevMatch = null;
+  for (const ps of sortedPrev) {
+    const hit = (ps.items || []).find(
+      (p) => (p.canonicalId && p.canonicalId === item.canonicalId) || p.name?.toLowerCase() === item.name?.toLowerCase()
+    );
+    if (hit) {
+      prevMatch = { ...hit, prevDate: ps.localDate };
+      break;
+    }
+  }
+
+  if (LIFTING_MODS.includes(mod)) {
+    const defaultWeightKg = item.targetWeightKg ?? prevMatch?.topWeightKg ?? 0;
+    const defaultSets = Array.from({ length: item.targetSets || 3 }, (_, idx) => ({
+      weightKg: prevMatch?.sets?.[idx]?.weightKg ?? defaultWeightKg,
+      reps: prevMatch?.sets?.[idx]?.reps ?? item.targetReps ?? 8,
+      isWarmup: Boolean(item.isWarmup || prevMatch?.sets?.[idx]?.isWarmup),
+      done: false,
+    }));
+    return {
+      ...item,
+      itemModality: mod,
+      sets: defaultSets,
+      rawQuickInput: '',
+      touched: false,
+      completed: false,
+      prevMatch,
+    };
+  }
+
+  if (mod === 'boxing' || mod === 'hiit') {
+    return {
+      ...item,
+      itemModality: mod,
+      roundsCompleted: prevMatch?.roundsCompleted ?? item.rounds ?? 6,
+      durationMin: prevMatch?.durationMin ?? (item.rounds || 6) * (item.roundMin || 3),
+      rpe: prevMatch?.rpe ?? 7,
+      touched: false,
+      completed: false,
+      prevMatch,
+    };
+  }
+
+  if (mod === 'running' || mod === 'cardio') {
+    return {
+      ...item,
+      itemModality: mod,
+      distanceKm: mod === 'running' ? (item.targetDistanceKm ?? prevMatch?.distanceKm ?? 5) : (item.targetDistanceKm ?? null),
+      durationInput: prevMatch?.durationSec ? formatSecondsToTime(prevMatch.durationSec) : `${item.targetDurationMin || 25}:00`,
+      touched: false,
+      completed: false,
+      prevMatch,
+    };
+  }
+
+  if (mod === 'crossfit') {
+    return {
+      ...item,
+      itemModality: mod,
+      scoreInput: prevMatch?.scoreDisplay || '',
+      scaling: prevMatch?.scaling || 'Rx',
+      touched: false,
+      completed: false,
+      prevMatch,
+    };
+  }
+
+  return {
+    ...item,
+    itemModality: mod,
+    durationMin: prevMatch?.durationMin ?? item.targetDurationMin ?? 15,
+    touched: false,
+    completed: false,
+    prevMatch,
+  };
+}
+
+function createInitialItemsForDay(day, allSessions) {
+  const sortedPrev = getSortedCompletedSessions(allSessions);
+  return (day?.items || []).map((item) => buildInitialLoggedItem(item, day.modality, sortedPrev));
+}
+
+function getSharedAudioContext(ref) {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!ref.current) {
+    ref.current = new Ctx();
+  }
+  if (ref.current.state === 'suspended') {
+    ref.current.resume().catch(() => {});
+  }
+  return ref.current;
+}
+
+function playRestCompleteChime(audioCtxRef) {
+  try {
+    const ctx = getSharedAudioContext(audioCtxRef);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = [528, 660];
+    freqs.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.22);
+    });
+  } catch {
+    // AudioContext blocked or unsupported
+  }
+}
+
+const REST_NOTIF_ID = 1001;
+
+async function scheduleRestNotification(seconds) {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return;
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display === 'prompt') {
+      perm = await LocalNotifications.requestPermissions();
+    }
+    if (perm.display !== 'granted') return;
+    await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIF_ID }] }).catch(() => {});
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: REST_NOTIF_ID,
+          title: 'Rest complete',
+          body: 'Time for your next set.',
+          schedule: { at: new Date(Date.now() + seconds * 1000) },
+          isExactNotification: false,
+        },
+      ],
+    });
+  } catch {
+    // Ignore permission denied or unsupported platform
+  }
+}
+
+async function cancelRestNotification() {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return;
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIF_ID }] });
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Number input that keeps in-progress text (including empty string) while typing so "0" does not snap back.
+ */
+function NumericDraftInput({
+  value,
+  onCommit,
+  className,
+  id,
+  step,
+  min,
+  max,
+  inputMode = 'decimal',
+  'aria-label': ariaLabel,
+}) {
+  const [draft, setDraft] = useState(() => (value === 0 || Number.isFinite(value) ? String(value) : ''));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(value === 0 || Number.isFinite(value) ? String(value) : '');
+    }
+  }, [value]);
+
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode={inputMode}
+      step={step}
+      min={min}
+      max={max}
+      className={className}
+      aria-label={ariaLabel}
+      value={draft}
+      onFocus={(e) => {
+        focusedRef.current = true;
+        if (draft === '0') {
+          e.target.select();
+        }
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (next.trim() !== '') {
+          const parsed = Number(next);
+          if (Number.isFinite(parsed)) {
+            onCommit(parsed);
+          }
+        }
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const trimmed = draft.trim();
+        if (trimmed === '' || !Number.isFinite(Number(trimmed))) {
+          setDraft('0');
+          onCommit(0);
+        } else {
+          const normalized = Number(trimmed);
+          setDraft(String(normalized));
+          onCommit(normalized);
+        }
+      }}
+    />
+  );
+}
+
+function hydrateItemsFromSession(session, weightUnit) {
+  return (session.items || []).map((item) => {
+    const sets = (item.sets || []).map((s) => ({ ...s, done: true }));
+    const rawQuickInput = sets.length
+      ? sets.map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg || 0, weightUnit)}x${s.reps}`)).join(', ')
+      : '';
+    return {
+      ...item,
+      sets,
+      rawQuickInput,
+      scoreInput: item.scoreDisplay || '',
+      durationInput: item.durationSec ? formatSecondsToTime(item.durationSec) : item.durationInput || '',
+      touched: true,
+      completed: true,
+    };
+  });
+}
+
+export default function LogWorkout({
+  activeProgram,
+  allSessions,
+  editingSession,
+  userMemory,
+  athleteProfile,
+  weightUnit,
+  distUnit,
+  onEditSession,
+  onCancelEdit,
+  onSessionSaved,
+  onGoToStudio,
+  onMemoryChanged,
+  onNotify,
+}) {
+  const days = activeProgram?.days || [];
+  const [selectedDayId, setSelectedDayId] = useState(days[0]?.id || '');
+  const [freestyleMode, setFreestyleMode] = useState(false);
+  const [sessionStarted, setSessionStarted] = useState(false);
+  const [localDate, setLocalDate] = useState(() => toLocalDateString(new Date()));
+  const [status, setStatus] = useState('completed');
+  const [effortZone, setEffortZone] = useState('');
+  const [notes, setNotes] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const [showPhotos, setShowPhotos] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [expandedSetRows, setExpandedSetRows] = useState({});
+  const [openNoteRows, setOpenNoteRows] = useState({});
+  const [actionSheetIndex, setActionSheetIndex] = useState(null);
+  const [plateCalcWeight, setPlateCalcWeight] = useState(null);
+  const actionSheetRef = useRef(null);
+  const [reopenedDoneRows, setReopenedDoneRows] = useState({});
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [items, setItems] = useState([]);
+  const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
+  const [swapQuery, setSwapQuery] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Timestamp-based Rest timer (immune to background throttling) & Screen Wake Lock
+  const [restPresetSec, setRestPresetSec] = useState(90);
+  const [restEndsAt, setRestEndsAt] = useState(null);
+  const [restSecondsLeft, setRestSecondsLeft] = useState(0);
+  const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', round, totalRounds, workSec, restSec, phase, phaseEndsAt, secLeft } | { type: 'wod', startedAt, elapsedSec }
+  const [showTimerPresets, setShowTimerPresets] = useState(false);
+  const [restSoundEnabled, setRestSoundEnabled] = useState(true);
+  const restSoundEnabledRef = useRef(true);
+  restSoundEnabledRef.current = restSoundEnabled;
+  const audioCtxRef = useRef(null);
+  const exerciseRefs = useRef([]);
+
+  const swapDialogRef = useRef(null);
+  const draftSaveTimerRef = useRef(null);
+  const skipDraftSaveRef = useRef(false);
+  const draftKey = freestyleMode
+    ? `draft-freestyle-${localDate}`
+    : activeProgram
+    ? `draft-${activeProgram.id}-${selectedDayId}-${localDate}`
+    : `draft-none-${localDate}`;
+
+  useEffect(() => {
+    getSetting('restSound', true).then((val) => setRestSoundEnabled(val !== false)).catch(() => {});
+  }, []);
+
+  function startRestTimer(seconds) {
+    if (!seconds || seconds <= 0) {
+      setRestEndsAt(null);
+      setRestSecondsLeft(0);
+      cancelRestNotification();
+      return;
+    }
+    setClockMode(null);
+    if (restSoundEnabledRef.current) {
+      try {
+        getSharedAudioContext(audioCtxRef);
+      } catch {
+        // ignore audio unlock error
+      }
+      scheduleRestNotification(seconds);
+    }
+    setRestEndsAt(Date.now() + seconds * 1000);
+    setRestSecondsLeft(seconds);
+  }
+
+  useEffect(() => {
+    if (!clockMode) return undefined;
+    const tickClock = () => {
+      setClockMode((prev) => {
+        if (!prev) return null;
+        if (prev.type === 'wod') {
+          return { ...prev, elapsedSec: Math.max(0, Math.floor((Date.now() - prev.startedAt) / 1000)) };
+        }
+        const rem = Math.max(0, Math.ceil((prev.phaseEndsAt - Date.now()) / 1000));
+        if (rem > 0) return { ...prev, secLeft: rem };
+        if (restSoundEnabledRef.current) playRestCompleteChime(audioCtxRef);
+        if (prev.phase === 'work') {
+          return {
+            ...prev,
+            phase: 'rest',
+            phaseEndsAt: Date.now() + prev.restSec * 1000,
+            secLeft: prev.restSec,
+          };
+        }
+        if (prev.round >= prev.totalRounds) {
+          onNotify('All rounds complete!');
+          return null;
+        }
+        return {
+          ...prev,
+          round: prev.round + 1,
+          phase: 'work',
+          phaseEndsAt: Date.now() + prev.workSec * 1000,
+          secLeft: prev.workSec,
+        };
+      });
+    };
+    const id = setInterval(tickClock, 500);
+    return () => clearInterval(id);
+  }, [clockMode?.type]);
+
+  useEffect(() => {
+    if (!restEndsAt) {
+      setRestSecondsLeft(0);
+      return;
+    }
+    const syncTimer = () => {
+      const remaining = Math.ceil((restEndsAt - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setRestEndsAt(null);
+        setRestSecondsLeft(0);
+        cancelRestNotification();
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          navigator.vibrate([80, 40, 80]);
+        }
+        if (restSoundEnabledRef.current) {
+          playRestCompleteChime(audioCtxRef);
+        }
+      } else {
+        setRestSecondsLeft(remaining);
+      }
+    };
+    syncTimer();
+    const id = setInterval(syncTimer, 250);
+    document.addEventListener('visibilitychange', syncTimer);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', syncTimer);
+    };
+  }, [restEndsAt]);
+
+  useEffect(() => {
+    if (editingSession) {
+      setLocalDate(editingSession.localDate);
+      setStatus(editingSession.status || 'completed');
+      setEffortZone(editingSession.effortZone || '');
+      setNotes(editingSession.notes || '');
+      setPhotos(Array.isArray(editingSession.photos) ? editingSession.photos : []);
+      setShowPhotos(false);
+      setItems(hydrateItemsFromSession(editingSession, weightUnit));
+      setShowOptions(Boolean(editingSession.notes || editingSession.effortZone || editingSession.status !== 'completed'));
+      setExpandedSetRows({});
+      setReopenedDoneRows({ 0: true });
+      setFocusedIndex(0);
+      return;
+    }
+    if (days.length > 0 && !days.some((d) => d.id === selectedDayId)) {
+      setSelectedDayId(days[0].id);
+    }
+  }, [editingSession, days, selectedDayId, weightUnit]);
+
+  const selectedDay = useMemo(
+    () => (freestyleMode ? null : days.find((d) => d.id === selectedDayId) || days[0]),
+    [freestyleMode, days, selectedDayId]
+  );
+
+  useEffect(() => {
+    if (editingSession) return;
+    let cancelled = false;
+    async function loadDraftOrInit() {
+      if (freestyleMode) {
+        const existingDraft = await db.drafts.get('draft-freestyle');
+        if (!cancelled && existingDraft?.data?.items?.length) {
+          setItems(existingDraft.data.items);
+          setNotes(existingDraft.data.notes || '');
+          setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
+          setStatus(existingDraft.data.status || 'completed');
+          setEffortZone(existingDraft.data.effortZone || '');
+          setFocusedIndex(0);
+        } else if (!cancelled) {
+          setItems([]);
+          setNotes('');
+          setPhotos([]);
+          setStatus('completed');
+          setEffortZone('');
+          setFocusedIndex(0);
+        }
+        setExpandedSetRows({});
+        setReopenedDoneRows({});
+        return;
+      }
+      if (!selectedDay) {
+        setItems([]);
+        return;
+      }
+      const existingDraft = await db.drafts.get(draftKey);
+      if (!cancelled && existingDraft?.data?.items?.length) {
+        setItems(existingDraft.data.items);
+        setNotes(existingDraft.data.notes || '');
+        setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
+        setStatus(existingDraft.data.status || 'completed');
+        setEffortZone(existingDraft.data.effortZone || '');
+        const firstIncomplete = existingDraft.data.items.findIndex(
+          (it) => !isItemCompleted(it, selectedDay.modality)
+        );
+        setFocusedIndex(firstIncomplete === -1 ? 0 : firstIncomplete);
+      } else if (!cancelled) {
+        setItems(createInitialItemsForDay(selectedDay, allSessions));
+        setNotes('');
+        setPhotos([]);
+        setStatus('completed');
+        setEffortZone('');
+        setFocusedIndex(0);
+      }
+      setExpandedSetRows({});
+      setReopenedDoneRows({});
+    }
+    loadDraftOrInit();
+    return () => {
+      cancelled = true;
+    };
+  }, [draftKey, selectedDay, freestyleMode, editingSession]);
+
+  useEffect(() => {
+    if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = setTimeout(() => {
+      if (!skipDraftSaveRef.current) {
+        db.drafts.put({
+          key: draftKey,
+          data: { items, notes, photos, status, effortZone },
+          updatedAt: Date.now(),
+        });
+      }
+    }, 250);
+    return () => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    };
+  }, [draftKey, items, notes, photos, status, effortZone, selectedDay, freestyleMode, editingSession]);
+
+  useEffect(() => {
+    const dlg = swapDialogRef.current;
+    if (!dlg) return;
+    if (exercisePicker !== null && !dlg.open) dlg.showModal();
+    if (exercisePicker === null && dlg.open) {
+      dlg.close();
+      document.documentElement.classList.remove('keyboard-open');
+    }
+  }, [exercisePicker]);
+
+  useEffect(() => {
+    const dlg = actionSheetRef.current;
+    if (!dlg) return;
+    if (actionSheetIndex !== null && !dlg.open) dlg.showModal();
+    if (actionSheetIndex === null && dlg.open) dlg.close();
+  }, [actionSheetIndex]);
+
+  const swapResults = useMemo(() => searchExerciseCatalog(swapQuery, 8), [swapQuery]);
+  const swapSubstitutes = useMemo(() => {
+    if (exercisePicker?.mode !== 'swap' || swapQuery.trim()) return [];
+    const targetName = items[exercisePicker.index]?.name;
+    return targetName ? getExerciseSubstitutes(targetName, 4) : [];
+  }, [exercisePicker, swapQuery, items]);
+  const suggestedNext = useMemo(() => getSuggestedNextDay(activeProgram, allSessions), [activeProgram, allSessions]);
+  const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
+
+  function getPickerPrevHint(name, canonicalId) {
+    for (const ps of sortedPrevCompleted) {
+      const hit = (ps.items || []).find(
+        (p) => (canonicalId && p.canonicalId === canonicalId) || p.name?.toLowerCase() === name?.toLowerCase()
+      );
+      if (hit) {
+        if (hit.sets?.length) {
+          const w = convertWeightFromKg(hit.topWeightKg || 0, weightUnit);
+          const reps = hit.sets[0]?.reps || 0;
+          return `Last: ${w > 0 ? `${w} ${weightUnit} × ` : ''}${reps} (${formatFriendlyDate(ps.localDate)})`;
+        }
+        if (hit.paceSecPerKm) {
+          const d = convertDistanceFromKm(hit.distanceKm || 0, distUnit);
+          return `Last: ${d} ${distUnit} @ ${formatSecondsToTime(Math.round(hit.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit} (${formatFriendlyDate(ps.localDate)})`;
+        }
+        if (hit.roundsCompleted) return `Last: ${hit.roundsCompleted} rds (${formatFriendlyDate(ps.localDate)})`;
+        if (hit.scoreDisplay) return `Last: ${hit.scoreDisplay} (${formatFriendlyDate(ps.localDate)})`;
+        if (hit.durationMin) return `Last: ${hit.durationMin} min (${formatFriendlyDate(ps.localDate)})`;
+      }
+    }
+    return null;
+  }
+
+  const sameDaySavedSession = useMemo(() => {
+    if (editingSession || freestyleMode || !selectedDay) return null;
+    return (
+      [...allSessions]
+        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+        .find(
+          (s) =>
+            s.localDate === localDate &&
+            (s.dayId === selectedDay.id || s.dayTitle === selectedDay.title)
+        ) || null
+    );
+  }, [editingSession, freestyleMode, selectedDay, allSessions, localDate]);
+
+  useEffect(() => {
+    if (!activeProgram && !editingSession && allSessions.length === 0 && items.length === 0 && !exercisePicker) {
+      setFreestyleMode(false);
+    }
+  }, [activeProgram, editingSession, allSessions.length, items.length, exercisePicker]);
+
+  if (!editingSession && !freestyleMode && (!activeProgram || days.length === 0)) {
+    return (
+      <section>
+        <h2 className="sheet-title" style={{ marginBlockEnd: '0.4rem' }}>
+          {athleteProfile?.name ? `Start logging, ${athleteProfile.name}` : 'Start logging'}
+        </h2>
+        <p className="muted" style={{ marginBlockEnd: '1rem' }}>
+          No plan required — start a quick workout and pick exercises as you go, or add a workout plan once.
+        </p>
+        <div className="toolbar">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setFreestyleMode(true);
+              setExercisePicker({ mode: 'add' });
+              setSwapQuery('');
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Quick Workout (No Plan)
+          </button>
+          <button type="button" className="btn" onClick={onGoToStudio}>
+            Add a Plan
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!editingSession && !freestyleMode && !sessionStarted && activeProgram && days.length > 0) {
+    const nextDay = suggestedNext?.day || days[0];
+    return (
+      <section aria-labelledby="start-session-heading">
+        <div className="bento-card" style={{ marginBlockEnd: '1rem' }}>
+          <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
+            {suggestedNext?.lastDayTitle
+              ? `Last workout: ${suggestedNext.lastDayTitle} (${formatFriendlyDate(suggestedNext.lastDate)})`
+              : `Plan: ${activeProgram.name}`}
+          </div>
+          <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem' }}>
+            {athleteProfile?.name ? `Ready to train, ${athleteProfile.name}?` : 'Start New Session?'}
+          </h2>
+          <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
+            Up next: <strong>{nextDay.title}</strong> — {(nextDay.items || []).slice(0, 4).map((it) => it.name).join(' · ')}
+            {(nextDay.items || []).length > 4 ? ` +${nextDay.items.length - 4} more` : ''}
+          </p>
+          <div className="toolbar" style={{ gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setSelectedDayId(nextDay.id);
+                setFreestyleMode(false);
+                setSessionStarted(true);
+              }}
+            >
+              <Play size={15} weight="fill" aria-hidden="true" />
+              Start {nextDay.title}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setFreestyleMode(true);
+                setSessionStarted(true);
+                setExercisePicker({ mode: 'add' });
+                setSwapQuery('');
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Quick Workout
+            </button>
+          </div>
+        </div>
+
+        {days.length > 1 && (
+          <div>
+            <span className="field-label">Or train a different day today</span>
+            <div className="day-strip" role="group" aria-label="Choose another workout day" style={{ flexWrap: 'wrap' }}>
+              {days.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className={`seg-btn ${d.id === nextDay.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedDayId(d.id);
+                    setFreestyleMode(false);
+                    setSessionStarted(true);
+                  }}
+                >
+                  {d.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const displayTitle = editingSession
+    ? `Edit: ${editingSession.dayTitle}`
+    : freestyleMode
+    ? 'Quick Workout'
+    : selectedDay?.title;
+  const displayModality = editingSession?.modality || (freestyleMode ? (items[0]?.itemModality || 'weightlifting') : selectedDay?.modality);
+  const dayMeta = getModalityMeta(displayModality);
+
+  function advanceFocusIfDone(nextItems, changedIdx) {
+    const item = nextItems[changedIdx];
+    if (item?.supersetGroup) {
+      const partnerIdx =
+        nextItems.findIndex((it, idx) => idx > changedIdx && it.supersetGroup === item.supersetGroup && !isItemCompleted(it, displayModality)) !== -1
+          ? nextItems.findIndex((it, idx) => idx > changedIdx && it.supersetGroup === item.supersetGroup && !isItemCompleted(it, displayModality))
+          : nextItems.findIndex((it, idx) => idx !== changedIdx && it.supersetGroup === item.supersetGroup && !isItemCompleted(it, displayModality));
+      if (partnerIdx !== -1) {
+        setFocusedIndex(partnerIdx);
+        setTimeout(() => exerciseRefs.current[partnerIdx]?.focus(), 30);
+        return;
+      }
+    }
+    if (!isItemCompleted(item, displayModality)) return;
+    setReopenedDoneRows((prev) => ({ ...prev, [changedIdx]: false }));
+    const nextIncomplete = nextItems.findIndex(
+      (it, idx) => idx > changedIdx && !isItemCompleted(it, displayModality)
+    );
+    const targetIdx =
+      nextIncomplete !== -1
+        ? nextIncomplete
+        : nextItems.findIndex((it) => !isItemCompleted(it, displayModality));
+    if (targetIdx !== -1) {
+      setFocusedIndex(targetIdx);
+      setTimeout(() => exerciseRefs.current[targetIdx]?.focus(), 30);
+    } else {
+      setTimeout(() => exerciseRefs.current[changedIdx]?.focus(), 30);
+    }
+  }
+
+  function updateItem(idx, patch, shouldAdvance = false) {
+    setItems((prev) => {
+      const next = prev.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+      if (shouldAdvance) {
+        setTimeout(() => advanceFocusIfDone(next, idx), 0);
+      }
+      return next;
+    });
+  }
+
+  function formatSetsToRaw(setsList, isBodyweight) {
+    return (setsList || [])
+      .map((s) => (isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg || 0, weightUnit)}x${s.reps}`))
+      .join(', ');
+  }
+
+  function applyQuickRaw(idx, rawValue) {
+    const target = items[idx];
+    const parsedSets = parseRawSetsInput(
+      rawValue,
+      weightUnit,
+      target.sets?.[0]?.weightKg || target.targetWeightKg || 0,
+      target.isBodyweight
+    );
+    if (parsedSets.length > 0) {
+      const marked = parsedSets.map((s, sIdx) => ({
+        ...s,
+        isWarmup: Boolean(target.sets?.[sIdx]?.isWarmup || target.isWarmup),
+        done: true,
+      }));
+      updateItem(idx, { sets: marked, rawQuickInput: rawValue, touched: true });
+    } else {
+      updateItem(idx, { rawQuickInput: rawValue, touched: rawValue.trim().length > 0 });
+    }
+  }
+
+  function toggleSetDone(idx, sIdx) {
+    const item = items[idx];
+    const targetSet = item.sets[sIdx];
+    const nowDone = !targetSet.done;
+    const nextSets = item.sets.map((s, k) => (k === sIdx ? { ...s, done: nowDone } : s));
+    if (nowDone) {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(25);
+      }
+      startRestTimer(restPresetSec);
+    }
+    updateItem(
+      idx,
+      {
+        sets: nextSets,
+        rawQuickInput: formatSetsToRaw(nextSets.filter((s) => s.done), item.isBodyweight),
+        touched: nextSets.some((s) => s.done) || item.touched,
+      },
+      nowDone
+    );
+  }
+
+  function adjustSetField(idx, sIdx, field, delta) {
+    const item = items[idx];
+    const nextSets = item.sets.map((s, k) => {
+      if (k !== sIdx) return s;
+      if (field === 'weight') {
+        const currentDisp = convertWeightFromKg(s.weightKg || 0, weightUnit);
+        const nextDisp = Math.max(0, Number((currentDisp + delta).toFixed(1)));
+        return { ...s, weightKg: convertWeightToKg(nextDisp, weightUnit), edited: true };
+      }
+      return { ...s, reps: Math.max(0, (Number(s.reps) || 0) + delta), edited: true };
+    });
+    updateItem(idx, {
+      sets: nextSets,
+      rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
+      touched: true,
+    });
+  }
+
+  async function handlePickExercise(newName, applyMode) {
+    if (!exercisePicker) return;
+    const trimmed = String(newName || '').trim();
+    if (!trimmed) return;
+    if (!/[a-zA-Z]/.test(trimmed)) {
+      onNotify('Enter a valid exercise name (with letters).');
+      return;
+    }
+
+    const parsed = parseWorkoutPlan(trimmed, { defaultUnit: weightUnit, userMemory });
+    const parsedItem = parsed.days?.[0]?.items?.[0];
+    const fallbackMod = editingSession?.modality || (freestyleMode ? 'weightlifting' : selectedDay?.modality) || 'weightlifting';
+    const resolved = resolveMovementName(parsedItem?.name || trimmed);
+
+    if (exercisePicker.mode === 'swap') {
+      const targetIdx = exercisePicker.index;
+      const existing = items[targetIdx];
+      const templateItem = {
+        ...(parsedItem || {}),
+        id: existing?.id || `ex-swap-${Date.now()}`,
+        name: resolved.canonicalName,
+        canonicalId: resolved.canonicalId,
+        itemModality: parsedItem?.itemModality || existing?.itemModality || fallbackMod,
+        targetSets: parsedItem?.targetSets || existing?.targetSets || 3,
+        targetReps: parsedItem?.targetReps || existing?.targetReps || 8,
+      };
+      const swappedLogged = buildInitialLoggedItem(
+        templateItem,
+        fallbackMod,
+        sortedPrevCompleted
+      );
+      setItems((prev) => prev.map((it, i) => (i === targetIdx ? swappedLogged : it)));
+      setExpandedSetRows((p) => ({ ...p, [targetIdx]: false }));
+
+      // Adaptive learning: remember user mapping when swapping a custom phrase to a DB movement
+      if (existing?.name && existing.name.toLowerCase() !== resolved.canonicalName.toLowerCase() && resolved.matchedFromDb) {
+        rememberAliasMapping(existing.name, resolved)
+          .then(() => onMemoryChanged && onMemoryChanged())
+          .catch(() => {});
+      }
+      if (!resolved.matchedFromDb) {
+        rememberCustomExercises([
+          {
+            name: resolved.canonicalName,
+            canonicalId: resolved.canonicalId,
+            category: templateItem.itemModality,
+          },
+        ])
+          .then(() => onMemoryChanged && onMemoryChanged())
+          .catch(() => {});
+      }
+
+      if (applyMode === 'program' && activeProgram && selectedDay && !editingSession && !freestyleMode) {
+        const updatedDays = activeProgram.days.map((d) =>
+          d.id === selectedDay.id
+            ? {
+                ...d,
+                items: d.items.map((it, i) => (i === targetIdx ? templateItem : it)),
+              }
+            : d
+        );
+        await db.programs.update(activeProgram.id, { days: updatedDays });
+        onNotify(`Updated plan to ${resolved.canonicalName}.`);
+      } else {
+        onNotify(`Swapped to ${resolved.canonicalName} for this session.`);
+      }
+    } else if (exercisePicker.mode === 'add') {
+      const templateItem = {
+        ...(parsedItem || {}),
+        id: `ex-extra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: resolved.canonicalName,
+        canonicalId: resolved.canonicalId,
+        itemModality: parsedItem?.itemModality || fallbackMod,
+        targetSets: parsedItem?.targetSets || 3,
+        targetReps: parsedItem?.targetReps || 8,
+      };
+      const newLogged = buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted);
+      const newIndex = items.length;
+      setItems([...items, newLogged]);
+      setFocusedIndex(newIndex);
+      setReopenedDoneRows((p) => ({ ...p, [newIndex]: true }));
+
+      if (!resolved.matchedFromDb) {
+        rememberCustomExercises([
+          {
+            name: resolved.canonicalName,
+            canonicalId: resolved.canonicalId,
+            category: templateItem.itemModality,
+          },
+        ])
+          .then(() => onMemoryChanged && onMemoryChanged())
+          .catch(() => {});
+      }
+
+      if (applyMode === 'program' && activeProgram && selectedDay && !editingSession && !freestyleMode) {
+        const updatedDays = activeProgram.days.map((d) =>
+          d.id === selectedDay.id ? { ...d, items: [...d.items, templateItem] } : d
+        );
+        await db.programs.update(activeProgram.id, { days: updatedDays });
+        onNotify(`Added ${resolved.canonicalName} to today & plan.`);
+      } else {
+        onNotify(`Added ${resolved.canonicalName} for this session.`);
+      }
+    }
+
+    setExercisePicker(null);
+    setSwapQuery('');
+  }
+
+  async function handleSaveSession() {
+    const anyTouched = items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+    if (!editingSession && !anyTouched) {
+      onNotify('Tap ✓ on a set or block (or enter numbers) before saving.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const activeItems = editingSession
+        ? items
+        : items.filter((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+
+      const preparedItems = activeItems.map((item) => {
+        if (isLiftingItem(item, displayModality)) {
+          const checkedSets = (item.sets || []).filter((s) => s.done);
+          const editedSets = (item.sets || []).filter((s) => s.edited);
+          const finalSets =
+            checkedSets.length > 0 ? checkedSets : editedSets.length > 0 ? editedSets : item.sets || [];
+          return { ...item, sets: finalSets };
+        }
+        if (item.itemModality === 'crossfit') {
+          const cf = parseCrossFitScore(item.scoreInput, item.wodFormat);
+          return {
+            ...item,
+            scoreDisplay: cf?.display || item.scoreInput || 'Completed',
+            numericScore: cf?.numericScore ?? null,
+            scoreDirection: cf?.direction || 'higher_is_better',
+          };
+        }
+        if (item.itemModality === 'running' || item.itemModality === 'cardio') {
+          const secs = parseTimeToSeconds(item.durationInput);
+          return {
+            ...item,
+            durationSec: secs ?? (item.targetDurationMin || 25) * 60,
+          };
+        }
+        return item;
+      });
+
+      const { items: computedItems, metrics } = computeSessionSummary(preparedItems);
+
+      // Persist any custom movements (not in built-in catalog) so they appear in future searches
+      rememberCustomExercises(computedItems)
+        .then(() => onMemoryChanged && onMemoryChanged())
+        .catch(() => {});
+
+      // Distinct PR haptic feedback when beating an all-time best Est. 1RM
+      const hitPr = computedItems.some((it) => {
+        if (!(it.est1RMKg > 0)) return false;
+        const priors = allSessions
+          .filter((s) => s.status === 'completed' && (!editingSession || s.id !== editingSession.id))
+          .flatMap((s) => s.items || [])
+          .filter((p) => (p.canonicalId && p.canonicalId === it.canonicalId) || p.name?.toLowerCase() === it.name?.toLowerCase());
+        return priors.length > 0 && priors.every((p) => it.est1RMKg > (p.est1RMKg || 0));
+      });
+      if (hitPr && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([40, 40, 100]);
+      }
+
+      if (editingSession) {
+        await db.sessions.update(editingSession.id, {
+          localDate,
+          status,
+          effortZone,
+          notes: notes.trim(),
+          photos,
+          items: computedItems,
+          metrics,
+        });
+        onNotify(`Updated ${editingSession.dayTitle}.`);
+        await onSessionSaved(editingSession.id);
+        return;
+      }
+
+      const savedId = await db.sessions.add({
+        localDate,
+        timestamp: Date.now(),
+        programId: freestyleMode ? null : activeProgram.id,
+        programVersion: freestyleMode ? null : activeProgram.version,
+        dayId: freestyleMode ? 'freestyle' : selectedDay.id,
+        dayTitle: freestyleMode ? 'Quick Workout' : selectedDay.title,
+        modality: freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay.modality,
+        status,
+        effortZone,
+        notes: notes.trim(),
+        photos,
+        items: computedItems,
+        metrics,
+      });
+
+      skipDraftSaveRef.current = true;
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      await db.drafts.delete(draftKey);
+      onNotify(`Saved ${freestyleMode ? 'Quick Workout' : selectedDay.title}.`);
+      setFreestyleMode(false);
+      await onSessionSaved(savedId);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const completedCount = items.filter((it) => isItemCompleted(it, displayModality)).length;
+  const activeDisciplines = (() => {
+    const map = new Map();
+    for (const it of items) {
+      const d = getDisciplineMeta(it.itemModality || displayModality);
+      if (!map.has(d.key)) map.set(d.key, d.label);
+    }
+    return Array.from(map.values());
+  })();
+  const isHybridSession = activeDisciplines.length > 1;
+  const weightStep = weightUnit === 'lbs' ? 5 : 2.5;
+
+  function closeExercisePicker() {
+    setExercisePicker(null);
+    if (freestyleMode && items.length === 0) {
+      setFreestyleMode(false);
+      setSessionStarted(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="today-heading">
+      {clockMode && (
+        <div className="pinned-rest-bar" role="status" aria-live="polite">
+          <span className="num" style={{ fontWeight: 700 }}>
+            {clockMode.type === 'wod'
+              ? `Stopwatch ${formatSecondsToTime(clockMode.elapsedSec)}`
+              : `Rd ${clockMode.round}/${clockMode.totalRounds} · ${clockMode.phase === 'work' ? 'WORK' : 'REST'} ${formatSecondsToTime(clockMode.secLeft)}`}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => setClockMode(null)}>
+            Stop
+          </button>
+        </div>
+      )}
+
+      {restSecondsLeft > 0 && (
+        <div className="pinned-rest-bar" role="status" aria-live="polite">
+          <span>REST · {formatSecondsToTime(restSecondsLeft)}</span>
+          <button type="button" onClick={() => startRestTimer(0)}>
+            Stop
+          </button>
+        </div>
+      )}
+
+      <div className="sheet-header">
+        <div>
+          <h2 id="today-heading" className="sheet-title">
+            {displayTitle}
+          </h2>
+          <p className="small muted">
+            {editingSession
+              ? 'Editing saved session'
+              : freestyleMode
+              ? 'No plan · Tracks every movement against history'
+              : activeProgram.name}{' '}
+            · {isHybridSession ? `Hybrid (${activeDisciplines.length} disciplines)` : dayMeta.label}
+          </p>
+        </div>
+
+        <div className="toolbar">
+          {!editingSession && (freestyleMode || !items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done))) && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={async () => {
+                if (freestyleMode && items.length > 0) {
+                  skipDraftSaveRef.current = true;
+                  await db.drafts.delete(draftKey).catch(() => {});
+                  setItems([]);
+                }
+                setFreestyleMode(false);
+                setSessionStarted(false);
+              }}
+            >
+              {freestyleMode && items.length > 0 ? 'Discard' : 'Back'}
+            </button>
+          )}
+          <label className="btn btn-ghost btn-sm" style={{ cursor: 'pointer' }} title="Attach treadmill, dumbbell, or workout photo">
+            <Camera size={15} weight="duotone" aria-hidden="true" />
+            <span>{photos.length > 0 ? `+Photo (${photos.length})` : 'Photo'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const compressed = await compressImageFile(file);
+                  setPhotos((prev) => [...prev, compressed]);
+                  onNotify('Photo attached to session (hidden until viewed).');
+                } catch (err) {
+                  onNotify(err.message || 'Could not attach photo.');
+                }
+              }}
+            />
+          </label>
+          {photos.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-expanded={showPhotos}
+              onClick={() => setShowPhotos((v) => !v)}
+            >
+              {showPhotos ? 'Hide Photos' : `View (${photos.length})`}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label={`Change workout date (currently ${localDate})`}
+            onClick={() => setCalendarOpen(true)}
+          >
+            <Calendar size={15} aria-hidden="true" />
+            <span>{formatFriendlyDate(localDate)}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-expanded={showOptions}
+            onClick={() => setShowOptions((v) => !v)}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            Options
+          </button>
+        </div>
+      </div>
+
+      {showPhotos && photos.length > 0 && (
+        <div className="session-photo-grid" aria-label="Attached session photos">
+          {photos.map((ph) => (
+            <div key={ph.id} className="session-photo-card">
+              <img src={ph.dataUrl} alt="Workout attachment" />
+              <button
+                type="button"
+                className="session-photo-remove"
+                aria-label="Remove photo"
+                onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
+              >
+                <X size={12} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!editingSession && (
+        <div className="day-strip" role="group" aria-label="Program days">
+          {days.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
+              onClick={() => {
+                setFreestyleMode(false);
+                setSelectedDayId(d.id);
+              }}
+            >
+              {d.title}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`seg-btn ${freestyleMode ? 'active' : ''}`}
+            onClick={() => setFreestyleMode(true)}
+          >
+            Freestyle
+          </button>
+        </div>
+      )}
+
+      <div className="utility-bar">
+        <div className="toolbar" style={{ gap: '0.45rem' }}>
+          <Timer size={14} aria-hidden="true" />
+          {restSecondsLeft > 0 ? (
+            <>
+              <strong className="num" style={{ color: 'var(--text)' }}>
+                Rest {formatSecondsToTime(restSecondsLeft)}
+              </strong>
+              <button type="button" className="text-link" onClick={() => startRestTimer(0)}>
+                Stop
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Auto-rest:</span>
+              {[60, 90, 120].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className="text-link"
+                  style={{ color: restPresetSec === sec ? 'var(--text)' : undefined, fontWeight: restPresetSec === sec ? 700 : 500 }}
+                  onClick={() => {
+                    setRestPresetSec(sec);
+                    startRestTimer(sec);
+                  }}
+                >
+                  {sec === 120 ? '2m' : `${sec}s`}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="text-link"
+                aria-expanded={showTimerPresets}
+                style={{ color: showTimerPresets ? 'var(--signal)' : undefined, fontWeight: showTimerPresets ? 700 : 500 }}
+                onClick={() => setShowTimerPresets((v) => !v)}
+              >
+                Timers ▾
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="toolbar" style={{ gap: '0.65rem' }}>
+          <button
+            type="button"
+            className="text-link"
+            aria-label={restSoundEnabled ? 'Mute rest timer chime' : 'Unmute rest timer chime'}
+            onClick={async () => {
+              const next = !restSoundEnabled;
+              setRestSoundEnabled(next);
+              await setSetting('restSound', next);
+              if (next) playRestCompleteChime(audioCtxRef);
+            }}
+          >
+            {restSoundEnabled ? <SpeakerHigh size={14} weight="duotone" aria-hidden="true" /> : <SpeakerSlash size={14} weight="duotone" aria-hidden="true" />}
+            {restSoundEnabled ? 'Chime' : 'Muted'}
+          </button>
+
+          <button
+            type="button"
+            className="text-link"
+            aria-pressed={status === 'deload'}
+            style={{ color: status === 'deload' ? 'var(--signal)' : undefined, fontWeight: status === 'deload' ? 700 : 500 }}
+            onClick={() => {
+              const next = status === 'deload' ? 'completed' : 'deload';
+              setStatus(next);
+              onNotify(next === 'deload' ? 'Light / Recovery day — won’t count as a drop.' : 'Normal day restored.');
+            }}
+          >
+            {status === 'deload' ? 'Light Day: ON' : 'Light Day'}
+          </button>
+        </div>
+      </div>
+
+      {showTimerPresets && (
+        <div className="day-strip" style={{ marginBlockEnd: '0.75rem', gap: '0.35rem' }}>
+          {[3, 8, 12].map((rds) => (
+            <button
+              key={rds}
+              type="button"
+              className="seg-btn"
+              onClick={() => {
+                try { getSharedAudioContext(audioCtxRef); } catch {}
+                startRestTimer(0);
+                setShowTimerPresets(false);
+                setClockMode({
+                  type: 'rounds',
+                  round: 1,
+                  totalRounds: rds,
+                  workSec: 180,
+                  restSec: 60,
+                  phase: 'work',
+                  phaseEndsAt: Date.now() + 180 * 1000,
+                  secLeft: 180,
+                });
+              }}
+            >
+              Boxing {rds}×3m
+            </button>
+          ))}
+          <button
+            type="button"
+            className="seg-btn"
+            onClick={() => {
+              startRestTimer(0);
+              setShowTimerPresets(false);
+              setClockMode({ type: 'wod', startedAt: Date.now(), elapsedSec: 0 });
+            }}
+          >
+            Stopwatch
+          </button>
+        </div>
+      )}
+
+      {sameDaySavedSession && onEditSession && (
+        <div className="notice-line" role="status">
+          <span>
+            Already logged {sameDaySavedSession.dayTitle} on {formatFriendlyDate(localDate)}.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => onEditSession(sameDaySavedSession)}
+          >
+            Edit saved log
+          </button>
+        </div>
+      )}
+
+      {showOptions && (
+        <div className="grid-2" style={{ marginBlockEnd: '1.1rem', gap: '0.85rem' }}>
+          <div>
+            <label htmlFor="session-status" className="field-label">
+              Session Status
+            </label>
+            <select id="session-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="completed">Completed (Baseline for comparison)</option>
+              <option value="partial">Partial (Excluded from baseline)</option>
+              <option value="deload">Deload (Excluded from baseline)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="session-effort" className="field-label">
+              Effort / Zone
+            </label>
+            <select id="session-effort" value={effortZone} onChange={(e) => setEffortZone(e.target.value)}>
+              {(() => {
+                const maxHr = athleteProfile?.age >= 12 ? Math.round(208 - 0.7 * athleteProfile.age) : null;
+                return (
+                  <>
+                    <option value="">Normal</option>
+                    <option value="Zone 2 / Easy">
+                      {maxHr ? `Zone 2 / Easy (${Math.round(maxHr * 0.6)}–${Math.round(maxHr * 0.7)} bpm)` : 'Zone 2 / Easy'}
+                    </option>
+                    <option value="Moderate / Tempo">
+                      {maxHr ? `Moderate / Tempo (${Math.round(maxHr * 0.71)}–${Math.round(maxHr * 0.82)} bpm)` : 'Moderate / Tempo'}
+                    </option>
+                    <option value="Hard / Max Effort">
+                      {maxHr ? `Hard / Max (${Math.round(maxHr * 0.83)}–${maxHr} bpm)` : 'Hard / Max Effort'}
+                    </option>
+                    <option value="Skill / Technique">Skill / Technique</option>
+                  </>
+                );
+              })()}
+            </select>
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label htmlFor="session-notes" className="field-label">
+              Session Note
+            </label>
+            <input
+              id="session-notes"
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Sleep, soreness, or workout context..."
+            />
+          </div>
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="session-meter" aria-label={`Workout progress: ${completedCount} of ${items.length} movements completed`}>
+          <div className="meter-track" aria-hidden="true">
+            {items.map((it, mIdx) => (
+              <div
+                key={it.id || mIdx}
+                className={`meter-seg ${isItemCompleted(it, displayModality) ? 'filled' : ''}`}
+              />
+            ))}
+          </div>
+          <span className="meter-label">
+            {completedCount}/{items.length} · {Math.round((completedCount / items.length) * 100)}%
+          </span>
+        </div>
+      )}
+
+      <div className="row-list">
+        {items.map((item, idx) => {
+          const mod = item.itemModality || displayModality;
+          const currDisc = getDisciplineMeta(mod);
+          const prevDisc = idx > 0 ? getDisciplineMeta(items[idx - 1].itemModality || displayModality) : null;
+          const showDisciplineHeader = isHybridSession && (idx === 0 || prevDisc?.key !== currDisc.key);
+          const prev = item.prevMatch;
+          const isLifting = LIFTING_MODS.includes(mod);
+          const isDone = isItemCompleted(item, displayModality);
+          const isCollapsedDone = isDone && !reopenedDoneRows[idx];
+          const isActive = idx === focusedIndex && !isCollapsedDone;
+          const isExpanded = !!expandedSetRows[idx];
+
+          const prevSummary = prev
+            ? prev.sets?.length
+              ? prev.sets
+                  .map((s) => `${item.isBodyweight ? '' : `${convertWeightFromKg(s.weightKg, weightUnit)}×`}${s.reps}`)
+                  .join(' · ')
+              : prev.scoreDisplay
+              ? prev.scoreDisplay
+              : prev.paceSecPerKm
+              ? `${convertDistanceFromKm(prev.distanceKm, distUnit)} ${distUnit} @ ${formatSecondsToTime(
+                  Math.round(prev.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1))
+                )}/${distUnit}`
+              : prev.roundsCompleted
+              ? `${prev.roundsCompleted} rds (${prev.durationMin}m)`
+              : `${prev.durationMin} min`
+            : 'First session';
+
+          const currentSummary = isLifting
+            ? (item.sets || [])
+                .filter((s) => s.done && !s.isWarmup)
+                .map((s) => `${item.isBodyweight ? '' : `${convertWeightFromKg(s.weightKg, weightUnit)}×`}${s.reps}`)
+                .join(' · ')
+            : mod === 'boxing' || mod === 'hiit'
+            ? `${item.roundsCompleted} rds · RPE ${item.rpe}`
+            : mod === 'crossfit'
+            ? `${item.scoreInput || 'Completed'} (${item.scaling || 'Rx'})`
+            : mod === 'running' || mod === 'cardio'
+            ? `${item.distanceKm != null ? `${convertDistanceFromKm(item.distanceKm, distUnit)} ${distUnit} · ` : ''}${item.durationInput}`
+            : `${item.durationMin} min`;
+
+          if (isCollapsedDone) {
+            return (
+              <Fragment key={item.id || idx}>
+                {showDisciplineHeader && (
+                  <div className="discipline-divider">
+                    <span>{currDisc.label}</span>
+                  </div>
+                )}
+                <div
+                  ref={(el) => {
+                    exerciseRefs.current[idx] = el;
+                  }}
+                  tabIndex={-1}
+                  className="row-item is-done"
+                >
+                <div className="done-line">
+                  <div>
+                    <div className="done-title">
+                      <Check size={16} style={{ color: 'var(--good)' }} aria-hidden="true" />
+                      <span>{item.name}</span>
+                    </div>
+                    <div className="done-meta num">{currentSummary || 'Completed'}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      setReopenedDoneRows((p) => ({ ...p, [idx]: true }));
+                      setFocusedIndex(idx);
+                    }}
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+              </Fragment>
+            );
+          }
+
+          const defaultQuickPlaceholder = prev?.sets?.length
+            ? prev.sets
+                .map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg, weightUnit)}x${s.reps}`))
+                .join(', ')
+            : item.isBodyweight
+            ? '10 10 8'
+            : `${convertWeightFromKg(item.targetWeightKg || 60, weightUnit)} ${item.targetReps || 8} ${item.targetReps || 8}`;
+
+          return (
+            <Fragment key={item.id || idx}>
+              {showDisciplineHeader && (
+                <div className="discipline-divider">
+                  <span>{currDisc.label}</span>
+                </div>
+              )}
+              <div
+                ref={(el) => {
+                  exerciseRefs.current[idx] = el;
+                }}
+                tabIndex={-1}
+                className={`row-item ${isActive ? 'is-active' : ''}`}
+                onFocus={() => setFocusedIndex(idx)}
+              >
+              <div className="row-main">
+                <div
+                  onClick={() => setFocusedIndex(idx)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <div className="movement-name">
+                    <span className="telemetry-index">{String(idx + 1).padStart(2, '0')} //</span>
+                    {item.name}
+                    {item.isPerSide && (
+                      <span className="small muted" style={{ fontWeight: 400 }}>
+                        {' '}
+                        (per side)
+                      </span>
+                    )}
+                    {item.isWarmup && (
+                      <span className="small muted" style={{ fontWeight: 400 }}>
+                        {' '}
+                        (Warm-up · excluded)
+                      </span>
+                    )}
+                    {item.supersetGroup && (
+                      <span
+                        className="small"
+                        style={{
+                          marginInlineStart: '0.4rem',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          color: 'var(--accent)',
+                          border: '1px solid var(--accent)',
+                          borderRadius: '4px',
+                          padding: '0.02rem 0.32rem',
+                        }}
+                      >
+                        SS {item.supersetGroup}
+                      </span>
+                    )}
+                  </div>
+                  <div className="movement-prev num">
+                    Last{prev?.prevDate ? ` (${prev.prevDate})` : ''}: {prevSummary}
+                    {isLifting && prev && (() => {
+                      const hint = computeOverloadSuggestion(prev, item, weightUnit);
+                      return hint ? (
+                        <span style={{ color: 'var(--good)', marginInlineStart: '0.5rem', fontWeight: 500 }}>
+                          · {hint}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                  {isLifting && weightUnit === 'kg' && !item.isBodyweight && (() => {
+                    const maxKg = Math.max(0, ...(item.sets || []).map((s) => Number(s.weightKg) || 0));
+                    const isIsoOrDb = /\b(dumbbell|db|curl|lateral|raise|fly|pushdown|extension|kickback)\b/i.test(item.name || '');
+                    const suspicious = (isIsoOrDb && maxKg >= 80) || maxKg >= 180;
+                    return suspicious ? (
+                      <div className="sanity-warn">
+                        {maxKg.toFixed(0)} kg looks heavy for kg — did you mean lbs?
+                      </div>
+                    ) : null;
+                  })()}
+                  <div className="row-sub-actions">
+                    {isLifting && prev?.sets?.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="text-link"
+                          onClick={() => {
+                            const copied = formatSetsToRaw(prev.sets, item.isBodyweight);
+                            updateItem(
+                              idx,
+                              {
+                                sets: prev.sets.map((s) => ({ ...s, done: true })),
+                                rawQuickInput: copied,
+                                touched: true,
+                              },
+                              true
+                            );
+                            startRestTimer(restPresetSec);
+                          }}
+                        >
+                          Match last
+                        </button>
+                        {!item.isBodyweight && (
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => {
+                              const stepKg = weightUnit === 'lbs' ? convertWeightToKg(5, 'lbs') : 2.5;
+                              const baseSets = item.sets?.length ? item.sets : prev.sets;
+                              const bumped = baseSets.map((s) => ({
+                                ...s,
+                                weightKg: Number(((s.weightKg || 0) + stepKg).toFixed(3)),
+                                done: false,
+                              }));
+                              updateItem(idx, {
+                                sets: bumped,
+                                rawQuickInput: formatSetsToRaw(bumped, false),
+                                touched: true,
+                              });
+                            }}
+                          >
+                            +{weightUnit === 'lbs' ? '5 lbs' : '2.5 kg'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="text-link"
+                      aria-label={`More actions for ${item.name}`}
+                      onClick={() => setActionSheetIndex(idx)}
+                      style={{ marginInlineStart: 'auto' }}
+                    >
+                      <DotsThree size={18} weight="bold" aria-hidden="true" />
+                      {item.note || item.setTag ? 'More*' : 'More'}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  {isLifting && (
+                    <>
+                      <label htmlFor={`quick-raw-${idx}`} className="visually-hidden">
+                        Quick text entry for {item.name}
+                      </label>
+                      <input
+                        id={`quick-raw-${idx}`}
+                        type="text"
+                        className="clean-input"
+                        value={item.rawQuickInput || ''}
+                        onChange={(e) => applyQuickRaw(idx, e.target.value)}
+                        placeholder={defaultQuickPlaceholder}
+                      />
+                    </>
+                  )}
+
+                  {!isLifting && (
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.45rem' }}>
+                      <div style={{ flex: 1 }}>
+                        {(mod === 'boxing' || mod === 'hiit') && (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                            <div>
+                              <label htmlFor={`rds-${idx}`} className="field-label">
+                                Rounds
+                              </label>
+                              <NumericDraftInput
+                                id={`rds-${idx}`}
+                                inputMode="numeric"
+                                min={1}
+                                className="clean-input"
+                                value={item.roundsCompleted ?? 6}
+                                onCommit={(rds) => {
+                                  updateItem(idx, {
+                                    roundsCompleted: rds,
+                                    durationMin: Number((rds * (item.roundMin || 3)).toFixed(1)),
+                                    touched: true,
+                                  });
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`rpe-${idx}`} className="field-label">
+                                RPE
+                              </label>
+                              <NumericDraftInput
+                                id={`rpe-${idx}`}
+                                inputMode="numeric"
+                                min={1}
+                                max={10}
+                                className="clean-input"
+                                value={item.rpe ?? 7}
+                                onCommit={(rpe) => updateItem(idx, { rpe: rpe || 7, touched: true })}
+                              />
+                            </div>
+                            {mod === 'boxing' && (
+                              <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.15rem' }}>
+                                {['Shadow', 'Heavy Bag', 'Pads', 'Sparring'].map((drill) => (
+                                  <button
+                                    key={drill}
+                                    type="button"
+                                    className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
+                                    style={{ padding: '0.15rem 0.5rem', minBlockSize: '26px', fontSize: '0.72rem' }}
+                                    onClick={() =>
+                                      updateItem(idx, {
+                                        drillType: item.drillType === drill ? '' : drill,
+                                        touched: true,
+                                      })
+                                    }
+                                  >
+                                    {drill}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {mod === 'crossfit' && (
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBlockEnd: '0.3rem' }}>
+                              <label htmlFor={`cf-${idx}`} className="field-label" style={{ marginBlockEnd: 0 }}>
+                                Score ({item.wodFormat || 'WOD'})
+                              </label>
+                              <button
+                                type="button"
+                                className="text-link"
+                                style={{ minBlockSize: '20px' }}
+                                onClick={() =>
+                                  updateItem(idx, { scaling: item.scaling === 'Scaled' ? 'Rx' : 'Scaled', touched: true })
+                                }
+                              >
+                                {item.scaling || 'Rx'}
+                              </button>
+                            </div>
+                            <input
+                              id={`cf-${idx}`}
+                              type="text"
+                              className="clean-input"
+                              value={item.scoreInput || ''}
+                              onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
+                              placeholder={item.wodFormat === 'AMRAP' ? '14+6' : '7:42'}
+                            />
+                          </div>
+                        )}
+
+                        {(mod === 'running' || mod === 'cardio') && (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: mod === 'running' || item.targetDistanceKm != null ? '1fr 1fr' : '1fr',
+                              gap: '0.45rem',
+                            }}
+                          >
+                            {(mod === 'running' || item.targetDistanceKm != null) && (
+                              <div>
+                                <label htmlFor={`dist-${idx}`} className="field-label">
+                                  {distUnit}
+                                </label>
+                                <NumericDraftInput
+                                  id={`dist-${idx}`}
+                                  inputMode="decimal"
+                                  step="0.1"
+                                  min={0}
+                                  className="clean-input"
+                                  value={convertDistanceFromKm(item.distanceKm || 0, distUnit)}
+                                  onCommit={(val) =>
+                                    updateItem(idx, {
+                                      distanceKm: convertDistanceToKm(val, distUnit),
+                                      touched: true,
+                                    })
+                                  }
+                                />
+                              </div>
+                            )}
+                            <div>
+                              <label htmlFor={`time-${idx}`} className="field-label">
+                                Time
+                              </label>
+                              <input
+                                id={`time-${idx}`}
+                                type="text"
+                                className="clean-input"
+                                value={item.durationInput || ''}
+                                onChange={(e) => updateItem(idx, { durationInput: e.target.value, touched: true })}
+                                placeholder="25:30"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {mod === 'mobility' && (
+                          <div>
+                            <label htmlFor={`mob-${idx}`} className="field-label">
+                              Minutes
+                            </label>
+                            <NumericDraftInput
+                              id={`mob-${idx}`}
+                              inputMode="numeric"
+                              min={1}
+                              className="clean-input"
+                              value={item.durationMin ?? 15}
+                              onCommit={(val) => updateItem(idx, { durationMin: val, touched: true })}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="check-btn"
+                        aria-pressed={Boolean(item.completed)}
+                        aria-label={`Mark ${item.name} done`}
+                        onClick={() => {
+                          const nextDone = !item.completed;
+                          if (nextDone && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                            navigator.vibrate(25);
+                          }
+                          updateItem(idx, { completed: nextDone, touched: true }, nextDone);
+                        }}
+                      >
+                        <Check size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Optional compact per-exercise note, superset/drop-set tag, and 1-tap Effort (RPE/RIR) */}
+              {(openNoteRows[idx] || Boolean(item.note) || Boolean(item.setTag)) && (
+                <div
+                  style={{
+                    marginBlockStart: '0.6rem',
+                    paddingBlockStart: '0.55rem',
+                    borderBlockStart: '1px solid var(--border)',
+                    display: 'grid',
+                    gap: '0.45rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+                    {isLifting && (
+                      <>
+                        <span className="small muted">Effort:</span>
+                        {[
+                          { label: 'Easy', rpe: 7 },
+                          { label: 'Solid', rpe: 8 },
+                          { label: 'Hard', rpe: 9 },
+                          { label: 'Max', rpe: 10 },
+                        ].map((opt) => (
+                          <button
+                            key={opt.rpe}
+                            type="button"
+                            className={`seg-btn ${Number(item.rpe) === opt.rpe ? 'active' : ''}`}
+                            style={{ padding: '0.12rem 0.48rem', minBlockSize: '26px', fontSize: '0.72rem' }}
+                            onClick={() =>
+                              updateItem(idx, {
+                                rpe: Number(item.rpe) === opt.rpe ? null : opt.rpe,
+                                touched: true,
+                              })
+                            }
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    <select
+                      aria-label={`Set tag for ${item.name}`}
+                      value={item.setTag || ''}
+                      onChange={(e) => updateItem(idx, { setTag: e.target.value, touched: true })}
+                      style={{ width: 'auto', minBlockSize: '28px', padding: '0.15rem 0.4rem', fontSize: '0.74rem' }}
+                    >
+                      <option value="">No tag</option>
+                      <option value="A1">A1</option>
+                      <option value="A2">A2</option>
+                      <option value="Drop set">Drop set</option>
+                      <option value="Rest-pause">Rest-pause</option>
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    className="clean-input"
+                    value={item.note || ''}
+                    onChange={(e) => updateItem(idx, { note: e.target.value, touched: true })}
+                    placeholder="Quick note (e.g. belt on, left shoulder tight, pause reps)..."
+                    style={{ fontSize: '0.84rem' }}
+                  />
+                </div>
+              )}
+
+              {/* Zero-keyboard hero set checkmarks + thumb steppers on active lifting exercise */}
+              {isLifting && (isActive || reopenedDoneRows[idx]) && !isExpanded && (
+                <div className="hero-sets">
+                  {(item.sets || []).map((s, sIdx) => {
+                    const dispW = convertWeightFromKg(s.weightKg || 0, weightUnit);
+                    return (
+                      <div key={sIdx} className={`set-pill-row ${s.done ? 'checked' : ''}`}>
+                        <span className="small muted num">
+                          {s.isWarmup ? 'W' : `#${sIdx + 1}`}
+                        </span>
+
+                        <div className="hero-num">
+                          {item.isBodyweight ? `${s.reps} reps` : `${dispW} ${weightUnit} × ${s.reps}`}
+                        </div>
+
+                        <div className="stepper-group">
+                          {!item.isBodyweight && (
+                            <>
+                              <button
+                                type="button"
+                                className="step-btn"
+                                aria-label={`Decrease set ${sIdx + 1} weight by ${weightStep} ${weightUnit}`}
+                                onClick={() => adjustSetField(idx, sIdx, 'weight', -weightStep)}
+                              >
+                                -{weightStep}
+                              </button>
+                              <button
+                                type="button"
+                                className="step-btn"
+                                aria-label={`Increase set ${sIdx + 1} weight by ${weightStep} ${weightUnit}`}
+                                onClick={() => adjustSetField(idx, sIdx, 'weight', weightStep)}
+                              >
+                                +{weightStep}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="step-btn"
+                            aria-label={`Decrease set ${sIdx + 1} reps`}
+                            onClick={() => adjustSetField(idx, sIdx, 'reps', -1)}
+                          >
+                            -1r
+                          </button>
+                          <button
+                            type="button"
+                            className="step-btn"
+                            aria-label={`Increase set ${sIdx + 1} reps`}
+                            onClick={() => adjustSetField(idx, sIdx, 'reps', 1)}
+                          >
+                            +1r
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="check-btn"
+                          aria-pressed={Boolean(s.done)}
+                          aria-label={`Complete set ${sIdx + 1} of ${item.name}`}
+                          onClick={() => toggleSetDone(idx, sIdx)}
+                        >
+                          <Check size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <div>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => {
+                        const last = item.sets[item.sets.length - 1] || { weightKg: 0, reps: 8 };
+                        const nextSets = [...item.sets, { ...last, done: false }];
+                        updateItem(idx, { sets: nextSets });
+                      }}
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                      Add set
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isLifting && isExpanded && (
+                <div className="expanded-sets">
+                  {(item.sets || []).map((s, sIdx) => (
+                    <div key={sIdx} className="set-grid">
+                      <span className="small muted num">#{sIdx + 1}</span>
+                      <NumericDraftInput
+                        inputMode="decimal"
+                        step="0.5"
+                        min={0}
+                        className="num"
+                        value={convertWeightFromKg(s.weightKg || 0, weightUnit)}
+                        onCommit={(val) => {
+                          const kg = convertWeightToKg(val, weightUnit);
+                          const nextSets = item.sets.map((st, k) =>
+                            k === sIdx ? { ...st, weightKg: kg, edited: true, done: true } : st
+                          );
+                          updateItem(idx, {
+                            sets: nextSets,
+                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
+                            touched: true,
+                          });
+                        }}
+                        aria-label={`Set ${sIdx + 1} weight in ${weightUnit}`}
+                      />
+                      <NumericDraftInput
+                        inputMode="numeric"
+                        min={0}
+                        className="num"
+                        value={s.reps}
+                        onCommit={(reps) => {
+                          const nextSets = item.sets.map((st, k) =>
+                            k === sIdx ? { ...st, reps, edited: true, done: true } : st
+                          );
+                          updateItem(idx, {
+                            sets: nextSets,
+                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
+                            touched: true,
+                          });
+                        }}
+                        aria-label={`Set ${sIdx + 1} reps`}
+                      />
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${s.isWarmup ? 'btn-primary' : 'btn-ghost'}`}
+                        title="Mark set as warm-up (excluded from volume & PRs)"
+                        aria-label={`Toggle warm-up for set ${sIdx + 1}`}
+                        aria-pressed={!!s.isWarmup}
+                        onClick={() => {
+                          const nextSets = item.sets.map((st, k) =>
+                            k === sIdx ? { ...st, isWarmup: !st.isWarmup } : st
+                          );
+                          updateItem(idx, { sets: nextSets, touched: true });
+                        }}
+                      >
+                        W
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Remove set ${sIdx + 1}`}
+                        onClick={() => {
+                          const nextSets = item.sets.filter((_, k) => k !== sIdx);
+                          updateItem(idx, {
+                            sets: nextSets,
+                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
+                            touched: true,
+                          });
+                        }}
+                      >
+                        <Trash size={14} weight="bold" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <div>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => {
+                        const last = item.sets[item.sets.length - 1] || { weightKg: 0, reps: 8 };
+                        const nextSets = [...item.sets, { ...last, done: false }];
+                        updateItem(idx, {
+                          sets: nextSets,
+                          rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
+                          touched: true,
+                        });
+                      }}
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                      Add set
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            </Fragment>
+          );
+        })}
+      </div>
+
+      <div className="toolbar" style={{ marginBlockStart: '0.75rem', justifyContent: 'space-between' }}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setExercisePicker({ mode: 'add' });
+            setSwapQuery('');
+          }}
+        >
+          <Plus size={15} aria-hidden="true" />
+          Add exercise
+        </button>
+
+        {freestyleMode && items.length > 0 && (
+          <button
+            type="button"
+            className="text-link"
+            onClick={async () => {
+              const mod = items[0]?.itemModality || 'weightlifting';
+              const rawLines = items.map((it) => {
+                const w = it.sets?.[0]?.weightKg ? ` @ ${convertWeightFromKg(it.sets[0].weightKg, weightUnit)}${weightUnit}` : '';
+                return it.sets?.length
+                  ? `${it.name} ${it.sets.length}x${it.sets[0].reps || 8}${w}`
+                  : it.name;
+              });
+              const dayTitle = `Freestyle (${formatFriendlyDate(localDate)})`;
+              await saveNewProgramVersion({
+                name: dayTitle,
+                rawText: `${dayTitle}\n${rawLines.join('\n')}`,
+                days: [{ id: 'day-1', title: dayTitle, modality: mod, items }],
+                optimizerNotes: [],
+              });
+              if (onMemoryChanged) await onMemoryChanged();
+              onNotify('Saved freestyle workout as a reusable plan.');
+            }}
+          >
+            Save as plan
+          </button>
+        )}
+      </div>
+
+      {/* Clean Bottom Save Bar (no overlap on active inputs, no duplicate timer) */}
+      <div className="sticky-save-bar">
+        <div className="small num muted" style={{ whiteSpace: 'nowrap' }}>
+          {completedCount} / {items.length} done
+        </div>
+
+        <div className="toolbar" style={{ gap: '0.65rem', flexWrap: 'nowrap' }}>
+          {editingSession ? (
+            <button type="button" className="text-link" onClick={onCancelEdit}>
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="text-link"
+              onClick={async () => {
+                await db.drafts.delete(draftKey);
+                setItems(createInitialItemsForDay(selectedDay, allSessions));
+                setNotes('');
+                setFocusedIndex(0);
+                setReopenedDoneRows({});
+                onNotify('Draft reset.');
+              }}
+            >
+              Reset
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" disabled={saving || items.length === 0} onClick={handleSaveSession}>
+            <Check size={16} aria-hidden="true" />
+            {saving ? 'Saving...' : editingSession ? 'Update & Compare' : 'Save & Compare'}
+          </button>
+        </div>
+      </div>
+
+      <CalendarDialog
+        open={calendarOpen}
+        value={localDate}
+        allSessions={allSessions}
+        onSelect={(dateStr) => setLocalDate(dateStr)}
+        onClose={() => setCalendarOpen(false)}
+      />
+
+      <PlateCalculatorDialog
+        open={plateCalcWeight !== null}
+        initialWeight={plateCalcWeight || 0}
+        weightUnit={weightUnit}
+        onClose={() => setPlateCalcWeight(null)}
+      />
+
+      <dialog
+        ref={actionSheetRef}
+        className="app-dialog action-sheet"
+        aria-labelledby="action-sheet-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setActionSheetIndex(null);
+        }}
+      >
+        {actionSheetIndex !== null && items[actionSheetIndex] && (() => {
+          const sheetIdx = actionSheetIndex;
+          const sheetItem = items[sheetIdx];
+          const sheetLift = LIFTING_MODS.includes(sheetItem.itemModality || displayModality);
+          const topKg = Math.max(0, ...(sheetItem.sets || []).map((s) => Number(s.weightKg) || 0));
+          return (
+            <div>
+              <div className="dialog-header">
+                <h2 id="action-sheet-title" className="sheet-title" style={{ fontSize: '0.98rem' }}>
+                  {sheetItem.name}
+                </h2>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionSheetIndex(null)} aria-label="Close actions">
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <div style={{ display: 'grid', gap: '0.45rem' }}>
+                {sheetLift && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setExpandedSetRows((p) => ({ ...p, [sheetIdx]: !p[sheetIdx] }));
+                      setActionSheetIndex(null);
+                    }}
+                  >
+                    {expandedSetRows[sheetIdx] ? 'Hide numeric inputs' : 'Type numeric sets'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setOpenNoteRows((p) => ({ ...p, [sheetIdx]: !p[sheetIdx] }));
+                    setActionSheetIndex(null);
+                  }}
+                >
+                  {sheetItem.note || sheetItem.setTag ? 'Edit note & effort' : 'Add note & effort'}
+                </button>
+                {sheetLift && !sheetItem.isBodyweight && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ justifyContent: 'flex-start' }}
+                      onClick={() => {
+                        setPlateCalcWeight(convertWeightFromKg(topKg || 60, weightUnit));
+                        setActionSheetIndex(null);
+                      }}
+                    >
+                      <Calculator size={15} weight="duotone" aria-hidden="true" />
+                      Plate calculator
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ justifyContent: 'flex-start' }}
+                      onClick={() => {
+                        const warmups = generateWarmupSets(topKg || 60, weightUnit);
+                        const existingSets = (sheetItem.sets || []).filter((s) => !s.isWarmup);
+                        updateItem(sheetIdx, {
+                          sets: [...warmups, ...existingSets],
+                          touched: true,
+                        });
+                        setFocusedIndex(sheetIdx);
+                        setActionSheetIndex(null);
+                        onNotify(`Added ${warmups.length} warm-up set(s) (excluded from PRs).`);
+                      }}
+                    >
+                      <Flame size={15} weight="duotone" aria-hidden="true" />
+                      Add light warm-up sets
+                    </button>
+                    {(sheetItem.prevMatch?.est1RMKg > 0 || topKg > 0) && (() => {
+                      const base1RmKg = sheetItem.prevMatch?.est1RMKg || Math.round(topKg * 1.15);
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', paddingBlock: '0.25rem' }}>
+                          <span className="small muted">Use % of your best ({convertWeightFromKg(base1RmKg, weightUnit)}{weightUnit}):</span>
+                          <div style={{ display: 'flex', gap: '0.25rem' }}>
+                            {[65, 75, 80, 85].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ padding: '0.15rem 0.45rem', minBlockSize: '28px', fontSize: '0.72rem' }}
+                                onClick={() => {
+                                  const rawDisp = convertWeightFromKg(base1RmKg * (pct / 100), weightUnit);
+                                  const step = weightUnit === 'lbs' ? 5 : 2.5;
+                                  const roundedDisp = Math.max(step, Math.round(rawDisp / step) * step);
+                                  const nextKg = weightUnit === 'lbs' ? Number((roundedDisp / 2.20462).toFixed(2)) : roundedDisp;
+                                  updateItem(sheetIdx, {
+                                    sets: (sheetItem.sets || []).map((s) => (s.isWarmup ? s : { ...s, weightKg: nextKg, edited: true })),
+                                    touched: true,
+                                  });
+                                  setActionSheetIndex(null);
+                                  onNotify(`Set working weight to ${roundedDisp} ${weightUnit} (${pct}% of 1RM).`);
+                                }}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
+                {items.length > 1 && (sheetItem.supersetGroup || sheetIdx < items.length - 1) && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      if (sheetItem.supersetGroup) {
+                        const grp = sheetItem.supersetGroup;
+                        setItems((prev) => prev.map((it) => (it.supersetGroup === grp ? { ...it, supersetGroup: null } : it)));
+                        setActionSheetIndex(null);
+                        onNotify('Unlinked superset.');
+                      } else {
+                        const nextGroup = String.fromCharCode(65 + (sheetIdx % 6));
+                        setItems((prev) =>
+                          prev.map((it, i) =>
+                            i === sheetIdx || i === sheetIdx + 1 ? { ...it, supersetGroup: nextGroup } : it
+                          )
+                        );
+                        setActionSheetIndex(null);
+                        onNotify(`Paired ${sheetItem.name} + ${items[sheetIdx + 1].name} as Superset ${nextGroup}.`);
+                      }
+                    }}
+                  >
+                    {sheetItem.supersetGroup ? `Unlink Superset ${sheetItem.supersetGroup}` : 'Pair as Superset with next'}
+                  </button>
+                )}
+                {items.length > 1 && (
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    {sheetIdx > 0 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          setItems((prev) => {
+                            const copy = [...prev];
+                            [copy[sheetIdx - 1], copy[sheetIdx]] = [copy[sheetIdx], copy[sheetIdx - 1]];
+                            return copy;
+                          });
+                          setFocusedIndex(sheetIdx - 1);
+                          setActionSheetIndex(null);
+                        }}
+                      >
+                        Move Up
+                      </button>
+                    )}
+                    {sheetIdx < items.length - 1 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          setItems((prev) => {
+                            const copy = [...prev];
+                            [copy[sheetIdx], copy[sheetIdx + 1]] = [copy[sheetIdx + 1], copy[sheetIdx]];
+                            return copy;
+                          });
+                          setFocusedIndex(sheetIdx + 1);
+                          setActionSheetIndex(null);
+                        }}
+                      >
+                        Move Down
+                      </button>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setExercisePicker({ mode: 'swap', index: sheetIdx });
+                    setSwapQuery('');
+                    setActionSheetIndex(null);
+                  }}
+                >
+                  Swap movement
+                </button>
+                {items.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      const removedName = sheetItem.name;
+                      setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
+                      setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
+                      setActionSheetIndex(null);
+                      onNotify(`Removed ${removedName} from today.`);
+                    }}
+                  >
+                    <Trash size={15} weight="bold" aria-hidden="true" />
+                    Remove from today
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </dialog>
+
+      <dialog
+        ref={swapDialogRef}
+        className="app-dialog"
+        aria-labelledby="swap-dialog-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          closeExercisePicker();
+        }}
+      >
+        <div className="dialog-header">
+          <h2 id="swap-dialog-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+            {exercisePicker?.mode === 'add' ? 'Add Exercise' : 'Swap Movement'}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Close exercise picker dialog"
+            onClick={closeExercisePicker}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <label htmlFor="swap-search" className="field-label">
+          {exercisePicker?.mode === 'add' ? 'Search catalog or type movement (e.g. Curl 3x10)' : 'Search exercise database'}
+        </label>
+        <input
+          id="swap-search"
+          type="text"
+          value={swapQuery}
+          onChange={(e) => setSwapQuery(e.target.value)}
+          placeholder={exercisePicker?.mode === 'add' ? 'e.g. Hammer Curl 3x12 or 2K Row' : 'e.g. Incline Dumbbell Press'}
+          style={{ marginBlockEnd: '0.75rem' }}
+        />
+
+        <div className="row-list" style={{ maxBlockSize: '260px', overflow: 'auto', paddingBlockEnd: '0.75rem' }}>
+          {swapQuery.trim() && (
+            <div className="row-item" style={{ paddingBlock: '0.6rem' }}>
+              <div className="small" style={{ marginBlockEnd: '0.35rem' }}>
+                <strong>{swapQuery.trim()}</strong>
+              </div>
+              <div className="toolbar">
+                <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(swapQuery, 'today')}>
+                  Just today
+                </button>
+                {!editingSession && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handlePickExercise(swapQuery, 'program')}
+                  >
+                    {exercisePicker?.mode === 'add' ? 'Add to plan' : 'Update plan'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {swapSubstitutes.length > 0 && (
+            <div style={{ marginBlockEnd: '0.5rem' }}>
+              <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', paddingBlockEnd: '0.25rem' }}>
+                Similar Alternatives
+              </div>
+              {swapSubstitutes.map((ex) => (
+                <div key={`sub-${ex.id}`} className="row-item" style={{ paddingBlock: '0.5rem' }}>
+                  <div className="small" style={{ marginBlockEnd: '0.25rem' }}>
+                    <strong>{ex.name}</strong> <span className="muted">({ex.category})</span>
+                  </div>
+                  <div className="toolbar">
+                    <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(ex.name, 'today')}>
+                      Just today
+                    </button>
+                    {!editingSession && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => handlePickExercise(ex.name, 'program')}>
+                        Update plan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {swapResults.map((ex) => {
+            const hint = getPickerPrevHint(ex.name, ex.id);
+            return (
+              <div key={ex.id} className="row-item" style={{ paddingBlock: '0.6rem' }}>
+                <div className="small" style={{ marginBlockEnd: hint ? '0.15rem' : '0.35rem' }}>
+                  <strong>{ex.name}</strong> <span className="muted">({ex.category})</span>
+                </div>
+                {hint && (
+                  <div className="small muted num" style={{ marginBlockEnd: '0.35rem' }}>
+                    {hint}
+                  </div>
+                )}
+                <div className="toolbar">
+                  <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(ex.name, 'today')}>
+                    Just today
+                  </button>
+                  {!editingSession && !freestyleMode && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handlePickExercise(ex.name, 'program')}
+                    >
+                      {exercisePicker?.mode === 'add' ? 'Add to plan' : 'Update plan'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </dialog>
+    </section>
+  );
+}

@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState } from 'react';
+import { DownloadSimple, UploadSimple, Trash, X } from '@phosphor-icons/react';
+import {
+  db,
+  downloadJsonBackupFile,
+  exportSessionsCsv,
+  exportTextFile,
+  importAllDataJson,
+  setSetting,
+} from '../lib/db.js';
+import { toLocalDateString } from '../lib/db.js';
+import { importHevyOrStrongCsv } from '../lib/csvImporter.js';
+import { convertWeightFromKg, convertWeightToKg } from '../lib/modalities.js';
+import { triggerHaptic } from '../lib/gymUtilities.js';
+
+const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
+
+export default function BackupDialog({
+  open,
+  onClose,
+  weightUnit,
+  distUnit,
+  athleteProfile,
+  lastBackupAt,
+  storagePersisted,
+  onUnitsChange,
+  onDataChanged,
+  onNotify,
+}) {
+  const dialogRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [importMode, setImportMode] = useState('merge');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [profName, setProfName] = useState(athleteProfile?.name || '');
+  const [profBw, setProfBw] = useState(
+    athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
+  );
+  const [profAge, setProfAge] = useState(athleteProfile?.age ? String(athleteProfile.age) : '');
+  const [profFocuses, setProfFocuses] = useState(() =>
+    Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
+      ? athleteProfile.focuses
+      : athleteProfile?.focus
+      ? [athleteProfile.focus]
+      : ['Strength']
+  );
+
+  useEffect(() => {
+    setProfName(athleteProfile?.name || '');
+    setProfBw(athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : '');
+    setProfAge(athleteProfile?.age ? String(athleteProfile.age) : '');
+    setProfFocuses(
+      Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
+        ? athleteProfile.focuses
+        : athleteProfile?.focus
+        ? [athleteProfile.focus]
+        : ['Strength']
+    );
+  }, [athleteProfile, weightUnit, open]);
+
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (open && !dlg.open) dlg.showModal();
+    if (!open && dlg.open) {
+      dlg.close();
+      setConfirmClear(false);
+    }
+  }, [open]);
+
+  const savedFocuses = Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
+    ? athleteProfile.focuses
+    : athleteProfile?.focus
+    ? [athleteProfile.focus]
+    : ['Strength'];
+  const savedBwStr = athleteProfile?.bodyweightKg
+    ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit))
+    : '';
+  const savedAgeStr = athleteProfile?.age ? String(athleteProfile.age) : '';
+
+  const profBwNum = Number(profBw);
+  const profAgeNum = Number(profAge);
+  const isProfileValid =
+    profName.trim().length > 0 &&
+    Number.isFinite(profBwNum) &&
+    profBwNum >= 25 &&
+    profBwNum <= 350 &&
+    Number.isFinite(profAgeNum) &&
+    profAgeNum >= 12 &&
+    profAgeNum <= 99 &&
+    profFocuses.length > 0;
+  const isProfileDirty =
+    profName.trim() !== (athleteProfile?.name || '') ||
+    profBw.trim() !== savedBwStr ||
+    profAge.trim() !== savedAgeStr ||
+    profFocuses.length !== savedFocuses.length ||
+    profFocuses.some((f) => !savedFocuses.includes(f));
+
+  async function handleExportJson() {
+    triggerHaptic('light');
+    const savedAt = await downloadJsonBackupFile();
+    if (!savedAt) return;
+    await onDataChanged();
+    onNotify('Saved offline backup file.');
+  }
+
+  async function handleExportCsv() {
+    const csv = await exportSessionsCsv(weightUnit);
+    const outcome = await exportTextFile(`athix-workouts-${toLocalDateString(new Date())}.csv`, csv, 'text/csv');
+    if (outcome !== 'cancelled') {
+      onNotify('Saved workout spreadsheet (CSV).');
+    }
+  }
+
+  async function handleImportJson(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const summary = await importAllDataJson(text, { mode: importMode });
+      await onDataChanged();
+      onNotify(
+        importMode === 'merge'
+          ? `Merged ${summary.addedPrograms} plan(s) and ${summary.addedSessions} workout(s).`
+          : 'Replaced local data from backup.'
+      );
+      onClose();
+    } catch (err) {
+      onNotify(err.message || 'Could not read that backup file.');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleImportCsv(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const res = await importHevyOrStrongCsv(text, weightUnit);
+      await onDataChanged();
+      onNotify(`Imported ${res.added} workout(s) from CSV (${res.totalFound} found).`);
+      onClose();
+    } catch (err) {
+      onNotify(err.message || 'Failed to import CSV.');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleClearAll() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    await db.transaction('rw', db.programs, db.sessions, db.drafts, db.settings, db.memory, async () => {
+      await db.programs.clear();
+      await db.sessions.clear();
+      await db.drafts.clear();
+      await db.memory.clear();
+      await db.settings.delete('lastBackupAt');
+      await db.settings.delete('athleteProfile');
+    });
+    setConfirmClear(false);
+    await onDataChanged({ reset: true });
+    onNotify('Cleared all local data.');
+    onClose();
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="app-dialog"
+      aria-labelledby="backup-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="dialog-header">
+        <h2 id="backup-dialog-title" className="sheet-title" style={{ fontSize: '1.08rem' }}>
+          Settings &amp; Backups
+        </h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close settings">
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="bento-card" style={{ marginBlockEnd: '1rem', padding: '0.75rem 0.85rem' }}>
+        <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>Athlete Profile</div>
+        <div className="grid-2" style={{ gap: '0.5rem', marginBlockEnd: '0.5rem' }}>
+          <input
+            type="text"
+            value={profName}
+            onChange={(e) => setProfName(e.target.value)}
+            placeholder="Your Name"
+            aria-label="Athlete name"
+            style={{ gridColumn: '1 / -1' }}
+          />
+          <input
+            type="number"
+            value={profBw}
+            onChange={(e) => setProfBw(e.target.value)}
+            placeholder={`Bodyweight (${weightUnit})`}
+            aria-label={`Bodyweight (${weightUnit})`}
+          />
+          <input
+            type="number"
+            value={profAge}
+            onChange={(e) => setProfAge(e.target.value)}
+            placeholder="Age"
+            aria-label="Age"
+          />
+        </div>
+        <div style={{ marginBlockEnd: '0.6rem' }}>
+          <span className="field-label" style={{ marginBlockEnd: '0.35rem' }}>Training Focus</span>
+          <div className="day-strip" style={{ flexWrap: 'wrap', marginBlockEnd: 0 }}>
+            {FOCUS_OPTIONS.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                className={`seg-btn ${profFocuses.includes(opt) ? 'active' : ''}`}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setProfFocuses((prev) => (prev.includes(opt) ? prev.filter((f) => f !== opt) : [...prev, opt]));
+                }}
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+          <span className="small muted">
+            {profFocuses.length === 0
+              ? 'Select at least 1 focus'
+              : Number(profAge) >= 12
+              ? `Est. Max HR: ${Math.round(208 - 0.7 * Number(profAge))} bpm`
+              : 'Used for ×BW strength & HR zones'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!isProfileValid || !isProfileDirty}
+            onClick={async () => {
+              await setSetting('athleteProfile', {
+                name: profName.trim(),
+                bodyweightKg: convertWeightToKg(profBwNum, weightUnit),
+                age: Math.round(profAgeNum),
+                focus: profFocuses[0] || 'Strength',
+                focuses: profFocuses,
+                onboarded: true,
+              });
+              triggerHaptic('success');
+              await onDataChanged();
+              onNotify('Saved Athlete Profile.');
+            }}
+          >
+            Save Profile
+          </button>
+        </div>
+      </div>
+
+      <div className="grid-2" style={{ marginBlockEnd: '1rem' }}>
+        <div>
+          <label htmlFor="weight-unit-select" className="field-label">
+            Weight Display Unit
+          </label>
+          <select
+            id="weight-unit-select"
+            value={weightUnit}
+            onChange={(e) => {
+              const nextUnit = e.target.value;
+              onUnitsChange({ weightUnit: nextUnit, distUnit });
+              setSetting('weightUnit', nextUnit).catch(() => {});
+            }}
+          >
+            <option value="kg">Kilograms (kg)</option>
+            <option value="lbs">Pounds (lbs)</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="dist-unit-select" className="field-label">
+            Distance Display Unit
+          </label>
+          <select
+            id="dist-unit-select"
+            value={distUnit}
+            onChange={(e) => {
+              const nextDist = e.target.value;
+              onUnitsChange({ weightUnit, distUnit: nextDist });
+              setSetting('distUnit', nextDist).catch(() => {});
+            }}
+          >
+            <option value="km">Kilometers (km)</option>
+            <option value="mi">Miles (mi)</option>
+          </select>
+        </div>
+      </div>
+
+      <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
+        Saved locally on your device (
+        {storagePersisted ? 'protected storage active' : 'add to Home Screen for best protection'}).{' '}
+        {lastBackupAt
+          ? `Last backup: ${new Date(lastBackupAt).toLocaleDateString()}.`
+          : 'No backup saved yet.'}
+      </p>
+
+      <div style={{ marginBlockEnd: '0.75rem' }}>
+        <label htmlFor="import-mode-select" className="field-label">
+          When Importing a Backup
+        </label>
+        <select
+          id="import-mode-select"
+          value={importMode}
+          onChange={(e) => setImportMode(e.target.value)}
+        >
+          <option value="merge">Merge with existing workouts (Safe)</option>
+          <option value="replace">Replace all local data</option>
+        </select>
+      </div>
+
+      <div className="btn-grid-2" style={{ marginBlockEnd: '0.75rem' }}>
+        <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleExportJson}>
+          <DownloadSimple size={16} weight="bold" aria-hidden="true" />
+          Save Backup
+        </button>
+        <button type="button" className="btn" style={{ whiteSpace: 'nowrap' }} onClick={handleExportCsv}>
+          <DownloadSimple size={16} weight="bold" aria-hidden="true" />
+          Spreadsheet (CSV)
+        </button>
+        <label className="btn" style={{ cursor: 'pointer', gridColumn: '1 / -1' }}>
+          <UploadSimple size={16} weight="bold" aria-hidden="true" />
+          {busy ? 'Restoring...' : 'Restore Backup'}
+          <input type="file" accept=".json,application/json" hidden onChange={handleImportJson} />
+        </label>
+        <label className="btn" style={{ cursor: 'pointer', gridColumn: '1 / -1' }}>
+          <UploadSimple size={16} weight="bold" aria-hidden="true" />
+          Import from Another App (CSV)
+          <input type="file" accept=".csv,text/csv" hidden onChange={handleImportCsv} />
+        </label>
+      </div>
+
+      <div style={{ borderBlockStart: '1px solid var(--border)', paddingBlockStart: '0.85rem' }}>
+        <button type="button" className="btn btn-danger" style={{ width: '100%' }} onClick={handleClearAll}>
+          <Trash size={16} weight="bold" aria-hidden="true" />
+          {confirmClear ? 'Tap again to erase all device data' : 'Reset All Local Data'}
+        </button>
+        {confirmClear && (
+          <button
+            type="button"
+            className="text-link"
+            style={{ marginInline: 'auto', display: 'block', marginBlockStart: '0.45rem' }}
+            onClick={() => setConfirmClear(false)}
+          >
+            Cancel reset
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+}

@@ -1,0 +1,362 @@
+import Fuse from 'fuse.js';
+import rawExercises from '../data/exercises.js';
+
+/**
+ * Common gym, CrossFit, boxing, running, and cardio aliases
+ * mapped to canonical names so history never fragments across programs.
+ */
+const ALIAS_MAP = {
+  bp: 'Barbell Bench Press - Medium Grip',
+  bench: 'Barbell Bench Press - Medium Grip',
+  'bench press': 'Barbell Bench Press - Medium Grip',
+  'bb bench': 'Barbell Bench Press - Medium Grip',
+  'flat bench': 'Barbell Bench Press - Medium Grip',
+  'incline db': 'Incline Dumbbell Press',
+  'incline db press': 'Incline Dumbbell Press',
+  'inc db bp': 'Incline Dumbbell Press',
+  'incline db bp': 'Incline Dumbbell Press',
+  'incline bp': 'Incline Dumbbell Press',
+  'cgbp': 'Close-Grip Barbell Bench Press',
+  squat: 'Barbell Squat',
+  'back squat': 'Barbell Squat',
+  'front squat': 'Front Barbell Squat',
+  dl: 'Barbell Deadlift',
+  deadlift: 'Barbell Deadlift',
+  rdl: 'Romanian Deadlift',
+  sldl: 'Stiff-Legged Barbell Deadlift',
+  'romanian deadlift': 'Romanian Deadlift',
+  ohp: 'Standing Military Press',
+  'overhead press': 'Standing Military Press',
+  'shoulder press': 'Standing Military Press',
+  row: 'Bent Over Barbell Row',
+  'barbell row': 'Bent Over Barbell Row',
+  'bb row': 'Bent Over Barbell Row',
+  'lat pulldown': 'Wide-Grip Lat Pulldown',
+  'lat pulldowns': 'Wide-Grip Lat Pulldown',
+  'lat pd': 'Wide-Grip Lat Pulldown',
+  pulldown: 'Wide-Grip Lat Pulldown',
+  'tri pd': 'Triceps Pushdown',
+  'tricep pd': 'Triceps Pushdown',
+  'tricep pushdown': 'Triceps Pushdown',
+  'triceps pushdown': 'Triceps Pushdown',
+  pullup: 'Pullups',
+  pullups: 'Pullups',
+  'pull-up': 'Pullups',
+  'pull-ups': 'Pullups',
+  chinup: 'Chin-Up',
+  chinups: 'Chin-Up',
+  chins: 'Chin-Up',
+  pushup: 'Pushups',
+  pushups: 'Pushups',
+  'push-up': 'Pushups',
+  'push-ups': 'Pushups',
+  dip: 'Dips - Chest Version',
+  dips: 'Dips - Chest Version',
+  'db curl': 'Dumbbell Bicep Curl',
+  'bicep curl': 'Dumbbell Bicep Curl',
+  'hammer curl': 'Hammer Curls',
+  'hammer curls': 'Hammer Curls',
+  'ez curl': 'EZ-Bar Curl',
+  'ez bar curl': 'EZ-Bar Curl',
+  'lateral raise': 'Side Lateral Raise',
+  'lateral raises': 'Side Lateral Raise',
+  'lat raise': 'Side Lateral Raise',
+  'lat raises': 'Side Lateral Raise',
+  'face pull': 'Face Pull',
+  'face pulls': 'Face Pull',
+  'leg press': 'Leg Press',
+  'leg ext': 'Leg Extensions',
+  'leg extension': 'Leg Extensions',
+  'leg curl': 'Lying Leg Curls',
+  'calf raise': 'Standing Calf Raises',
+  'calf raises': 'Standing Calf Raises',
+  'pec deck': 'Butterfly',
+  'hip thrust': 'Barbell Hip Thrust',
+  plank: 'Plank',
+  'treadmill walk': 'Treadmill Walk / Incline Walk',
+  'incline walk': 'Treadmill Walk / Incline Walk',
+  'incline treadmill walk': 'Treadmill Walk / Incline Walk',
+  'stairmaster': 'Stairmaster',
+  'stair climber': 'Stairmaster',
+  'stationary bike': 'Stationary Bike',
+  'elliptical': 'Elliptical',
+  'heavy bag': 'Heavy Bag Rounds',
+  'heavy bag rounds': 'Heavy Bag Rounds',
+  'bag work': 'Heavy Bag Rounds',
+  shadowboxing: 'Shadowboxing',
+  'shadow boxing': 'Shadowboxing',
+  'pad work': 'Pad Work / Mitt Drills',
+  'mitt work': 'Pad Work / Mitt Drills',
+};
+
+const userAliases = new Map();
+
+export function setUserAliases(aliasMap = {}) {
+  userAliases.clear();
+  for (const [k, v] of Object.entries(aliasMap || {})) {
+    const key = normalizeExerciseKey(k);
+    if (key && v?.canonicalName) {
+      userAliases.set(key, v);
+    }
+  }
+}
+
+const EXTRA_MOVEMENTS = [
+  { id: 'cf-fran', name: 'Fran (21-15-9 Thrusters & Pull-ups)', category: 'crossfit', equipment: 'barbell' },
+  { id: 'cf-cindy', name: 'Cindy (20m AMRAP)', category: 'crossfit', equipment: 'body only' },
+  { id: 'cf-murph', name: 'Murph', category: 'crossfit', equipment: 'body only' },
+  { id: 'cf-thruster', name: 'Thrusters', category: 'crossfit', equipment: 'barbell' },
+  { id: 'cf-wallball', name: 'Wall Balls', category: 'crossfit', equipment: 'medicine ball' },
+  { id: 'cf-boxjump', name: 'Box Jumps', category: 'crossfit', equipment: 'other' },
+  { id: 'cf-burpee', name: 'Burpees', category: 'crossfit', equipment: 'body only' },
+  { id: 'cf-kbswing', name: 'Kettlebell Swings', category: 'crossfit', equipment: 'kettlebells' },
+  { id: 'box-heavybag', name: 'Heavy Bag Rounds', category: 'boxing', equipment: 'heavy bag' },
+  { id: 'box-shadow', name: 'Shadowboxing', category: 'boxing', equipment: 'body only' },
+  { id: 'box-pads', name: 'Pad Work / Mitt Drills', category: 'boxing', equipment: 'pads' },
+  { id: 'box-sparring', name: 'Technical Sparring', category: 'boxing', equipment: 'gloves' },
+  { id: 'box-jumprope', name: 'Jump Rope / Skipping', category: 'boxing', equipment: 'jump rope' },
+  { id: 'run-5k', name: '5K Run', category: 'running', equipment: null },
+  { id: 'run-easy', name: 'Easy / Zone 2 Run', category: 'running', equipment: null },
+  { id: 'run-tempo', name: 'Tempo Run', category: 'running', equipment: null },
+  { id: 'run-intervals', name: 'Track Intervals', category: 'running', equipment: null },
+  { id: 'erg-row', name: 'Concept2 Rowing', category: 'cardio', equipment: 'rower' },
+  { id: 'erg-bike', name: 'Assault / Air Bike', category: 'cardio', equipment: 'bike' },
+  { id: 'erg-ski', name: 'SkiErg', category: 'cardio', equipment: 'skierg' },
+  { id: 'cardio-swim', name: 'Swimming', category: 'cardio', equipment: null },
+  { id: 'cardio-treadmill', name: 'Treadmill Walk / Incline Walk', category: 'cardio', equipment: 'treadmill' },
+  { id: 'cardio-stairmaster', name: 'Stairmaster', category: 'cardio', equipment: 'machine' },
+  { id: 'cardio-bike', name: 'Stationary Bike', category: 'cardio', equipment: 'bike' },
+  { id: 'cardio-elliptical', name: 'Elliptical', category: 'cardio', equipment: 'machine' },
+  { id: 'mob-flow', name: 'Full Body Mobility Flow', category: 'mobility', equipment: 'body only' },
+];
+
+export const ALL_EXERCISES = [...rawExercises, ...EXTRA_MOVEMENTS];
+
+const byLowerName = new Map(
+  ALL_EXERCISES.map((ex) => [ex.name.toLowerCase(), ex])
+);
+
+const fuse = new Fuse(ALL_EXERCISES, {
+  keys: ['name'],
+  threshold: 0.42,
+  includeScore: true,
+});
+
+let customExercisesList = [];
+let customByLowerName = new Map();
+let customFuse = null;
+
+export function setCustomExercises(list = []) {
+  const seen = new Set();
+  customExercisesList = (list || [])
+    .filter((ex) => ex?.name && !byLowerName.has(ex.name.toLowerCase()))
+    .filter((ex) => {
+      const k = ex.name.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  customByLowerName = new Map(customExercisesList.map((ex) => [ex.name.toLowerCase(), ex]));
+  customFuse = customExercisesList.length
+    ? new Fuse(customExercisesList, {
+        keys: ['name'],
+        threshold: 0.38,
+        includeScore: true,
+      })
+    : null;
+}
+
+function damerauLevenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+const KNOWN_ALIAS_KEYS = Object.keys(ALIAS_MAP);
+
+export function normalizeExerciseKey(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function resolveMovementName(rawName) {
+  const cleaned = String(rawName || '').trim();
+  if (!cleaned) {
+    return { canonicalName: 'Unnamed Movement', canonicalId: 'unnamed', matchedFromDb: false, confidence: 0.4 };
+  }
+
+  const lower = cleaned.toLowerCase();
+  const normKey = normalizeExerciseKey(cleaned);
+
+  // Check learned user alias mappings first so Athix adapts to the user's vocabulary
+  if (userAliases.has(normKey)) {
+    const learned = userAliases.get(normKey);
+    const dbMatch = byLowerName.get(learned.canonicalName.toLowerCase());
+    return {
+      canonicalName: dbMatch?.name || learned.canonicalName,
+      canonicalId: dbMatch?.id || learned.canonicalId || `custom-${normKey.replace(/\s+/g, '-')}`,
+      category: dbMatch?.category || learned.category || null,
+      equipment: dbMatch?.equipment || learned.equipment || null,
+      matchedFromDb: Boolean(dbMatch),
+      confidence: 0.99,
+      learned: true,
+    };
+  }
+
+  const aliasTarget = ALIAS_MAP[lower] || ALIAS_MAP[normKey];
+  if (aliasTarget && byLowerName.has(aliasTarget.toLowerCase())) {
+    const entry = byLowerName.get(aliasTarget.toLowerCase());
+    return {
+      canonicalName: entry.name,
+      canonicalId: entry.id,
+      category: entry.category,
+      equipment: entry.equipment,
+      matchedFromDb: true,
+      confidence: 0.98,
+    };
+  }
+
+  if (byLowerName.has(lower)) {
+    const entry = byLowerName.get(lower);
+    return {
+      canonicalName: entry.name,
+      canonicalId: entry.id,
+      category: entry.category,
+      equipment: entry.equipment,
+      matchedFromDb: true,
+      confidence: 1,
+    };
+  }
+
+  if (customByLowerName.has(lower)) {
+    const entry = customByLowerName.get(lower);
+    return {
+      canonicalName: entry.name,
+      canonicalId: entry.id,
+      category: entry.category,
+      equipment: entry.equipment,
+      matchedFromDb: false,
+      isCustomSaved: true,
+      confidence: 1,
+    };
+  }
+
+  // Transposed short-name typo recovery (e.g. "bnech press" -> "bench press", "lat puldwn" -> "lat pulldown")
+  if (normKey.length >= 5) {
+    let bestKey = null;
+    let bestDist = Infinity;
+    for (const k of KNOWN_ALIAS_KEYS) {
+      if (Math.abs(k.length - normKey.length) > 2) continue;
+      const d = damerauLevenshtein(normKey, k);
+      const maxAllowed = k.length <= 7 ? 1 : 2;
+      if (d <= maxAllowed && d < bestDist) {
+        bestDist = d;
+        bestKey = k;
+      }
+    }
+    if (bestKey) {
+      const entry = byLowerName.get(ALIAS_MAP[bestKey].toLowerCase());
+      if (entry) {
+        return {
+          canonicalName: entry.name,
+          canonicalId: entry.id,
+          category: entry.category,
+          equipment: entry.equipment,
+          matchedFromDb: true,
+          confidence: Number((0.94 - bestDist * 0.06).toFixed(2)),
+        };
+      }
+    }
+  }
+
+  const hits = fuse.search(cleaned, { limit: 1 });
+  if (hits.length > 0 && hits[0].score <= 0.36) {
+    const entry = hits[0].item;
+    return {
+      canonicalName: entry.name,
+      canonicalId: entry.id,
+      category: entry.category,
+      equipment: entry.equipment,
+      matchedFromDb: true,
+      confidence: Number((1 - hits[0].score).toFixed(2)),
+    };
+  }
+
+  const titleCased = cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return {
+    canonicalName: titleCased,
+    canonicalId: `custom-${normalizeExerciseKey(cleaned).replace(/\s+/g, '-')}`,
+    category: null,
+    equipment: null,
+    matchedFromDb: false,
+    confidence: 0.72,
+  };
+}
+
+export function searchExerciseCatalog(query, limit = 8) {
+  if (!query || !query.trim()) {
+    return [...customExercisesList, ...ALL_EXERCISES].slice(0, limit);
+  }
+  const q = query.trim();
+  const qLower = q.toLowerCase();
+  const aliasMatch = ALIAS_MAP[qLower];
+  const aliasItem = aliasMatch ? byLowerName.get(aliasMatch.toLowerCase()) : null;
+  const customHits = customFuse ? customFuse.search(q, { limit }).map((r) => r.item) : [];
+  const baseHits = fuse.search(q, { limit: limit * 2 }).map((r) => r.item);
+  // Prioritize alias canonical match, custom exercises, and exact word matches
+  const wordRegex = new RegExp(`\\b${qLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+  const exactWordHits = ALL_EXERCISES.filter((ex) => wordRegex.test(ex.name)).slice(0, limit);
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...(aliasItem ? [aliasItem] : []), ...customHits, ...exactWordHits, ...baseHits]) {
+    const key = item.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+    if (merged.length >= limit) break;
+  }
+  return merged;
+}
+
+export function getMovementPattern(name = '', category = '') {
+  const n = String(name || '').toLowerCase();
+  const c = String(category || '').toLowerCase();
+  if (c === 'running' || c === 'cardio' || /\b(run|jog|sprint|row|bike|cycling|stair|elliptical|swim|treadmill|walk)\b/.test(n)) {
+    return 'cardio';
+  }
+  if (c === 'boxing' || /\b(box|bag|shadowbox|sparring|pad|mitt|jump rope)\b/.test(n)) return 'boxing';
+  if (/\b(incline|bench|chest|fly|pec|push-?up|dip)\b/.test(n)) return 'horizontal_push';
+  if (/\b(overhead|military|shoulder|lateral raise|arnold|upright row|front raise)\b/.test(n)) return 'vertical_push';
+  if (/\b(pull-?up|chin-?up|pulldown|lat\b)\b/.test(n)) return 'vertical_pull';
+  if (/\b(row|face pull|rear delt|shrug)\b/.test(n)) return 'horizontal_pull';
+  if (/\b(squat|leg press|leg ext|hack|lunge|split squat|step-?up)\b/.test(n)) return 'squat';
+  if (/\b(deadlift|rdl|romanian|hip thrust|glute|leg curl|good morning|kettlebell swing)\b/.test(n)) return 'hinge';
+  if (/\b(bicep|curl|hammer|preacher)\b/.test(n)) return 'biceps';
+  if (/\b(tricep|skullcrusher|pushdown|overhead ext|close-?grip)\b/.test(n)) return 'triceps';
+  if (/\b(plank|crunch|ab|core|sit-?up|leg raise|twist|hollow)\b/.test(n)) return 'core';
+  if (/\b(calf|calves)\b/.test(n)) return 'calves';
+  return c || 'general';
+}
+
+export function getExerciseSubstitutes(exerciseName, limit = 5) {
+  const targetPattern = getMovementPattern(exerciseName);
+  const lower = String(exerciseName || '').trim().toLowerCase();
+  const pool = [...customExercisesList, ...ALL_EXERCISES].filter(
+    (ex) => ex.name.toLowerCase() !== lower && getMovementPattern(ex.name, ex.category) === targetPattern
+  );
+  return pool.slice(0, limit);
+}

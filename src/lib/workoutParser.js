@@ -1,0 +1,619 @@
+import nlp from 'compromise';
+import { resolveMovementName, normalizeExerciseKey } from './exerciseCatalog.js';
+import { parseTimeToSeconds } from './modalities.js';
+import { classifyLineRole, classifyModalityML } from './gymClassifier.js';
+
+function normalizeConversationalLine(rawLine) {
+  let text = String(rawLine || '').trim();
+  if (!text) return '';
+  // Only run conversational normalization if line looks like natural prose (e.g. "did ... sets ... reps" or word numbers)
+  if (/\b(did|sets?|reps?|ran|for|today|yesterday|felt|one|two|three|four|five|six|eight|ten)\b/i.test(text)) {
+    try {
+      text = nlp(text).numbers().toNumber().all().text();
+    } catch {
+      // keep raw text if nlp fails
+    }
+    text = text
+      .replace(/^(?:i\s+)?(?:did|completed|logged|finished)\s+/i, '')
+      .replace(/\b(?:today|yesterday|this morning|tonight|felt\s+(?:heavy|easy|good|great|light|tough))\b/gi, ' ')
+      .replace(/(\d+)\s+sets?\s+(?:of\s+)?([a-zA-Z0-9\s-]+?)\s+(?:at|@)\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lb|lbs)?\s+(?:for\s+)?(\d+)\s+reps?/i, '$2 $1x$5 @ $3$4')
+      .replace(/(\d+)\s+sets?\s+(?:for|of)\s+(\d+)\s+reps?/i, '$1x$2')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  return text;
+}
+
+const MODALITY_PATTERNS = [
+  {
+    id: 'boxing',
+    regex: /\b(heavy\s*bag|shadow\s*box(?:ing)?|sparring|pad\s*work|mitt\s*work|boxing|kickboxing|muay\s*thai|mma|\d+\s*x\s*\d+\s*min\s*rounds?|\d+\s*rounds?\s*(?:x|of)\s*\d+\s*min)\b/i,
+    weight: 4,
+  },
+  {
+    id: 'crossfit',
+    regex: /\b(amrap|emom|for\s*time|rounds\s*for\s*time|rft|21-15-9|chipper|wod|rx|thrusters?|wall\s*balls?|fran|cindy|murph|grace|helen)\b/i,
+    weight: 4,
+  },
+  {
+    id: 'running',
+    regex: /\b(run(?:ning)?|jog|tempo\s*run|easy\s*run|long\s*run|fartlek|strides|intervals?|5k|10k|half\s*marathon|\d+\s*x\s*\d+\s*m\b|\/km|\/mi)\b/i,
+    weight: 3.5,
+  },
+  {
+    id: 'hiit',
+    regex: /\b(hiit|tabata|circuit|\d+\s*s(?:ec)?\s*on\s*[/\\-]\s*\d+\s*s(?:ec)?\s*off|work\s*[/\\:]\s*rest)\b/i,
+    weight: 3.5,
+  },
+  {
+    id: 'cardio',
+    regex: /\b(rowing|rower|concept2|row\s+\d+\s*(?:m|km|min|cal)|assault\s*bike|air\s*bike|skierg|cycling|spin|swim(?:ming)?|elliptical|jump\s*rope|zone\s*2|erg|treadmill|incline\s*walk|stairmaster|stair\s*climber|stationary\s*bike|cross\s*trainer|arc\s*trainer|brisk\s*walk)\b/i,
+    weight: 3.2,
+  },
+  {
+    id: 'mobility',
+    regex: /\b(mobility|stretch(?:ing)?|yoga|vinyasa|hatha|ashtanga|yin|pranayama|sun\s*salutation|pilates|foam\s*roll|thoracic|hip\s*opener|recovery\s*flow|breathwork)\b/i,
+    weight: 3,
+  },
+  {
+    id: 'calisthenics',
+    regex: /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|muscle-?ups?|handstand|l-sit|pistol\s*squat|plank|bodyweight|\bbw\b)\b/i,
+    weight: 2.2,
+  },
+  {
+    id: 'hypertrophy',
+    regex: /\b(superset|drop\s*set|tempo\s*\d-\d-\d|myo-?reps|hypertrophy|1[2-5]\s*-\s*20\s*reps|db\s+fly|cable|lateral\s*raise)\b/i,
+    weight: 2.2,
+  },
+  {
+    id: 'weightlifting',
+    regex: /\b(\d+\s*x\s*\d+|\d+\s*sets?\s*x\s*\d+|kg|lbs?|rpe|1rm|squat|bench|deadlift|rdl|ohp|press|barbell|dumbbell)\b/i,
+    weight: 1.5,
+  },
+];
+
+export function detectModalityFromText(text, userModalityMemory = {}) {
+  const norm = normalizeExerciseKey(text);
+  if (norm && userModalityMemory[norm]) {
+    return userModalityMemory[norm];
+  }
+  for (const [phrase, mod] of Object.entries(userModalityMemory || {})) {
+    if (phrase.length >= 4 && norm.includes(phrase)) {
+      return mod;
+    }
+  }
+
+  const scores = {};
+  for (const rule of MODALITY_PATTERNS) {
+    const matches = text.match(new RegExp(rule.regex.source, 'gi'));
+    if (matches && matches.length > 0) {
+      scores[rule.id] = (scores[rule.id] || 0) + matches.length * rule.weight;
+    }
+  }
+
+  // If pure bodyweight without CrossFit/boxing/HIIT or external kg/lbs weights, prefer calisthenics
+  if (
+    scores.calisthenics &&
+    !scores.crossfit &&
+    !scores.boxing &&
+    !scores.hiit &&
+    !/\b(kg|lbs?|barbell|dumbbell)\b/i.test(text)
+  ) {
+    scores.calisthenics += 2.5;
+  }
+
+  // Blend in the tiny offline ML classifier so unseen/slang gym lines classify accurately
+  const mlPred = classifyModalityML(text, userModalityMemory);
+  if (mlPred?.label && mlPred.confidence >= 0.45) {
+    scores[mlPred.label] = (scores[mlPred.label] || 0) + mlPred.confidence * 3.0;
+  }
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  return ranked.length > 0 ? ranked[0][0] : mlPred?.label || 'weightlifting';
+}
+
+function isDayHeader(line) {
+  return classifyLineRole(line).label === 'header';
+}
+
+function expandCommaSeparatedExercises(line) {
+  // Never split CrossFit WOD lines ("AMRAP 12: 10 thrusters, 15 wall balls")
+  if (/\b(amrap|emom|for\s*time|rft|tabata|chipper|wod)\b/i.test(line)) {
+    return [line];
+  }
+  const parts = line.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return [line];
+  const exerciseLikeCount = parts.filter(
+    (p) => /\d+\s*(?:sets?\s*)?[x×]\s*\d+/i.test(p) || /\d+\s*sets?\s*of\s*\d+/i.test(p)
+  ).length;
+  return exerciseLikeCount >= 2 ? parts : [line];
+}
+
+function cleanLinePrefix(line) {
+  return line
+    .trim()
+    .replace(/^[-*•]\s*/, '')
+    .replace(/^\d+[.)]\s*/, '')
+    .trim();
+}
+
+function parseSetRepWeight(line, defaultUnit = 'kg') {
+  const ambiguous = [];
+  let targetSets = 3;
+  let targetReps = 10;
+  let targetRepsMax = null;
+  let targetWeightKg = null;
+  let detectedUnit = defaultUnit;
+  let isPerSide = /\b(per\s*hand|per\s*side|per\s*leg|each\s*arm|each\s*leg|single[\s-]*(?:arm|leg)|one[\s-]*(?:arm|leg)|unilateral|bulgarian\s*split|split\s*squat)\b/i.test(line);
+
+  // Match "4x8 @ 80kg", "3x10-12", "3 sets of 8", "3-4 sets of 8-12", "3x max"
+  const sxrMatch = line.match(/(\d+)\s*(?:sets?)?\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)/i);
+  const setsOfMatch = line.match(/(\d+)(?:\s*-\s*\d+)?\s*sets?\s*of\s*(\d+(?:\s*-\s*\d+)?)/i);
+  const setsMaxMatch = line.match(/(\d+)\s*(?:sets?\s*)?[x×]\s*(?:max|amrap|failure)\b/i);
+  if (sxrMatch) {
+    targetSets = Number(sxrMatch[1]);
+    const parts = sxrMatch[2].split('-').map((p) => Number(p.trim()));
+    targetReps = parts[0];
+    if (parts[1] && parts[1] > parts[0]) targetRepsMax = parts[1];
+  } else if (setsOfMatch) {
+    targetSets = Number(setsOfMatch[1]);
+    const parts = setsOfMatch[2].split('-').map((p) => Number(p.trim()));
+    targetReps = parts[0];
+    if (parts[1] && parts[1] > parts[0]) targetRepsMax = parts[1];
+  } else if (setsMaxMatch) {
+    targetSets = Number(setsMaxMatch[1]);
+    targetReps = 10;
+  } else {
+    const setsOnly = line.match(/(\d+)\s*sets?/i);
+    const repsOnly = line.match(/(\d+)\s*reps?/i);
+    if (setsOnly) targetSets = Number(setsOnly[1]);
+    if (repsOnly) targetReps = Number(repsOnly[1]);
+  }
+
+  const weightMatch = line.match(/(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
+  if (weightMatch) {
+    const val = Number(weightMatch[1]);
+    detectedUnit = /lb|pound/i.test(weightMatch[2]) ? 'lbs' : 'kg';
+    targetWeightKg = detectedUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
+  } else {
+    // Check if there is a trailing standalone number after @ like "Bench 3x8 @ 60"
+    const bareAt = line.match(/@\s*(\d+(?:\.\d+)?)\b/);
+    if (bareAt) {
+      const val = Number(bareAt[1]);
+      targetWeightKg = defaultUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
+      ambiguous.push(`Assumed "${bareAt[1]}" means ${defaultUnit} (unit not specified)`);
+    }
+  }
+
+  // Strip metrics to isolate movement name
+  const namePart = line
+    .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
+    .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
+    .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
+    .replace(/\b\d+\s*(?:sets?)?\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max|amrap|failure)(?:\s*reps?)?\b/gi, '')
+    .replace(/\b\d+\s*sets?\b/gi, '')
+    .replace(/\b\d+\s*reps?\b/gi, '')
+    .replace(/\brpe\s*\d+(?:\.\d+)?\b/gi, '')
+    .replace(/\btempo\s*[\d-]+\b/gi, '')
+    .replace(/[:\-–|]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const resolved = resolveMovementName(namePart || line);
+  const isBodyweight =
+    resolved.equipment === 'body only' ||
+    /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|plank|burpees|bodyweight)\b/i.test(namePart);
+
+  const isTimedHold = /\b(plank|wall\s*sit|l-sit|handstand\s*hold|hollow\s*(?:body\s*)?hold|dead\s*hang|isometric|hold)\b/i.test(line);
+  const isWarmup = /\b(warm-?up|warmup|\bwu\b)\b/i.test(line);
+
+  return {
+    name: resolved.canonicalName,
+    rawLine: line,
+    canonicalId: resolved.canonicalId,
+    targetSets,
+    targetReps,
+    targetRepsMax,
+    targetWeightKg,
+    isBodyweight,
+    isTimedHold,
+    isPerSide,
+    isWarmup,
+    confidence: ambiguous.length ? 0.65 : resolved.confidence,
+    ambiguousReason: ambiguous[0] || (!resolved.matchedFromDb ? 'Custom movement — not in Exercise DB' : null),
+  };
+}
+
+function parseBoxingLine(line) {
+  const roundMatch = line.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:min|m\b)/i) ||
+    line.match(/(\d+)\s*rounds?/i);
+  const restMatch = line.match(/(\d+)\s*(?:s|sec)\s*rest|rest\s*(\d+)\s*(?:s|sec)/i);
+  const rounds = roundMatch ? Number(roundMatch[1]) : 6;
+  const roundMin = roundMatch && roundMatch[2] ? Number(roundMatch[2]) : 3;
+  const restSec = restMatch ? Number(restMatch[1] || restMatch[2]) : 60;
+
+  const cleanName = line
+    .replace(/\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:min|m\b)/gi, '')
+    .replace(/\d+\s*rounds?/gi, '')
+    .replace(/\d+\s*(?:s|sec)\s*rest|rest\s*\d+\s*(?:s|sec)/gi, '')
+    .replace(/[:\-–,]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const resolved = resolveMovementName(cleanName || 'Boxing Rounds');
+  return {
+    name: resolved.canonicalName,
+    rawLine: line,
+    canonicalId: resolved.canonicalId,
+    rounds,
+    roundMin,
+    restSec,
+    confidence: 0.92,
+    ambiguousReason: null,
+  };
+}
+
+function parseCrossFitLine(line) {
+  let wodFormat = 'For Time';
+  if (/\bamrap\b/i.test(line)) wodFormat = 'AMRAP';
+  else if (/\bemom\b/i.test(line)) wodFormat = 'EMOM';
+  else if (/\btabata\b/i.test(line)) wodFormat = 'Tabata';
+
+  const capMatch = line.match(/(\d+)\s*(?:min|m\b)/i);
+  const timeCapMin = capMatch ? Number(capMatch[1]) : 12;
+
+  const cleanTitle = line.split(':')[0].trim() || line;
+  const resolved = resolveMovementName(cleanTitle);
+  return {
+    name: cleanTitle.length > 3 ? cleanTitle : resolved.canonicalName,
+    rawLine: line,
+    canonicalId: resolved.canonicalId,
+    wodFormat,
+    timeCapMin,
+    movementsText: line.includes(':') ? line.split(':').slice(1).join(':').trim() : line,
+    confidence: 0.9,
+    ambiguousReason: null,
+  };
+}
+
+function parseRunningOrCardioLine(line, modality) {
+  let targetDistanceKm = null;
+  let targetDurationMin = null;
+  let targetPace = null;
+
+  const distMatch = line.match(/(\d+(?:\.\d+)?)\s*(km\b|k\b|mi\b|miles?\b|m\b)/i);
+  if (distMatch) {
+    const val = Number(distMatch[1]);
+    const unit = distMatch[2].toLowerCase();
+    if (unit === 'mi' || unit.startsWith('mile')) {
+      targetDistanceKm = Number((val * 1.60934).toFixed(2));
+    } else if (unit === 'm') {
+      targetDistanceKm = Number((val / 1000).toFixed(2));
+    } else {
+      targetDistanceKm = val;
+    }
+  }
+
+  // Handle interval format like "6 x 400m"
+  const intervalMatch = line.match(/(\d+)\s*[x×]\s*(\d+)\s*m\b/i);
+  if (intervalMatch) {
+    targetDistanceKm = Number(((Number(intervalMatch[1]) * Number(intervalMatch[2])) / 1000).toFixed(2));
+  }
+
+  const durMatch = line.match(/(\d+)\s*(?:min|mins|minutes)\b/i);
+  if (durMatch) {
+    targetDurationMin = Number(durMatch[1]);
+  }
+
+  const paceMatch = line.match(/(\d{1,2}:\d{2})\s*(?:\/\s*(?:km|mi))?/);
+  if (paceMatch) {
+    targetPace = paceMatch[1];
+  }
+
+  const cleanName = line
+    .replace(/\s+/g, ' ')
+    .trim();
+  const resolved = resolveMovementName(
+    modality === 'running' && distMatch && !/tempo|interval|easy/i.test(line)
+      ? `${distMatch[1]}${distMatch[2]} Run`
+      : cleanName
+  );
+
+  return {
+    name: resolved.canonicalName.length < 40 ? resolved.canonicalName : cleanName.slice(0, 48),
+    rawLine: line,
+    canonicalId: resolved.canonicalId,
+    targetDistanceKm: targetDistanceKm ?? (modality === 'running' ? 5 : null),
+    targetDurationMin: targetDurationMin ?? (modality === 'cardio' ? 20 : 25),
+    targetPace,
+    confidence: distMatch || durMatch ? 0.92 : 0.7,
+    ambiguousReason: !distMatch && !durMatch ? 'Distance or target minutes not specified' : null,
+  };
+}
+
+function parseHiitOrMobilityLine(line) {
+  const durMatch = line.match(/(\d+)\s*(?:min|mins)\b/i);
+  const roundsMatch = line.match(/(\d+)\s*rounds?/i);
+  const workRest = line.match(/(\d+)\s*s(?:ec)?\s*on\s*[/\\-]\s*(\d+)\s*s(?:ec)?\s*off/i);
+  const resolved = resolveMovementName(line.replace(/[:\-–]+$/, '').trim());
+
+  return {
+    name: line.length < 48 ? line : resolved.canonicalName,
+    rawLine: line,
+    canonicalId: resolved.canonicalId,
+    rounds: roundsMatch ? Number(roundsMatch[1]) : 4,
+    workSec: workRest ? Number(workRest[1]) : 40,
+    restSec: workRest ? Number(workRest[2]) : 20,
+    targetDurationMin: durMatch ? Number(durMatch[1]) : 15,
+    confidence: 0.85,
+    ambiguousReason: null,
+  };
+}
+
+export function reparseLineAsModality(rawLine, modality, defaultUnit = 'kg') {
+  return {
+    ...parseItemByModality(rawLine, modality, defaultUnit),
+    itemModality: modality,
+  };
+}
+
+function parseItemByModality(line, modality, defaultUnit) {
+  if (modality === 'boxing') return parseBoxingLine(line);
+  if (modality === 'crossfit') return parseCrossFitLine(line);
+  if (modality === 'running' || modality === 'cardio') return parseRunningOrCardioLine(line, modality);
+  if (modality === 'hiit' || modality === 'mobility') return parseHiitOrMobilityLine(line);
+  return parseSetRepWeight(line, defaultUnit);
+}
+
+/**
+ * Parses an entire raw workout plan (text, PDF, or Word extract)
+ * into structured Program Days, auto-detects modality per day,
+ * normalizes names via free-exercise-db, and produces optimizer insights.
+ */
+export function parseWorkoutPlan(rawText, options = {}) {
+  const defaultUnit = options.defaultUnit || 'kg';
+  const userModalityMemory = options.userMemory?.modalities || {};
+  const restoredLinesSet = new Set(
+    (options.restoredLines || []).map((l) => String(l || '').trim().toLowerCase())
+  );
+  const lines = String(rawText || '').split(/\r?\n/);
+
+  const rawBlocks = [];
+  let current = { title: '', lines: [] };
+  const skippedLines = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    // Blank lines are breathing room inside a workout (e.g. compounds vs accessories), NOT a new day!
+    if (!trimmed) {
+      continue;
+    }
+
+    const cleaned = normalizeConversationalLine(cleanLinePrefix(trimmed));
+    if (!/[a-zA-Z]/.test(cleaned)) {
+      skippedLines.push(trimmed);
+      continue;
+    }
+    const role = classifyLineRole(cleaned);
+
+    if (role.label === 'noise' && !restoredLinesSet.has(trimmed.toLowerCase()) && !restoredLinesSet.has(cleaned.toLowerCase())) {
+      skippedLines.push(trimmed);
+      continue;
+    }
+
+    if (role.label === 'header' && !restoredLinesSet.has(trimmed.toLowerCase()) && !restoredLinesSet.has(cleaned.toLowerCase())) {
+      if (current.lines.length > 0 || current.title) {
+        rawBlocks.push(current);
+      }
+      current = {
+        title: cleaned.replace(/^#{1,3}\s+/, '').replace(/:$/, '').replace(/\s+/g, ' ').trim(),
+        lines: [],
+      };
+      continue;
+    }
+
+    for (const piece of expandCommaSeparatedExercises(cleaned)) {
+      current.lines.push(piece);
+    }
+  }
+  if (current.lines.length > 0 || current.title) {
+    rawBlocks.push(current);
+  }
+
+  const days = rawBlocks
+    .filter((b) => b.lines.length > 0)
+    .map((block, idx) => {
+      const fullText = `${block.title}\n${block.lines.join('\n')}`;
+      const headerModality = detectModalityFromText(fullText, userModalityMemory);
+
+      // For CrossFit WODs written across multiple movement lines under an AMRAP/For Time header,
+      // group into a primary WOD block if appropriate, or parse line-by-line if each line is its own drill.
+      let items;
+      let modality = headerModality;
+      if (modality === 'crossfit' && block.lines.length > 1 && /\b(amrap|emom|for\s*time|21-15-9)\b/i.test(block.title + ' ' + block.lines[0])) {
+        const combined = `${block.title ? block.title + ': ' : ''}${block.lines.join(', ')}`;
+        items = [parseCrossFitLine(combined)];
+      } else {
+        items = block.lines.map((line) => {
+          // Allow line-level modality detection on hybrid days (e.g. a 5K run, treadmill walk, or jump rope inside a lifting/boxing day),
+          // while keeping barbell/dumbbell set-x-rep lines (like "Barbell Row 4x8 @ 60kg") as lifting.
+          const lineModality = detectModalityFromText(line, userModalityMemory);
+          const isSetRepLift =
+            /\d+\s*(?:sets?\s*)?[x×]\s*\d+|\d+\s*sets?\s*of\s*\d+/i.test(line) &&
+            !/(?:\d|\b)(?:min|mins|rounds?|sec|s\s*on|m\b|km\b|mi\b)/i.test(line);
+          const effectiveModality = isSetRepLift
+            ? (['weightlifting', 'hypertrophy', 'calisthenics'].includes(lineModality) ? lineModality : 'weightlifting')
+            : lineModality !== 'weightlifting' &&
+              lineModality !== headerModality &&
+              /\b(run|km|bag|amrap|emom|rowing|rower|jump\s*rope|bike|treadmill|stairmaster|incline\s*walk|elliptical|mobility|yoga|stretch(?:ing)?|vinyasa|pilates)\b/i.test(line)
+            ? lineModality
+            : headerModality;
+          return {
+            ...parseItemByModality(line, effectiveModality, defaultUnit),
+            itemModality: effectiveModality,
+          };
+        });
+        // Pick dominant day modality by item vote (grouping strength/hypertrophy/calisthenics)
+        // so a single cardio finisher doesn't override a lifting day.
+        const counts = {};
+        let liftCount = 0;
+        for (const it of items) {
+          counts[it.itemModality] = (counts[it.itemModality] || 0) + 1;
+          if (['weightlifting', 'hypertrophy', 'calisthenics'].includes(it.itemModality)) {
+            liftCount += 1;
+          }
+        }
+        const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+        if (dominant && dominant[1] > items.length / 2) {
+          modality = dominant[0];
+        } else if (liftCount > items.length / 2 && !['weightlifting', 'hypertrophy', 'calisthenics'].includes(modality)) {
+          modality = counts.weightlifting >= (counts.hypertrophy || 0) ? 'weightlifting' : 'hypertrophy';
+        }
+      }
+
+      return {
+        id: `day-${idx + 1}`,
+        title: block.title || `Session ${idx + 1}`,
+        modality,
+        items: items.map((item, itemIdx) => ({
+          id: `day-${idx + 1}-item-${itemIdx + 1}`,
+          itemModality: item.itemModality || modality,
+          ...item,
+        })),
+      };
+    });
+
+  // Program Optimizer insights
+  const optimizerNotes = [];
+  if (skippedLines.length > 0) {
+    optimizerNotes.push({
+      level: 'info',
+      text: `Skipped ${skippedLines.length} note/rest line${skippedLines.length > 1 ? 's' : ''} automatically.`,
+    });
+  }
+  const allItems = days.flatMap((d) => d.items);
+  const ambiguousCount = allItems.filter((i) => i.ambiguousReason).length;
+  if (ambiguousCount > 0) {
+    optimizerNotes.push({
+      level: 'warn',
+      text: `${ambiguousCount} line${ambiguousCount > 1 ? 's' : ''} flagged in amber—review weights or units before saving.`,
+    });
+  }
+
+  const missingWeights = allItems.filter(
+    (i) => (i.itemModality === 'weightlifting' || i.itemModality === 'hypertrophy') && !i.isBodyweight && !i.targetWeightKg
+  ).length;
+  if (missingWeights > 0) {
+    optimizerNotes.push({
+      level: 'info',
+      text: `${missingWeights} lift${missingWeights > 1 ? 's have' : ' has'} no starting weight—you will enter weight & reps live during your first workout.`,
+    });
+  }
+
+  const modalitiesUsed = [...new Set(days.map((d) => d.modality))];
+  if (modalitiesUsed.length > 1) {
+    optimizerNotes.push({
+      level: 'good',
+      text: `Hybrid program detected (${modalitiesUsed.join(', ')}) — each session will use its own tailored table & comparison rule.`,
+    });
+  }
+
+  if (days.length >= 4 && !modalitiesUsed.includes('mobility')) {
+    optimizerNotes.push({
+      level: 'tip',
+      text: 'Tip: Consider adding a short Mobility / Recovery block or rest day between heavy sessions.',
+    });
+  }
+
+  return { days, optimizerNotes, skippedLines };
+}
+
+/**
+ * Parses quick raw gym-floor inputs like:
+ * - "60x8, 65x6, 65x6"
+ * - "60 8 8 7"
+ * - "12, 10, 9" (for bodyweight)
+ */
+export function parseRawSetsInput(raw, defaultUnit = 'kg', fallbackWeightKg = 0, isBodyweight = false) {
+  const text = String(raw || '').trim();
+  if (!text) return [];
+
+  // Pattern 1: "60x8, 65x6, 65x6" or "60x8 65x6"
+  const pairMatches = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(?:kg|lbs?)?\s*[x×]\s*(\d+)/gi)];
+  if (pairMatches.length > 0) {
+    return pairMatches.map((m) => {
+      const w = Number(m[1]);
+      const kg = defaultUnit === 'lbs' ? Number((w / 2.20462).toFixed(1)) : w;
+      return { weightKg: isBodyweight ? 0 : kg, reps: Number(m[2]) };
+    });
+  }
+
+  // Pattern 2: bodyweight rep list "12, 10, 9" or single weight + rep list "60: 8, 8, 7"
+  const colonSplit = text.split(':');
+  if (colonSplit.length === 2) {
+    const w = Number(colonSplit[0].replace(/[^\d.]/g, ''));
+    const kg = defaultUnit === 'lbs' ? Number((w / 2.20462).toFixed(1)) : w;
+    const repsList = colonSplit[1].match(/\d+/g) || [];
+    return repsList.map((r) => ({ weightKg: isBodyweight ? 0 : kg, reps: Number(r) }));
+  }
+
+  const nums = (text.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  if (nums.length > 0) {
+    // Space-only shorthand on phone keyboards: "70 6 6 5" or "12.5 10 10 10" -> weight + rep list
+    const maxRest = nums.length > 1 ? Math.max(...nums.slice(1)) : 0;
+    const looksLikeWeightPlusReps =
+      !isBodyweight &&
+      nums.length >= 2 &&
+      (nums[0] > 20 || String(nums[0]).includes('.') || nums[0] > maxRest * 1.4);
+
+    if (looksLikeWeightPlusReps) {
+      const kg = defaultUnit === 'lbs' ? Number((nums[0] / 2.20462).toFixed(1)) : nums[0];
+      return nums.slice(1).map((r) => ({ weightKg: kg, reps: Math.round(r) }));
+    }
+
+    return nums.map((r) => ({
+      weightKg: isBodyweight ? 0 : fallbackWeightKg,
+      reps: Math.round(r),
+    }));
+  }
+
+  return [];
+}
+
+/**
+ * Parses quick CrossFit score like "7:42" or "6+12" (rounds + reps)
+ */
+export function parseCrossFitScore(raw, wodFormat = 'For Time') {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+
+  const amrapMatch = text.match(/^(\d+)\s*\+\s*(\d+)$/);
+  if (amrapMatch) {
+    const rounds = Number(amrapMatch[1]);
+    const extraReps = Number(amrapMatch[2]);
+    return {
+      display: `${rounds}+${extraReps}`,
+      numericScore: Number((rounds + extraReps / 1000).toFixed(3)),
+      direction: 'higher_is_better',
+    };
+  }
+
+  const secs = parseTimeToSeconds(text);
+  if (secs !== null) {
+    return {
+      display: text,
+      numericScore: secs,
+      direction: wodFormat === 'AMRAP' ? 'higher_is_better' : 'lower_is_better',
+    };
+  }
+
+  const plainNum = Number(text);
+  if (Number.isFinite(plainNum) && plainNum > 0) {
+    return {
+      display: `${plainNum} rounds`,
+      numericScore: plainNum * 100,
+      direction: 'higher_is_better',
+    };
+  }
+  return null;
+}
