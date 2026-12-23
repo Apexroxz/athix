@@ -6,7 +6,7 @@ import {
   parseRawSetsInput,
   parseCrossFitScore,
 } from '../src/lib/workoutParser.js';
-import { buildSessionComparison, computeSessionSummary } from '../src/lib/analytics.js';
+import { buildSessionComparison, computePeriodRecap, computeSessionSummary } from '../src/lib/analytics.js';
 
 test('auto-detects modalities purely from workout text structure', () => {
   assert.equal(detectModalityFromText('Bench Press 4x6 @ 70kg\nBarbell Squat 3x5 @ 100kg'), 'weightlifting');
@@ -162,4 +162,71 @@ test('excludes warm-up sets from volume and guards CrossFit Rx vs Scaled compari
   const cfCmp = buildSessionComparison(scaledLatest, [rxPrev, scaledLatest], 'kg', 'km');
   assert.equal(cfCmp.rows[0].deltaText, 'Rx → Scaled');
   assert.equal(cfCmp.rows[0].pctDelta, null);
+});
+
+test('P1 parser edge cases: bare weights, each qualifier, boxing rounds/min, run clock, rep range, no invented CrossFit cap', () => {
+  const ohp = parseWorkoutPlan('ohp 3x10 30', { defaultUnit: 'kg' });
+  assert.equal(ohp.days[0].items[0].name, 'Standing Military Press');
+  assert.equal(ohp.days[0].items[0].targetSets, 3);
+  assert.equal(ohp.days[0].items[0].targetReps, 10);
+  assert.equal(ohp.days[0].items[0].targetWeightKg, 30);
+
+  const inc = parseWorkoutPlan('incline db press 3x12 22.5kg each', { defaultUnit: 'kg' });
+  assert.equal(inc.days[0].items[0].name, 'Incline Dumbbell Press');
+  assert.equal(inc.days[0].items[0].targetWeightKg, 22.5);
+  assert.equal(inc.days[0].items[0].isPerSide, true);
+
+  const box = parseWorkoutPlan('heavy bag 6 rounds 3 min', { defaultUnit: 'kg' });
+  assert.equal(box.days[0].items[0].name, 'Heavy Bag Rounds');
+  assert.equal(box.days[0].items[0].rounds, 6);
+  assert.equal(box.days[0].items[0].roundMin, 3);
+
+  const run = parseWorkoutPlan('5k run 28:30', { defaultUnit: 'kg' });
+  assert.equal(run.days[0].items[0].targetDistanceKm, 5);
+  assert.equal(run.days[0].items[0].targetDurationMin, 28.5);
+  assert.equal(run.days[0].items[0].targetDurationInput, '28:30');
+
+  const rdl = parseWorkoutPlan('rdl 3 x 8-10 @ 80', { defaultUnit: 'kg' });
+  assert.equal(rdl.days[0].items[0].name, 'Romanian Deadlift');
+  assert.equal(rdl.days[0].items[0].targetSets, 3);
+  assert.equal(rdl.days[0].items[0].targetReps, 8);
+  assert.equal(rdl.days[0].items[0].targetRepsMax, 10);
+  assert.equal(rdl.days[0].items[0].targetWeightKg, 80);
+
+  const fran = parseWorkoutPlan('Fran 21-15-9 thrusters pullups', { defaultUnit: 'kg' });
+  assert.equal(fran.days[0].items[0].timeCapMin, null);
+
+  const bp = parseWorkoutPlan('bp 4x8 60kg\nrest day tomorrow', { defaultUnit: 'kg' });
+  assert.equal(bp.days[0].items.length, 1);
+  assert.equal(bp.days[0].items[0].name, 'Barbell Bench Press - Medium Grip');
+  assert.equal(bp.days[0].items[0].targetSets, 4);
+  assert.equal(bp.days[0].items[0].targetReps, 8);
+  assert.equal(bp.days[0].items[0].targetWeightKg, 60);
+});
+
+test('computePeriodRecap shows First week instead of +100% when no prior week exists', () => {
+  const today = new Date();
+  const y = today.getFullYear();
+  const m = String(today.getMonth() + 1).padStart(2, '0');
+  const d = String(today.getDate()).padStart(2, '0');
+  const localDate = `${y}-${m}-${d}`;
+  const recap = computePeriodRecap(
+    'week',
+    0,
+    [
+      {
+        id: 1,
+        localDate,
+        status: 'completed',
+        modality: 'weightlifting',
+        metrics: { totalVolumeKg: 1000, totalDistanceKm: 0, totalDurationMin: 40, totalRounds: 0 },
+        items: [{ name: 'Bench Press', itemModality: 'weightlifting', sets: [{ weightKg: 50, reps: 10, done: true }] }],
+      },
+    ],
+    [],
+    'kg',
+    'km'
+  );
+  assert.equal(recap.deltas.sessions, 'First week');
+  assert.equal(recap.deltas.volume, 'First week');
 });

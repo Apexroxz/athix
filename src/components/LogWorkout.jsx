@@ -313,6 +313,7 @@ export default function LogWorkout({
   const [expandedSetRows, setExpandedSetRows] = useState({});
   const [openNoteRows, setOpenNoteRows] = useState({});
   const [actionSheetIndex, setActionSheetIndex] = useState(null);
+  const [partialSavePrompt, setPartialSavePrompt] = useState(null);
   const [plateCalcWeight, setPlateCalcWeight] = useState(null);
   const actionSheetRef = useRef(null);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
@@ -924,12 +925,28 @@ export default function LogWorkout({
     setSwapQuery('');
   }
 
-  async function handleSaveSession() {
+  async function handleSaveSession(forcePartial = false) {
     const anyTouched = items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
     if (!editingSession && !anyTouched) {
       onNotify('Tap ✓ on a set or block (or enter numbers) before saving.');
       return;
     }
+
+    if (!editingSession && !forcePartial) {
+      let unfinishedCount = 0;
+      for (const it of items) {
+        if (isLiftingItem(it, displayModality)) {
+          unfinishedCount += (it.sets || []).filter((s) => !s.isWarmup && !s.done).length;
+        } else if (!it.completed) {
+          unfinishedCount += 1;
+        }
+      }
+      if (unfinishedCount > 0) {
+        setPartialSavePrompt(unfinishedCount);
+        return;
+      }
+    }
+    setPartialSavePrompt(null);
 
     setSaving(true);
     try {
@@ -2118,12 +2135,29 @@ export default function LogWorkout({
               Reset
             </button>
           )}
-          <button type="button" className="btn btn-primary" disabled={saving || items.length === 0} onClick={handleSaveSession}>
+          <button type="button" className="btn btn-primary" disabled={saving || items.length === 0} onClick={() => handleSaveSession(false)}>
             <Check size={16} aria-hidden="true" />
             {saving ? 'Saving...' : editingSession ? 'Update & Compare' : 'Save & Compare'}
           </button>
         </div>
       </div>
+
+      {partialSavePrompt !== null && (
+        <div className="bento-card" role="alertdialog" aria-modal="true" style={{ marginBlockStart: '0.75rem', padding: '1rem' }}>
+          <div style={{ fontWeight: 700, marginBlockEnd: '0.25rem' }}>Save partial session?</div>
+          <p className="small muted" style={{ marginBlockEnd: '0.75rem' }}>
+            {partialSavePrompt} {partialSavePrompt === 1 ? 'set is' : 'sets are'} still unfinished.
+          </p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSaveSession(true)}>
+              Save Partial
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setPartialSavePrompt(null)}>
+              Keep Logging
+            </button>
+          </div>
+        </div>
+      )}
 
       <CalendarDialog
         open={calendarOpen}

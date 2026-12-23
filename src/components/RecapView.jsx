@@ -150,7 +150,8 @@ export default function RecapView({
           <div className="kpi-label">Sessions</div>
           <div className="kpi-value">{recap.curr.sessionsCount}</div>
           <div className="kpi-sub">
-            {recap.deltas.sessions} vs prior{recap.avgEffortScore > 0 ? ` · Effort ${recap.avgEffortScore}/100` : ` · ${recap.weeklyAvgSessions}/wk`}
+            {recap.deltas.sessions.includes('%') ? `${recap.deltas.sessions} vs prior` : recap.deltas.sessions}
+            {recap.avgEffortScore > 0 ? ` · Effort ${recap.avgEffortScore}/100` : ` · ${recap.weeklyAvgSessions}/wk`}
           </div>
         </div>
 
@@ -159,7 +160,9 @@ export default function RecapView({
           <div className="kpi-value">
             {recap.displayVolume.toLocaleString()} {weightUnit}
           </div>
-          <div className="kpi-sub">{recap.deltas.volume} vs prior</div>
+          <div className="kpi-sub">
+            {recap.deltas.volume.includes('%') ? `${recap.deltas.volume} vs prior` : recap.deltas.volume}
+          </div>
         </div>
 
         <div className="bento-kpi">
@@ -167,7 +170,9 @@ export default function RecapView({
           <div className="kpi-value">
             {recap.displayDistance} {distUnit}
           </div>
-          <div className="kpi-sub">{recap.deltas.distance} vs prior</div>
+          <div className="kpi-sub">
+            {recap.deltas.distance.includes('%') ? `${recap.deltas.distance} vs prior` : recap.deltas.distance}
+          </div>
         </div>
 
         <div className="bento-kpi">

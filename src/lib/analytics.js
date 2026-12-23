@@ -806,8 +806,8 @@ function summarizeList(list) {
   };
 }
 
-function pctDelta(curr, prev) {
-  if (!prev) return curr > 0 ? '+100%' : '—';
+function pctDelta(curr, prev, firstLabel = 'First week') {
+  if (!prev) return curr > 0 ? firstLabel : '—';
   const pct = Math.round(((curr - prev) / prev) * 100);
   return `${pct >= 0 ? '+' : ''}${pct}%`;
 }
@@ -888,15 +888,16 @@ export function computePeriodRecap(periodType, offset, allSessions, allPrograms,
     ? Math.round(periodCompleted.reduce((sum, s) => sum + computeSessionEffortScore(s), 0) / periodCompleted.length)
     : 0;
 
+  const firstLabel = periodType === 'month' ? 'First month' : 'First week';
   return {
     bounds,
     curr,
     prev,
     deltas: {
-      sessions: pctDelta(curr.sessionsCount, prev.sessionsCount),
-      volume: pctDelta(curr.totalVolumeKg, prev.totalVolumeKg),
-      distance: pctDelta(curr.totalDistanceKm, prev.totalDistanceKm),
-      duration: pctDelta(curr.totalDurationMin, prev.totalDurationMin),
+      sessions: pctDelta(curr.sessionsCount, prev.sessionsCount, firstLabel),
+      volume: pctDelta(curr.totalVolumeKg, prev.totalVolumeKg, firstLabel),
+      distance: pctDelta(curr.totalDistanceKm, prev.totalDistanceKm, firstLabel),
+      duration: pctDelta(curr.totalDurationMin, prev.totalDurationMin, firstLabel),
     },
     weeklyAvgSessions: Number((curr.sessionsCount / weeksFactor).toFixed(1)),
     avgEffortScore,

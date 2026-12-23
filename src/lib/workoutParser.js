@@ -144,7 +144,7 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
   let targetRepsMax = null;
   let targetWeightKg = null;
   let detectedUnit = defaultUnit;
-  let isPerSide = /\b(per\s*hand|per\s*side|per\s*leg|each\s*arm|each\s*leg|single[\s-]*(?:arm|leg)|one[\s-]*(?:arm|leg)|unilateral|bulgarian\s*split|split\s*squat)\b/i.test(line);
+  let isPerSide = /\b(each(?:\s*(?:arm|hand|side|leg))?|per\s*hand|per\s*side|per\s*leg|each\s*arm|each\s*leg|single[\s-]*(?:arm|leg)|one[\s-]*(?:arm|leg)|unilateral|bulgarian\s*split|split\s*squat)\b/i.test(line);
 
   // Match "4x8 @ 80kg", "3x10-12", "3 sets of 8", "3-4 sets of 8-12", "3x max"
   const sxrMatch = line.match(/(\d+)\s*(?:sets?)?\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)/i);
@@ -176,12 +176,14 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     detectedUnit = /lb|pound/i.test(weightMatch[2]) ? 'lbs' : 'kg';
     targetWeightKg = detectedUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
   } else {
-    // Check if there is a trailing standalone number after @ like "Bench 3x8 @ 60"
+    // Check if there is a trailing standalone number after @ or after sets x reps like "Bench 3x8 @ 60" or "ohp 3x10 30"
     const bareAt = line.match(/@\s*(\d+(?:\.\d+)?)\b/);
-    if (bareAt) {
-      const val = Number(bareAt[1]);
+    const bareTrailing = line.match(/(?:\d+\s*(?:sets?\s*)?[x×]\s*\d+(?:\s*-\s*\d+)?|\d+\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?)\s+(\d+(?:\.\d+)?)(?:\s*(?:each|per\s*side|per\s*hand))?\s*$/i);
+    const matchedBare = bareAt || bareTrailing;
+    if (matchedBare) {
+      const val = Number(matchedBare[1]);
       targetWeightKg = defaultUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
-      ambiguous.push(`Assumed "${bareAt[1]}" means ${defaultUnit} (unit not specified)`);
+      ambiguous.push(`Assumed "${matchedBare[1]}" means ${defaultUnit} (unit not specified)`);
     }
   }
 
@@ -189,8 +191,10 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
   const namePart = line
     .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
     .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
+    .replace(/(\d+\s*(?:sets?\s*)?[x×]\s*\d+(?:\s*-\s*\d+)?|\d+\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?)\s+\d+(?:\.\d+)?(?=\s*(?:each|per\s*side|per\s*hand)?\s*$)/gi, '$1')
     .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
     .replace(/\b\d+\s*(?:sets?)?\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max|amrap|failure)(?:\s*reps?)?\b/gi, '')
+    .replace(/\b(each(?:\s*(?:arm|hand|side|leg))?|per\s*(?:side|hand|arm|leg))\b/gi, '')
     .replace(/\b\d+\s*sets?\b/gi, '')
     .replace(/\b\d+\s*reps?\b/gi, '')
     .replace(/\brpe\s*\d+(?:\.\d+)?\b/gi, '')
@@ -225,16 +229,23 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
 }
 
 function parseBoxingLine(line) {
-  const roundMatch = line.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:min|m\b)/i) ||
+  const roundMatch = line.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:min|mins|minutes?|m\b)/i) ||
     line.match(/(\d+)\s*rounds?/i);
+  const explicitMinMatch = line.match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes?)\b/i);
   const restMatch = line.match(/(\d+)\s*(?:s|sec)\s*rest|rest\s*(\d+)\s*(?:s|sec)/i);
   const rounds = roundMatch ? Number(roundMatch[1]) : 6;
-  const roundMin = roundMatch && roundMatch[2] ? Number(roundMatch[2]) : 3;
+  const roundMin =
+    roundMatch && roundMatch[2]
+      ? Number(roundMatch[2])
+      : explicitMinMatch
+      ? Number(explicitMinMatch[1])
+      : 3;
   const restSec = restMatch ? Number(restMatch[1] || restMatch[2]) : 60;
 
   const cleanName = line
-    .replace(/\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:min|m\b)/gi, '')
+    .replace(/\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:min|mins|minutes?|m\b)/gi, '')
     .replace(/\d+\s*rounds?/gi, '')
+    .replace(/\d+(?:\.\d+)?\s*(?:min|mins|minutes?)\b/gi, '')
     .replace(/\d+\s*(?:s|sec)\s*rest|rest\s*\d+\s*(?:s|sec)/gi, '')
     .replace(/[:\-–,]+$/g, '')
     .replace(/\s+/g, ' ')
@@ -260,7 +271,7 @@ function parseCrossFitLine(line) {
   else if (/\btabata\b/i.test(line)) wodFormat = 'Tabata';
 
   const capMatch = line.match(/(\d+)\s*(?:min|m\b)/i);
-  const timeCapMin = capMatch ? Number(capMatch[1]) : 12;
+  const timeCapMin = capMatch ? Number(capMatch[1]) : null;
 
   const cleanTitle = line.split(':')[0].trim() || line;
   const resolved = resolveMovementName(cleanTitle);
@@ -305,9 +316,17 @@ function parseRunningOrCardioLine(line, modality) {
     targetDurationMin = Number(durMatch[1]);
   }
 
-  const paceMatch = line.match(/(\d{1,2}:\d{2})\s*(?:\/\s*(?:km|mi))?/);
-  if (paceMatch) {
-    targetPace = paceMatch[1];
+  const paceWithUnitMatch = line.match(/(\d{1,2}:\d{2})\s*\/\s*(?:km|mi)\b/i);
+  const bareClockMatch = line.match(/\b(\d{1,2}:\d{2})\b/);
+  let targetDurationInput = null;
+  if (paceWithUnitMatch) {
+    targetPace = paceWithUnitMatch[1];
+  } else if (bareClockMatch) {
+    const secs = parseTimeToSeconds(bareClockMatch[1]);
+    if (secs !== null) {
+      targetDurationMin = Number((secs / 60).toFixed(2));
+      targetDurationInput = bareClockMatch[1];
+    }
   }
 
   const cleanName = line
@@ -325,9 +344,10 @@ function parseRunningOrCardioLine(line, modality) {
     canonicalId: resolved.canonicalId,
     targetDistanceKm: targetDistanceKm ?? (modality === 'running' ? 5 : null),
     targetDurationMin: targetDurationMin ?? (modality === 'cardio' ? 20 : 25),
+    targetDurationInput,
     targetPace,
-    confidence: distMatch || durMatch ? 0.92 : 0.7,
-    ambiguousReason: !distMatch && !durMatch ? 'Distance or target minutes not specified' : null,
+    confidence: distMatch || durMatch || bareClockMatch ? 0.92 : 0.7,
+    ambiguousReason: !distMatch && !durMatch && !bareClockMatch ? 'Distance or target minutes not specified' : null,
   };
 }
 
