@@ -32,6 +32,7 @@ export default function BackupDialog({
   const [importMode, setImportMode] = useState('merge');
   const [confirmClear, setConfirmClear] = useState(false);
   const [resetTyped, setResetTyped] = useState('');
+  const [pendingReplaceJson, setPendingReplaceJson] = useState(null);
   const [profName, setProfName] = useState(athleteProfile?.name || '');
   const [profBw, setProfBw] = useState(
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
@@ -118,19 +119,36 @@ export default function BackupDialog({
     setBusy(true);
     try {
       const text = await file.text();
-      const summary = await importAllDataJson(text, { mode: importMode });
+      if (importMode === 'replace') {
+        setPendingReplaceJson(text);
+        return;
+      }
+      const summary = await importAllDataJson(text, { mode: 'merge' });
       await onDataChanged();
-      onNotify(
-        importMode === 'merge'
-          ? `Merged ${summary.addedPrograms} plan(s) and ${summary.addedSessions} workout(s).`
-          : 'Replaced local data from backup.'
-      );
+      onNotify(`Merged ${summary.addedPrograms} plan(s) and ${summary.addedSessions} workout(s).`);
       onClose();
     } catch (err) {
       onNotify(err.message || 'Could not read that backup file.');
     } finally {
       setBusy(false);
       e.target.value = '';
+    }
+  }
+
+  async function confirmReplaceRestore() {
+    if (!pendingReplaceJson) return;
+    setBusy(true);
+    try {
+      await importAllDataJson(pendingReplaceJson, { mode: 'replace' });
+      setPendingReplaceJson(null);
+      await onDataChanged();
+      onNotify('Replaced local data from backup.');
+      onClose();
+    } catch (err) {
+      onNotify(err.message || 'Could not restore that backup file.');
+      setPendingReplaceJson(null);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -353,6 +371,23 @@ export default function BackupDialog({
           <input type="file" accept=".csv,text/csv" hidden onChange={handleImportCsv} />
         </label>
       </div>
+
+      {pendingReplaceJson && (
+        <div className="bento-card" role="alertdialog" style={{ marginBlockEnd: '0.85rem', padding: '0.85rem' }}>
+          <div style={{ fontWeight: 700, marginBlockEnd: '0.25rem' }}>Replace all local data?</div>
+          <p className="small muted" style={{ marginBlockEnd: '0.6rem' }}>
+            This will overwrite your current workouts and plans with the backup file.
+          </p>
+          <div className="toolbar">
+            <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={confirmReplaceRestore}>
+              Yes, Replace All
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setPendingReplaceJson(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={{ paddingBlockStart: '0.85rem' }}>
         {confirmClear && (

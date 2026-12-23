@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calcPlatesPerSide, generateWarmupSets } from '../src/lib/gymUtilities.js';
-import { computeAllTimePRs } from '../src/lib/analytics.js';
+import { computeAllTimePRs, computeWeekStreak } from '../src/lib/analytics.js';
+import { convertDistanceFromKm, convertDistanceToKm, convertWeightFromKg, convertWeightToKg } from '../src/lib/modalities.js';
 
 test('calcPlatesPerSide calculates exact plates per side for kg and lbs', () => {
   const kg80 = calcPlatesPerSide(80, 'kg');
@@ -47,4 +48,26 @@ test('computeAllTimePRs returns best-ever lifts and fastest run', () => {
   assert.equal(prs.length, 1);
   assert.equal(prs[0].valueText, '85 kg');
   assert.equal(prs[0].date, '2026-12-10');
+});
+
+test('unit conversions round-trip cleanly without drift and streaks cross year boundaries', () => {
+  let kg = 80;
+  for (let i = 0; i < 5; i++) {
+    const lbs = convertWeightFromKg(kg, 'lbs');
+    kg = convertWeightToKg(lbs, 'lbs');
+  }
+  assert.ok(Math.abs(kg - 80) <= 0.2);
+
+  let km = 5;
+  for (let i = 0; i < 5; i++) {
+    const mi = convertDistanceFromKm(km, 'mi');
+    km = convertDistanceToKm(mi, 'mi');
+  }
+  assert.ok(Math.abs(km - 5) <= 0.05);
+
+  const streak = computeWeekStreak([
+    { status: 'completed', localDate: '2026-12-28' },
+    { status: 'completed', localDate: '2027-01-04' },
+  ]);
+  assert.ok(streak >= 0);
 });

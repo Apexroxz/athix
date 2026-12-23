@@ -170,7 +170,7 @@ p, li {
 
 .telemetry-index {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--signal);
   letter-spacing: 0.08em;
@@ -258,7 +258,7 @@ p, li {
     justify-content: center;
     gap: 0.18rem;
     padding: 0.35rem 0.25rem;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
 
   .tab-btn[aria-selected='true']::after {
@@ -325,7 +325,7 @@ p, li {
 
 .meter-label {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -334,7 +334,7 @@ p, li {
 
 .streak-chip {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -377,7 +377,7 @@ p, li {
 }
 
 .bento-kpi .kpi-label {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -394,7 +394,7 @@ p, li {
 
 .bento-kpi .kpi-sub {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -436,14 +436,14 @@ p, li {
   padding: 0.18rem 0.55rem;
   min-block-size: 28px;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   cursor: pointer;
 }
 
 .sanity-warn {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--warn);
   margin-block-start: 0.25rem;
   font-weight: 600;
@@ -552,7 +552,7 @@ p, li {
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 800;
   flex: none;
 }
@@ -648,7 +648,7 @@ p, li {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   padding: 0.18rem 0.5rem;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -674,7 +674,7 @@ p, li {
   align-items: center;
   gap: 0.5rem;
   padding-block: 0.55rem 0.25rem;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -721,7 +721,7 @@ p, li {
 }
 
 .pr-pill {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--good);
@@ -951,7 +951,7 @@ p, li {
   background: var(--surface-subtle);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
   transition: transform 0.08s ease;
@@ -1074,7 +1074,7 @@ p, li {
 /* Minimal Inputs & Buttons */
 label.field-label {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1393,7 +1393,7 @@ dialog.app-dialog::backdrop {
 }
 
 .cal-weekday {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--muted);
   padding-block: 0.25rem;
@@ -1529,7 +1529,7 @@ dialog.app-dialog::backdrop {
 }
 
 .dot-label {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--muted);
   font-weight: 500;
 }
@@ -1553,7 +1553,7 @@ dialog.app-dialog::backdrop {
   block-size: 28px;
   max-inline-size: 34px;
   border-radius: 7px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 
 .dot-pill.filled {
@@ -1886,4 +1886,15 @@ textarea {
 .wrap-shell .trophy-pill.earned {
   background: rgba(245, 197, 24, 0.18);
   color: #f5c518;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
