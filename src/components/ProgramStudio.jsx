@@ -67,6 +67,14 @@ export default function ProgramStudio({
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [saving, setSaving] = useState(false);
   const pickerDialogRef = useRef(null);
+  const deleteDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dlg = deleteDialogRef.current;
+    if (!dlg) return;
+    if (confirmDeleteId !== null && !dlg.open) dlg.showModal();
+    if (confirmDeleteId === null && dlg.open) dlg.close();
+  }, [confirmDeleteId]);
 
   useEffect(() => {
     if (!activeProgram) {
@@ -90,6 +98,11 @@ export default function ProgramStudio({
   }, [pickerDayId]);
 
   const pickerResults = useMemo(() => searchExerciseCatalog(pickerQuery, 10), [pickerQuery]);
+
+  const pastePreview = useMemo(() => {
+    if (viewMode !== 'paste' || !rawText.trim()) return null;
+    return parseWorkoutPlan(rawText, { defaultUnit: weightUnit, userMemory });
+  }, [viewMode, rawText, weightUnit, userMemory]);
 
   const orderedTemplates = useMemo(() => {
     const focuses = Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
@@ -206,6 +219,7 @@ export default function ProgramStudio({
       return;
     }
     setDays(parsed.days);
+    setSelectedBuilderDayId('all');
     if (!activeProgram && STARTER_TEMPLATES.some((t) => t.name === programName)) {
       setProgramName(parsed.days[0]?.title || 'My Training Plan');
     }
@@ -320,6 +334,15 @@ export default function ProgramStudio({
             onChange={(e) => setRawText(e.target.value)}
             placeholder={EXAMPLE_PASTE}
           />
+
+          {pastePreview && (
+            <div className="small muted" style={{ marginBlockStart: '0.5rem' }}>
+              Detected: <strong>{pastePreview.days.length} {pastePreview.days.length === 1 ? 'day' : 'days'}</strong>
+              {' · '}
+              <strong>{pastePreview.days.reduce((s, d) => s + (d.items?.length || 0), 0)} exercises</strong>
+              {pastePreview.skippedLines?.length > 0 ? ` · ${pastePreview.skippedLines.length} ignored notes/gibberish` : ''}
+            </div>
+          )}
 
           <div className="toolbar" style={{ marginBlockStart: '0.9rem' }}>
             <button type="button" className="btn btn-primary" onClick={handleParsePasteIntoBuilder}>
@@ -444,11 +467,11 @@ export default function ProgramStudio({
                     <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'nowrap' }}>
                       <select
                         aria-label={`Workout type for ${day.title}`}
-                        value={day.modality}
+                        value={day.modality === 'hypertrophy' ? 'weightlifting' : day.modality}
                         onChange={(e) => handleUpdateDay(day.id, { modality: e.target.value })}
                         style={{ width: 'auto', padding: '0.2rem 0.45rem', fontSize: '0.76rem', minBlockSize: '30px' }}
                       >
-                        {MODALITY_LIST.map((m) => (
+                        {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.shortLabel}
                           </option>
@@ -614,7 +637,7 @@ export default function ProgramStudio({
                                   </button>
                                   <select
                                     aria-label={`Workout type for ${item.name}`}
-                                    value={item.itemModality}
+                                    value={item.itemModality === 'hypertrophy' ? 'weightlifting' : item.itemModality}
                                     onChange={async (e) => {
                                       const nextMod = e.target.value;
                                       handleUpdateItem(day.id, item.id, { itemModality: nextMod });
@@ -623,7 +646,7 @@ export default function ProgramStudio({
                                     }}
                                     style={{ width: 'auto', padding: '0.15rem 0.35rem', fontSize: '0.72rem', minBlockSize: '26px' }}
                                   >
-                                    {MODALITY_LIST.map((m) => (
+                                    {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
                                       <option key={m.id} value={m.id}>
                                         {m.shortLabel}
                                       </option>
@@ -679,17 +702,27 @@ export default function ProgramStudio({
                   {saving ? 'Saving...' : activeProgram ? 'Update Plan' : 'Save Active Plan'}
                 </button>
                 {activeProgram && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={saving || !programName.trim() || days.length === 0}
-                    onClick={() => {
-                      triggerHaptic('success');
-                      handleSaveProgram('new');
-                    }}
-                  >
-                    Save New Version
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={saving || !programName.trim() || days.length === 0}
+                      onClick={() => {
+                        triggerHaptic('success');
+                        handleSaveProgram('new');
+                      }}
+                    >
+                      Save New Version
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => setConfirmDeleteId(activeProgram.id)}
+                    >
+                      <Trash size={14} weight="bold" aria-hidden="true" />
+                      Delete Plan
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -719,27 +752,73 @@ export default function ProgramStudio({
                 </button>
                 <button
                   type="button"
-                  className={confirmDeleteId === p.id ? 'btn btn-danger btn-sm' : 'btn btn-ghost btn-sm'}
-                  style={{ minBlockSize: '32px', padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                  aria-label={confirmDeleteId === p.id ? `Confirm delete ${p.name} v${p.version}` : `Delete ${p.name} v${p.version}`}
-                  onClick={async () => {
-                    if (confirmDeleteId !== p.id) {
-                      setConfirmDeleteId(p.id);
-                      return;
-                    }
-                    setConfirmDeleteId(null);
-                    await deleteProgramVersion(p.id);
-                    await onProgramSaved();
-                    onNotify(`Deleted ${p.name} v${p.version}.`);
-                  }}
+                  className="btn btn-ghost btn-sm"
+                  style={{ minBlockSize: '36px', padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                  aria-label={`Delete ${p.name} v${p.version}`}
+                  onClick={() => setConfirmDeleteId(p.id)}
                 >
-                  {confirmDeleteId === p.id ? 'Delete?' : <Trash size={14} weight="bold" aria-hidden="true" />}
+                  <Trash size={14} weight="bold" aria-hidden="true" />
                 </button>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      <dialog
+        ref={deleteDialogRef}
+        className="app-dialog"
+        aria-labelledby="plan-delete-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setConfirmDeleteId(null);
+        }}
+      >
+        {(() => {
+          const target = programs.find((p) => p.id === confirmDeleteId);
+          return (
+            <>
+              <div className="dialog-header">
+                <h2 id="plan-delete-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+                  Delete {target ? `${target.name} v${target.version}` : 'Workout Plan'}?
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Cancel delete"
+                  onClick={() => setConfirmDeleteId(null)}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
+                This removes the plan from Plan and Today. Your logged workout history in Compare and Wrap stays safe.
+              </p>
+              <div className="toolbar" style={{ justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteId(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={async () => {
+                    if (!target) {
+                      setConfirmDeleteId(null);
+                      return;
+                    }
+                    setConfirmDeleteId(null);
+                    await deleteProgramVersion(target.id);
+                    await onProgramSaved();
+                    onNotify(`Deleted ${target.name} v${target.version}.`);
+                  }}
+                >
+                  Delete Plan
+                </button>
+              </div>
+            </>
+          );
+        })()}
+      </dialog>
 
       <dialog
         ref={pickerDialogRef}

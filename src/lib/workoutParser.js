@@ -160,6 +160,7 @@ function isPureSetSpecLine(line) {
   const s = String(line || '').trim();
   if (!s) return false;
   const stripped = s
+    .replace(/\bsets?\s*\d+\s*[:\-–]?\s*/gi, '')
     .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
     .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
     .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*(?:of|x|×)\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
@@ -167,6 +168,23 @@ function isPureSetSpecLine(line) {
     .replace(/\b\d+\s*(?:sets?|reps?)\b/gi, '')
     .replace(/[\s,.\-:@x×/]+/g, '');
   return stripped.length === 0;
+}
+
+function isLikelyGibberish(line, resolved) {
+  const s = String(line || '').trim();
+  if (!s) return true;
+  if (resolved?.matchedFromDb) return false;
+  if (/\d/.test(s)) return false;
+  const words = s.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  // Single word with no numbers, not in Exercise DB, and no vowels or obvious keyboard mash
+  if (words.length === 1) {
+    const w = words[0].replace(/[^a-z]/g, '');
+    if (w.length < 3 || !/[aeiouy]/.test(w) || /(asdf|qwer|zxcv|hjkl|jkl|test|lol|ok|na|none|nothing|gibberish)/i.test(w)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseSetRepWeight(line, defaultUnit = 'kg') {
@@ -436,17 +454,25 @@ export function parseWorkoutPlan(rawText, options = {}) {
   const rawBlocks = [];
   let current = { title: '', lines: [] };
   const skippedLines = [];
+  const blankGroups = [];
+  let currentBlankGroup = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
-    // Blank lines are breathing room inside a workout (e.g. compounds vs accessories), NOT a new day!
     if (!trimmed) {
+      if (currentBlankGroup.length > 0) {
+        blankGroups.push(currentBlankGroup);
+        currentBlankGroup = [];
+      }
       continue;
     }
 
     const cleaned = normalizeConversationalLine(cleanLinePrefix(trimmed));
     if (isPureSetSpecLine(cleaned) && current.lines.length > 0) {
       current.lines[current.lines.length - 1] = `${current.lines[current.lines.length - 1]} ${cleaned}`;
+      if (currentBlankGroup.length > 0) {
+        currentBlankGroup[currentBlankGroup.length - 1] = `${currentBlankGroup[currentBlankGroup.length - 1]} ${cleaned}`;
+      }
       continue;
     }
     if (!/[a-zA-Z]/.test(cleaned)) {
@@ -456,6 +482,22 @@ export function parseWorkoutPlan(rawText, options = {}) {
     const role = classifyLineRole(cleaned);
 
     if (role.label === 'noise' && !restoredLinesSet.has(trimmed.toLowerCase()) && !restoredLinesSet.has(cleaned.toLowerCase())) {
+      skippedLines.push(trimmed);
+      continue;
+    }
+
+    const isExplicitHeader =
+      /^#{1,4}\s+/.test(cleaned) ||
+      /^(?:day|week|session|workout|d)\s*(?:\d+|one|two|three|four|five|six|seven|[abcde])\b/i.test(cleaned) ||
+      /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/i.test(cleaned) ||
+      /^(?:chest|back|shoulders?|arms?|biceps?|triceps?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|full\s*body|conditioning|cardio|boxing|crossfit|wod|hiit|mobility|yoga|recovery|strength)\b/i.test(cleaned);
+
+    if (
+      !isExplicitHeader &&
+      !restoredLinesSet.has(trimmed.toLowerCase()) &&
+      !restoredLinesSet.has(cleaned.toLowerCase()) &&
+      isLikelyGibberish(cleaned, resolveMovementName(cleaned))
+    ) {
       skippedLines.push(trimmed);
       continue;
     }
@@ -472,11 +514,36 @@ export function parseWorkoutPlan(rawText, options = {}) {
     }
 
     for (const piece of expandCommaSeparatedExercises(cleaned)) {
+      if (
+        !restoredLinesSet.has(trimmed.toLowerCase()) &&
+        !restoredLinesSet.has(piece.toLowerCase()) &&
+        isLikelyGibberish(piece, resolveMovementName(piece))
+      ) {
+        skippedLines.push(trimmed);
+        continue;
+      }
       current.lines.push(piece);
+      currentBlankGroup.push(piece);
     }
+  }
+  if (currentBlankGroup.length > 0) {
+    blankGroups.push(currentBlankGroup);
   }
   if (current.lines.length > 0 || current.title) {
     rawBlocks.push(current);
+  }
+  // If user pasted 3+ blank-line-separated workout blocks without Day headers, split them into Day 1..N automatically
+  if (
+    rawBlocks.length === 1 &&
+    !rawBlocks[0].title &&
+    blankGroups.length >= 3 &&
+    blankGroups.every((g) => g.length >= 2)
+  ) {
+    rawBlocks.splice(
+      0,
+      rawBlocks.length,
+      ...blankGroups.map((g, i) => ({ title: `Day ${i + 1}`, lines: g }))
+    );
   }
 
   const days = rawBlocks

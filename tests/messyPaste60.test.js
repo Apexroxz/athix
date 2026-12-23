@@ -136,3 +136,29 @@ Cable Lateral Raise 4x15 10kg
   assert.equal(parsed.days[3].items[1].name, 'Cable Lateral Raise');
   assert.equal(parsed.days[4].items[0].targetDurationSec, 1710);
 });
+
+test('recognizes Pec Dec Fly in Exercise DB, unifies lifting modality, filters gibberish, and splits blank-line 5-day plans', () => {
+  const plan = `Bench Press 3x10
+Incline DB Press 3x10
+Pec Dec Fly 3x10
+asdfghjkl
+
+Pullups 3x10
+Seated Row 3x10
+
+Squat 4x6
+Leg Press 3x12
+
+OHP 4x8
+Lateral Raise 4x15
+
+Deadlift 3x5
+Hammer Curl 3x12`;
+  const parsed = parseWorkoutPlan(plan, { defaultUnit: 'kg' });
+  assert.equal(parsed.days.length, 5);
+  const pecDec = parsed.days[0].items.find((it) => it.name === 'Pec Deck Fly');
+  assert.ok(pecDec, 'Pec Dec Fly should resolve to Pec Deck Fly in DB');
+  assert.equal(pecDec.ambiguousReason, null);
+  assert.equal(pecDec.itemModality, 'weightlifting');
+  assert.ok(!parsed.days[0].items.some((it) => /asdf/i.test(it.name)), 'Gibberish should be ignored');
+});

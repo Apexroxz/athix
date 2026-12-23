@@ -99,7 +99,7 @@ export function classifyLineRole(line) {
   }
   if (/^#{1,4}\s+/.test(trimmed)) return { label: 'header', confidence: 0.99 };
   if (
-    /^(?:day|week|session|workout|d)\s*(?:\d+|[abcde])\b/i.test(trimmed) &&
+    /^(?:day|week|session|workout|d)\s*(?:\d+|one|two|three|four|five|six|seven|[abcde])\b/i.test(trimmed) &&
     !/\d+\s*(?:[x×]\s*\d+|kg|lbs?|km\b|mi\b)/i.test(trimmed)
   ) {
     return { label: 'header', confidence: 0.97 };
