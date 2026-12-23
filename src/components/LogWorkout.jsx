@@ -88,7 +88,9 @@ function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
       ...item,
       itemModality: mod,
       distanceKm: mod === 'running' ? (item.targetDistanceKm ?? prevMatch?.distanceKm ?? 5) : (item.targetDistanceKm ?? null),
-      durationInput: prevMatch?.durationSec ? formatSecondsToTime(prevMatch.durationSec) : `${item.targetDurationMin || 25}:00`,
+      durationInput: prevMatch?.durationSec
+        ? formatSecondsToTime(prevMatch.durationSec)
+        : item.targetDurationInput || formatSecondsToTime(item.targetDurationSec ?? Math.round((item.targetDurationMin || 25) * 60)),
       touched: false,
       completed: false,
       prevMatch,

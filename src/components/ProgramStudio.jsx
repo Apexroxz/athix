@@ -249,7 +249,7 @@ export default function ProgramStudio({
     if (item.itemModality === 'boxing' || item.itemModality === 'hiit') {
       return `${item.rounds || item.targetRounds || 6} × ${item.roundMin || 3}m`;
     }
-    if (item.itemModality === 'crossfit') return `${item.wodFormat || 'WOD'} ${item.timeCapMin || 15}m`;
+    if (item.itemModality === 'crossfit') return item.timeCapMin ? `${item.wodFormat || 'WOD'} ${item.timeCapMin}m` : (item.wodFormat || 'WOD');
     if (item.itemModality === 'running' || item.itemModality === 'cardio') {
       return item.targetDistanceKm ? `${item.targetDistanceKm} km` : `${item.targetDurationMin || 25} min`;
     }
@@ -541,10 +541,11 @@ export default function ProgramStudio({
                                       <input
                                         type="number"
                                         min="1"
-                                        value={item.timeCapMin || 15}
+                                        value={item.timeCapMin ?? ''}
+                                        placeholder="Optional"
                                         aria-label="Time cap (min)"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { timeCapMin: Number(e.target.value) || 1 })}
+                                        style={{ width: '76px' }}
+                                        onChange={(e) => handleUpdateItem(day.id, item.id, { timeCapMin: e.target.value ? Number(e.target.value) : null })}
                                       />
                                       <span className="small muted">min cap</span>
                                     </>

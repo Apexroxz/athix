@@ -184,7 +184,13 @@ test('P1 parser edge cases: bare weights, each qualifier, boxing rounds/min, run
   const run = parseWorkoutPlan('5k run 28:30', { defaultUnit: 'kg' });
   assert.equal(run.days[0].items[0].targetDistanceKm, 5);
   assert.equal(run.days[0].items[0].targetDurationMin, 28.5);
+  assert.equal(run.days[0].items[0].targetDurationSec, 1710);
   assert.equal(run.days[0].items[0].targetDurationInput, '28:30');
+  const runSummary = computeSessionSummary([
+    { name: run.days[0].items[0].name, itemModality: 'running', distanceKm: 5, durationSec: run.days[0].items[0].targetDurationSec },
+  ]);
+  assert.equal(runSummary.items[0].durationSec, 1710);
+  assert.equal(runSummary.items[0].paceSecPerKm, 342);
 
   const rdl = parseWorkoutPlan('rdl 3 x 8-10 @ 80', { defaultUnit: 'kg' });
   assert.equal(rdl.days[0].items[0].name, 'Romanian Deadlift');

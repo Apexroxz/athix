@@ -312,19 +312,21 @@ function parseRunningOrCardioLine(line, modality) {
   }
 
   const durMatch = line.match(/(\d+)\s*(?:min|mins|minutes)\b/i);
-  if (durMatch) {
-    targetDurationMin = Number(durMatch[1]);
-  }
-
   const paceWithUnitMatch = line.match(/(\d{1,2}:\d{2})\s*\/\s*(?:km|mi)\b/i);
   const bareClockMatch = line.match(/\b(\d{1,2}:\d{2})\b/);
   let targetDurationInput = null;
+  let targetDurationSec = null;
+  if (durMatch) {
+    targetDurationMin = Number(durMatch[1]);
+    targetDurationSec = targetDurationMin * 60;
+  }
   if (paceWithUnitMatch) {
     targetPace = paceWithUnitMatch[1];
   } else if (bareClockMatch) {
     const secs = parseTimeToSeconds(bareClockMatch[1]);
     if (secs !== null) {
       targetDurationMin = Number((secs / 60).toFixed(2));
+      targetDurationSec = secs;
       targetDurationInput = bareClockMatch[1];
     }
   }
@@ -344,6 +346,7 @@ function parseRunningOrCardioLine(line, modality) {
     canonicalId: resolved.canonicalId,
     targetDistanceKm: targetDistanceKm ?? (modality === 'running' ? 5 : null),
     targetDurationMin: targetDurationMin ?? (modality === 'cardio' ? 20 : 25),
+    targetDurationSec,
     targetDurationInput,
     targetPace,
     confidence: distMatch || durMatch || bareClockMatch ? 0.92 : 0.7,

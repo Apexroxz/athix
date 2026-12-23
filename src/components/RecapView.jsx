@@ -200,7 +200,7 @@ export default function RecapView({
           <div className="kpi-label">Active Time</div>
           <div className="kpi-value">{recap.curr.totalDurationMin}m</div>
           <div className="kpi-sub">
-            {recap.deltas.duration} vs prior · {recap.curr.totalRounds} rds
+            {recap.deltas.duration.includes('%') ? `${recap.deltas.duration} vs prior` : recap.deltas.duration} · {recap.curr.totalRounds} rds
           </div>
         </div>
       </div>
