@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets } from '../lib/gymUtilities.js';
+import { generateWarmupSets, triggerHaptic } from '../lib/gymUtilities.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
 import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '../lib/analytics.js';
@@ -20,6 +20,23 @@ import { getExerciseSubstitutes, getFocusStarterLifts, getShortExerciseName, sea
 import { computeOverloadSuggestion } from '../lib/gymClassifier.js';
 
 const LIFTING_MODS = ['weightlifting', 'hypertrophy', 'calisthenics'];
+
+function getExerciseTabLabel(name) {
+  const short = getShortExerciseName(name);
+  const tabMap = {
+    'Bench Press': 'Bench',
+    'Overhead Press': 'OHP',
+    'Incline Dumbbell Press': 'Incline',
+    'Barbell Incline Bench Press - Medium Grip': 'Incline',
+    'Romanian Deadlift': 'RDL',
+    'Barbell Deadlift': 'Deadlift',
+    'Barbell Squat': 'Squat',
+    'Lat Pulldown': 'Pulldown',
+    'Triceps Pushdown': 'Pushdown',
+    'Dumbbell Bicep Curl': 'Curl',
+  };
+  return tabMap[short] || short;
+}
 
 function isLiftingItem(item, fallbackModality) {
   return LIFTING_MODS.includes(item.itemModality || fallbackModality);
@@ -1244,13 +1261,13 @@ export default function LogWorkout({
         </div>
       )}
 
-      <div className="sheet-header" style={{ marginBlockEnd: '0.65rem', alignItems: 'center' }}>
+      <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center' }}>
         <div>
           <h2
             id="today-heading"
             style={{
               fontFamily: 'var(--font-display)',
-              fontSize: '2rem',
+              fontSize: '1.85rem',
               fontWeight: 700,
               lineHeight: 1.05,
               letterSpacing: '-0.02em',
@@ -1276,10 +1293,10 @@ export default function LogWorkout({
       </div>
 
       {items.length > 0 && (
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBlockEnd: '0.85rem' }}>
+        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBlockEnd: '0.55rem' }}>
           {items.slice(0, 3).map((it, eIdx) => {
             const isCurr = !showAllExercises && focusedIndex === eIdx;
-            const shortName = (it.name || '').split(' ')[0];
+            const shortName = getExerciseTabLabel(it.name);
             return (
               <button
                 key={it.id || eIdx}
@@ -1288,7 +1305,8 @@ export default function LogWorkout({
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  padding: '0.35rem 0.4rem',
+                  minBlockSize: '42px',
+                  padding: '0.3rem 0.4rem',
                   fontSize: '0.82rem',
                   background: isCurr ? 'var(--ink)' : 'var(--surface)',
                   color: isCurr ? '#ffffff' : 'var(--text)',
@@ -1314,7 +1332,8 @@ export default function LogWorkout({
             style={{
               flex: 1,
               minWidth: 0,
-              padding: '0.35rem 0.4rem',
+              minBlockSize: '42px',
+              padding: '0.3rem 0.4rem',
               fontSize: '0.82rem',
               background: showAllExercises || focusedIndex >= 3 ? 'var(--ink)' : 'var(--surface)',
               color: showAllExercises || focusedIndex >= 3 ? '#ffffff' : 'var(--text)',
@@ -1352,12 +1371,12 @@ export default function LogWorkout({
         };
 
         return (
-          <div style={{ display: 'grid', gap: '0.75rem', marginBlockEnd: '1rem' }}>
+          <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
             <div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.5rem', fontWeight: 700, lineHeight: 1.05 }}>
-                {activeItem.name}
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
+                {getShortExerciseName(activeItem.name)}
               </div>
-              <div className="muted" style={{ fontSize: '0.98rem', marginBlockStart: '0.2rem' }}>
+              <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
                 Set {safeSetIdx + 1} of {setsArr.length} · {lastHint}
               </div>
             </div>
@@ -1384,26 +1403,26 @@ export default function LogWorkout({
             </div>
 
             {!activeItem.isBodyweight && (
-              <div className="bento-card">
-                <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+              <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
+                <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
                   Weight, {weightUnit} (tap number to type)
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
                   <button
                     type="button"
-                    aria-label={`Decrease weight`}
+                    aria-label="Decrease weight"
                     onClick={() => {
                       triggerHaptic('selection');
                       adjustWeight(-weightStep);
                     }}
                     style={{
-                      width: '64px',
-                      height: '64px',
+                      width: '54px',
+                      height: '54px',
                       borderRadius: '14px',
                       border: 0,
                       background: 'var(--bg)',
                       color: 'var(--text)',
-                      fontSize: '1.75rem',
+                      fontSize: '1.6rem',
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
@@ -1420,9 +1439,9 @@ export default function LogWorkout({
                       border: 0,
                       textAlign: 'center',
                       fontFamily: 'var(--font-display)',
-                      fontSize: '4.5rem',
+                      fontSize: '3.4rem',
                       fontWeight: 700,
-                      lineHeight: 1.02,
+                      lineHeight: 1,
                       color: 'var(--text)',
                       cursor: 'pointer',
                     }}
@@ -1431,19 +1450,19 @@ export default function LogWorkout({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Increase weight`}
+                    aria-label="Increase weight"
                     onClick={() => {
                       triggerHaptic('selection');
                       adjustWeight(weightStep);
                     }}
                     style={{
-                      width: '64px',
-                      height: '64px',
+                      width: '54px',
+                      height: '54px',
                       borderRadius: '14px',
                       border: 0,
                       background: 'var(--bg)',
                       color: 'var(--text)',
-                      fontSize: '1.75rem',
+                      fontSize: '1.6rem',
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
@@ -1454,11 +1473,11 @@ export default function LogWorkout({
               </div>
             )}
 
-            <div className="bento-card">
-              <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+            <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
+              <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
                 Reps
               </div>
-              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
                 <button
                   type="button"
                   aria-label="Decrease reps"
@@ -1467,13 +1486,13 @@ export default function LogWorkout({
                     adjustReps(-1);
                   }}
                   style={{
-                    width: '64px',
-                    height: '64px',
+                    width: '54px',
+                    height: '54px',
                     borderRadius: '14px',
                     border: 0,
                     background: 'var(--bg)',
                     color: 'var(--text)',
-                    fontSize: '1.75rem',
+                    fontSize: '1.6rem',
                     fontWeight: 600,
                     cursor: 'pointer',
                   }}
@@ -1490,9 +1509,9 @@ export default function LogWorkout({
                     border: 0,
                     textAlign: 'center',
                     fontFamily: 'var(--font-display)',
-                    fontSize: '4.5rem',
+                    fontSize: '3.4rem',
                     fontWeight: 700,
-                    lineHeight: 1.02,
+                    lineHeight: 1,
                     color: 'var(--text)',
                     cursor: 'pointer',
                   }}
@@ -1507,13 +1526,13 @@ export default function LogWorkout({
                     adjustReps(1);
                   }}
                   style={{
-                    width: '64px',
-                    height: '64px',
+                    width: '54px',
+                    height: '54px',
                     borderRadius: '14px',
                     border: 0,
                     background: 'var(--bg)',
                     color: 'var(--text)',
-                    fontSize: '1.75rem',
+                    fontSize: '1.6rem',
                     fontWeight: 600,
                     cursor: 'pointer',
                   }}
@@ -1526,7 +1545,7 @@ export default function LogWorkout({
             <button
               type="button"
               className="btn btn-primary"
-              style={{ width: '100%', height: '68px', fontSize: '1.35rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
+              style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
               onClick={() => {
                 triggerHaptic('success');
                 const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, done: true } : s));

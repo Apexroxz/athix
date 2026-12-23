@@ -61,7 +61,6 @@ export default function ProgramStudio({
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
   const [viewMode, setViewMode] = useState('builder'); // 'builder' | 'paste'
   const [editingItemId, setEditingItemId] = useState(null);
-  const [selectedBuilderDayId, setSelectedBuilderDayId] = useState('all');
   const [pickerDayId, setPickerDayId] = useState(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -80,6 +79,18 @@ export default function ProgramStudio({
 
   useEffect(() => {
     if (!activeProgram) {
+      try {
+        const savedDraft = JSON.parse(localStorage.getItem('athix-plan-draft') || 'null');
+        if (savedDraft && (Array.isArray(savedDraft.days) && savedDraft.days.length > 0 || savedDraft.rawText)) {
+          setProgramName(savedDraft.programName || 'My Training Plan');
+          setDays(savedDraft.days || []);
+          setRawText(savedDraft.rawText || '');
+          setEditingItemId(null);
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
       setProgramName('My Training Plan');
       setDays([]);
       setRawText('');
@@ -91,6 +102,19 @@ export default function ProgramStudio({
     setRawText(activeProgram.rawText || '');
     setEditingItemId(null);
   }, [activeProgram?.id]);
+
+  useEffect(() => {
+    if (activeProgram) return;
+    try {
+      if (days.length > 0 || rawText.trim()) {
+        localStorage.setItem('athix-plan-draft', JSON.stringify({ programName, days, rawText }));
+      } else {
+        localStorage.removeItem('athix-plan-draft');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeProgram, programName, days, rawText]);
 
   useEffect(() => {
     const dlg = pickerDialogRef.current;
@@ -221,15 +245,15 @@ export default function ProgramStudio({
       return;
     }
     setDays(parsed.days);
-    setSelectedBuilderDayId('all');
+    setExpandedDayIdx(0);
     if (!activeProgram && STARTER_TEMPLATES.some((t) => t.name === programName)) {
       setProgramName(parsed.days[0]?.title || 'My Training Plan');
     }
     setViewMode('builder');
-    onNotify(`Structured ${parsed.days.length} day(s) — review or tweak below.`);
+    onNotify(`Structured ${parsed.days.length} day(s) — review or tap Save plan.`);
   }
 
-  async function handleSaveProgram(mode = 'update') {
+  async function handleSaveProgram(mode = 'update', { goToLog = true } = {}) {
     const emptyDay = days.find((d) => !d.items || d.items.length === 0);
     if (emptyDay) {
       onNotify(`Add at least 1 exercise to "${emptyDay.title}" or delete the empty day first.`);
@@ -248,13 +272,18 @@ export default function ProgramStudio({
         days: nonEmptyDays,
         optimizerNotes: [],
       };
+      try {
+        localStorage.removeItem('athix-plan-draft');
+      } catch {
+        // ignore
+      }
       if (mode === 'update' && activeProgram?.id) {
         await updateProgramInPlace(activeProgram.id, payload);
-        await onProgramSaved({ goToLog: true });
+        await onProgramSaved({ goToLog });
         onNotify(`Updated ${payload.name}.`);
       } else {
         await saveNewProgramVersion(payload);
-        await onProgramSaved({ goToLog: true });
+        await onProgramSaved({ goToLog });
         onNotify(`Saved ${payload.name}.`);
       }
     } finally {
@@ -693,6 +722,21 @@ export default function ProgramStudio({
                 </div>
                 );
               })}
+
+              <div className="action-stack" style={{ marginBlockStart: '0.25rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={saving || !programName.trim() || days.length === 0}
+                  onClick={() => {
+                    triggerHaptic('success');
+                    handleSaveProgram(activeProgram ? 'update' : 'new', { goToLog: false });
+                  }}
+                >
+                  <Check size={15} aria-hidden="true" />
+                  {saving ? 'Saving...' : 'Save plan'}
+                </button>
+              </div>
 
               <div className="action-grid-2" style={{ marginBlockStart: '0.25rem' }}>
                 <button
