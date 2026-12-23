@@ -1203,6 +1203,52 @@ textarea {
   display: none;
 }
 
+.swipe-deck {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  gap: 0.75rem;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-inline: 2px;
+}
+
+.swipe-deck::-webkit-scrollbar {
+  display: none;
+}
+
+.swipe-card {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  min-width: 0;
+}
+
+.swipe-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-block: 0.65rem 0.25rem;
+}
+
+.swipe-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: width 0.16s ease, background-color 0.16s ease;
+}
+
+.swipe-dot.active {
+  width: 20px;
+  background: var(--accent);
+}
+
 .seg-btn {
   flex: none;
   white-space: nowrap;

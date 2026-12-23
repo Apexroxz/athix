@@ -61,14 +61,15 @@ export default function ProgramStudio({
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
   const [viewMode, setViewMode] = useState('builder'); // 'builder' | 'paste'
   const [editingItemId, setEditingItemId] = useState(null);
-  const [selectedBuilderDayId, setSelectedBuilderDayId] = useState(() => activeProgram?.days?.[0]?.id || null);
-  const swipeStartRef = useRef(null);
+  const [selectedBuilderDayId, setSelectedBuilderDayId] = useState('all');
   const [pickerDayId, setPickerDayId] = useState(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [saving, setSaving] = useState(false);
   const pickerDialogRef = useRef(null);
   const deleteDialogRef = useRef(null);
+  const builderDeckRef = useRef(null);
+  const [builderCardIdx, setBuilderCardIdx] = useState(0);
 
   useEffect(() => {
     const dlg = deleteDialogRef.current;
@@ -83,21 +84,13 @@ export default function ProgramStudio({
       setDays([]);
       setRawText('');
       setEditingItemId(null);
-      setSelectedBuilderDayId(null);
       return;
     }
     setProgramName(activeProgram.name || 'My Training Plan');
     setDays(activeProgram.days || []);
     setRawText(activeProgram.rawText || '');
     setEditingItemId(null);
-    setSelectedBuilderDayId(activeProgram.days?.[0]?.id || null);
   }, [activeProgram?.id]);
-
-  useEffect(() => {
-    if (days.length > 0 && !days.some((d) => d.id === selectedBuilderDayId)) {
-      setSelectedBuilderDayId(days[0].id);
-    }
-  }, [days, selectedBuilderDayId]);
 
   useEffect(() => {
     const dlg = pickerDialogRef.current;
@@ -134,7 +127,6 @@ export default function ProgramStudio({
     setProgramName(tpl.name);
     setRawText(tpl.rawText);
     setDays(parsed.days || []);
-    setSelectedBuilderDayId(parsed.days?.[0]?.id || null);
     setEditingItemId(null);
     setViewMode('builder');
     onNotify(`Loaded ${tpl.label} template.`);
@@ -149,7 +141,6 @@ export default function ProgramStudio({
       items: [],
     };
     setDays((prev) => [...prev, newDay]);
-    setSelectedBuilderDayId(newDay.id);
   }
 
   function handleUpdateDay(dayId, patch) {
@@ -230,7 +221,7 @@ export default function ProgramStudio({
       return;
     }
     setDays(parsed.days);
-    setSelectedBuilderDayId(parsed.days[0]?.id || null);
+    setSelectedBuilderDayId('all');
     if (!activeProgram && STARTER_TEMPLATES.some((t) => t.name === programName)) {
       setProgramName(parsed.days[0]?.title || 'My Training Plan');
     }
@@ -445,81 +436,45 @@ export default function ProgramStudio({
           ) : (
             <div className="bento-stack">
               {days.length > 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <div className="day-strip" role="tablist" aria-label="Plan days" style={{ marginBlockEnd: 0 }}>
-                    {days.map((d, dIdx) => (
+                <div className="day-strip" role="tablist" aria-label="Plan days" style={{ marginBlockEnd: '0.25rem' }}>
+                  {days.map((d, dIdx) => {
+                    const isActive = Math.min(builderCardIdx, days.length - 1) === dIdx;
+                    return (
                       <button
                         key={d.id}
                         type="button"
                         role="tab"
-                        aria-selected={selectedBuilderDayId === d.id}
-                        className={`seg-btn ${selectedBuilderDayId === d.id ? 'active' : ''}`}
-                        onClick={() => setSelectedBuilderDayId(d.id)}
+                        aria-selected={isActive}
+                        className={`seg-btn ${isActive ? 'active' : ''}`}
+                        onClick={() => {
+                          setBuilderCardIdx(dIdx);
+                          const deck = builderDeckRef.current;
+                          if (deck && deck.children[dIdx]) {
+                            deck.children[dIdx].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+                          }
+                        }}
                       >
                         {d.title || `Day ${dIdx + 1}`}
                       </button>
-                    ))}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '0.15rem' }}>
-                    <span className="small muted">
-                      Day {Math.max(1, days.findIndex((d) => d.id === selectedBuilderDayId) + 1)} of {days.length} · Swipe left/right to switch
-                    </span>
-                    <div className="toolbar" style={{ gap: '0.25rem' }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label="Previous day"
-                        disabled={days.findIndex((d) => d.id === selectedBuilderDayId) <= 0}
-                        onClick={() => {
-                          const idx = days.findIndex((d) => d.id === selectedBuilderDayId);
-                          if (idx > 0) setSelectedBuilderDayId(days[idx - 1].id);
-                        }}
-                      >
-                        ‹
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label="Next day"
-                        disabled={days.findIndex((d) => d.id === selectedBuilderDayId) >= days.length - 1}
-                        onClick={() => {
-                          const idx = days.findIndex((d) => d.id === selectedBuilderDayId);
-                          if (idx >= 0 && idx < days.length - 1) setSelectedBuilderDayId(days[idx + 1].id);
-                        }}
-                      >
-                        ›
-                      </button>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
               )}
-              {(days.filter((d) => d.id === selectedBuilderDayId).length ? days.filter((d) => d.id === selectedBuilderDayId) : days.slice(0, 1)).map((day) => (
-                <div
-                  key={day.id}
-                  className="bento-card"
-                  onTouchStart={(e) => {
-                    const t = e.touches?.[0];
-                    if (t) swipeStartRef.current = { x: t.clientX, y: t.clientY };
-                  }}
-                  onTouchEnd={(e) => {
-                    const start = swipeStartRef.current;
-                    swipeStartRef.current = null;
-                    const t = e.changedTouches?.[0];
-                    if (!start || !t || days.length <= 1) return;
-                    const dx = t.clientX - start.x;
-                    const dy = t.clientY - start.y;
-                    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-                      const idx = days.findIndex((d) => d.id === day.id);
-                      if (dx < 0 && idx < days.length - 1) {
-                        triggerHaptic('selection');
-                        setSelectedBuilderDayId(days[idx + 1].id);
-                      } else if (dx > 0 && idx > 0) {
-                        triggerHaptic('selection');
-                        setSelectedBuilderDayId(days[idx - 1].id);
-                      }
-                    }
-                  }}
-                >
+              <div
+                ref={builderDeckRef}
+                className="swipe-deck"
+                aria-label="Swipe plan day cards"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const w = el.clientWidth || 1;
+                  const idx = Math.round(el.scrollLeft / w);
+                  if (idx !== builderCardIdx && idx >= 0 && idx < days.length) {
+                    setBuilderCardIdx(idx);
+                  }
+                }}
+              >
+              {days.map((day) => (
+                <div key={day.id} className="bento-card swipe-card">
                   <div className="preview-row-head" style={{ marginBlockEnd: '0.65rem', alignItems: 'center' }}>
                     <input
                       type="text"
@@ -747,6 +702,17 @@ export default function ProgramStudio({
                   </button>
                 </div>
               ))}
+              </div>
+              {days.length > 1 && (
+                <div className="swipe-dots" aria-hidden="true">
+                  {days.map((d, idx) => (
+                    <span
+                      key={d.id}
+                      className={`swipe-dot ${Math.min(builderCardIdx, days.length - 1) === idx ? 'active' : ''}`}
+                    />
+                  ))}
+                </div>
+              )}
 
               <div className="toolbar" style={{ marginBlockStart: '0.25rem' }}>
                 <button type="button" className="btn" onClick={handleAddDay}>
