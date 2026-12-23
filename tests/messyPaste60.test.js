@@ -101,3 +101,38 @@ test(`parses ${CASES.length} messy lifting and running lines accurately`, () => 
     if (tc.uncertain) assert.ok(item.ambiguousReason, `Expected ambiguousReason for "${tc.line}"`);
   }
 });
+
+test('parses 5-day split with markdown bold, split set lines, and ChatGPT gibberish into 5 separate days', () => {
+  const fiveDay = `Here is your 5-day split:
+**Day 1: Chest & Triceps**
+Bench Press
+4x8 @ 80kg
+Cable Fly 3x12 15kg
+Rest 90s between sets
+
+Mon - Back & Biceps
+Lat Pulldown 4x10 55kg
+Seated Cable Row 3x12 50kg
+Focus on progressive overload
+
+**Day 3: Legs**
+Barbell Squat 4x6 100kg
+Hack Squat 3x10 120kg
+
+Thu: Shoulders & Arms
+Overhead Press 4x8 45kg
+Cable Lateral Raise 4x15 10kg
+
+**Day 5: Conditioning**
+5k run 28:30`;
+  const parsed = parseWorkoutPlan(fiveDay, { defaultUnit: 'kg' });
+  assert.equal(parsed.days.length, 5);
+  assert.equal(parsed.days[0].items[0].name, 'Barbell Bench Press - Medium Grip');
+  assert.equal(parsed.days[0].items[0].targetSets, 4);
+  assert.equal(parsed.days[0].items[0].targetReps, 8);
+  assert.equal(parsed.days[0].items[0].targetWeightKg, 80);
+  assert.equal(parsed.days[1].items[1].name, 'Seated Cable Row');
+  assert.equal(parsed.days[2].items[1].name, 'Hack Squat');
+  assert.equal(parsed.days[3].items[1].name, 'Cable Lateral Raise');
+  assert.equal(parsed.days[4].items[0].targetDurationSec, 1710);
+});

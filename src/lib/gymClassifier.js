@@ -85,24 +85,27 @@ export function classifyLineRole(line) {
 
   // Hard deterministic guardrails for unmistakable notes/headers/exercises
   if (/^[-=_*]{3,}$/.test(trimmed)) return { label: 'noise', confidence: 0.99 };
-  if (/^(notes?|tips?|instructions?|reminder|goal|frequency|equipment|rest\s*days?|generated\s+by|here\s+is\s+your)\b/i.test(trimmed)) {
+  if (/^(notes?|tips?|instructions?|reminder|goal|frequency|equipment|rest\s*days?|generated\s+by|here\s+is\s+your|repeat\s+\d|focus\s+on|drink\s+|hydrate|progressive\s+overload|superset\s+with)\b/i.test(trimmed)) {
     return { label: 'noise', confidence: 0.98 };
   }
-  if (/^(rest|take)\s+\d+\s*(?:s|sec|seconds?|min|mins|minutes?)\b/i.test(trimmed) && !/[x×]/i.test(trimmed)) {
+  if (/^(rest|take)\s+\d+/i.test(trimmed) && !/[x×]/i.test(trimmed)) {
     return { label: 'noise', confidence: 0.97 };
   }
   if (/^(?:warm[\s-]*up|cool[\s-]*down)\b/i.test(trimmed) && !/[x×]|kg|lbs?/i.test(trimmed)) {
     return { label: 'noise', confidence: 0.96 };
   }
-  if (/^#{1,3}\s+/.test(trimmed)) return { label: 'header', confidence: 0.99 };
+  if (trimmed.length > 75 && !/\b\d+\s*[x×]\s*\d+/i.test(trimmed)) {
+    return { label: 'noise', confidence: 0.92 };
+  }
+  if (/^#{1,4}\s+/.test(trimmed)) return { label: 'header', confidence: 0.99 };
   if (
-    /^(?:day|week|session|workout)\s*(?:\d+|[abcde])\b/i.test(trimmed) &&
+    /^(?:day|week|session|workout|d)\s*(?:\d+|[abcde])\b/i.test(trimmed) &&
     !/\d+\s*(?:[x×]\s*\d+|kg|lbs?|km\b|mi\b)/i.test(trimmed)
   ) {
     return { label: 'header', confidence: 0.97 };
   }
   if (
-    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(trimmed) &&
+    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b(?:\s*[:\-–|]|$|\s+(?:push|pull|legs?|upper|lower|chest|back|arms?|shoulders?|full|cardio|rest|boxing))/i.test(trimmed) &&
     !/\d+\s*(?:[x×]\s*\d+|kg|lbs?)/i.test(trimmed)
   ) {
     return { label: 'header', confidence: 0.97 };
@@ -119,11 +122,11 @@ export function classifyLineRole(line) {
   ) {
     return { label: 'exercise', confidence: 0.96 };
   }
-  // Explicit short standalone split headers like "Chest & Triceps", "Back and Bis", "Full Body", "Arms Day"
+  // Explicit standalone split headers like "Chest & Triceps", "Back and Bis", "Chest, Shoulders & Tri", "Full Body", "Arms Day"
   if (
-    trimmed.length <= 38 &&
+    trimmed.length <= 48 &&
     !/\d+\s*(?:min|mins|km|mi|sec|rounds?|reps?)\b/i.test(trimmed) &&
-    /^(?:chest|back|shoulders?|arms?|biceps?|triceps?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|full\s*body|posterior\s*chain|conditioning|cardio|boxing|crossfit|wod|metcon|hiit|mobility|yoga|recovery|active\s*recovery|strength)(?:\s*(?:&|and|\+|\/|-|:)\s*(?:chest|back|shoulders?|arms?|biceps?|triceps?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|conditioning|cardio|mobility|abs|tris|bis|day|body|heavy|volume|a|b|c|1|2))?(?:\s+day|\s+session|\s+flow|\s+workout|\s+block)?\s*:?$/i.test(
+    /^(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|full\s*body|posterior\s*chain|conditioning|cardio|boxing|crossfit|wod|metcon|hiit|mobility|yoga|recovery|active\s*recovery|strength)(?:\s*(?:,|&|and|\+|\/|-|:)\s*(?:chest|back|shoulders?|arms?|biceps?|triceps?|tris?|bis?|legs?|quads?|hamstrings?|glutes?|core|abs|push|pull|upper|lower|conditioning|cardio|mobility|day|body|heavy|volume|a|b|c|1|2)){0,3}(?:\s+day|\s+session|\s+flow|\s+workout|\s+block)?\s*(?:\([^)]+\))?\s*:?$/i.test(
       trimmed
     )
   ) {

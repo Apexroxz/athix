@@ -123,7 +123,9 @@ export function detectModalityFromText(text, userModalityMemory = {}) {
   }
 
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
-  return ranked.length > 0 ? ranked[0][0] : mlPred?.label || 'weightlifting';
+  const top = ranked.length > 0 ? ranked[0][0] : mlPred?.label || 'weightlifting';
+  // Unify gym lifting under 'weightlifting' so plans don't split arbitrarily into Weightlifting vs Hypertrophy
+  return top === 'hypertrophy' ? 'weightlifting' : top;
 }
 
 function isDayHeader(line) {
@@ -146,9 +148,25 @@ function expandCommaSeparatedExercises(line) {
 function cleanLinePrefix(line) {
   return line
     .trim()
+    .replace(/^\*{1,2}|\*{1,2}$/g, '')
+    .replace(/^_{1,2}|_{1,2}$/g, '')
     .replace(/^[-*•]\s*/, '')
     .replace(/^\d+(?:\)\s*|\.\s+)/, '')
+    .replace(/\*{2}/g, '')
     .trim();
+}
+
+function isPureSetSpecLine(line) {
+  const s = String(line || '').trim();
+  if (!s) return false;
+  const stripped = s
+    .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
+    .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
+    .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*(?:of|x|×)\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
+    .replace(/\b\d+\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max|amrap)\b(?:\s*reps?)?/gi, '')
+    .replace(/\b\d+\s*(?:sets?|reps?)\b/gi, '')
+    .replace(/[\s,.\-:@x×/]+/g, '');
+  return stripped.length === 0;
 }
 
 function parseSetRepWeight(line, defaultUnit = 'kg') {
@@ -427,6 +445,10 @@ export function parseWorkoutPlan(rawText, options = {}) {
     }
 
     const cleaned = normalizeConversationalLine(cleanLinePrefix(trimmed));
+    if (isPureSetSpecLine(cleaned) && current.lines.length > 0) {
+      current.lines[current.lines.length - 1] = `${current.lines[current.lines.length - 1]} ${cleaned}`;
+      continue;
+    }
     if (!/[a-zA-Z]/.test(cleaned)) {
       skippedLines.push(trimmed);
       continue;

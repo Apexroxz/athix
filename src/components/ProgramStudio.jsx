@@ -61,6 +61,7 @@ export default function ProgramStudio({
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
   const [viewMode, setViewMode] = useState('builder'); // 'builder' | 'paste'
   const [editingItemId, setEditingItemId] = useState(null);
+  const [selectedBuilderDayId, setSelectedBuilderDayId] = useState('all');
   const [pickerDayId, setPickerDayId] = useState(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -409,7 +410,28 @@ export default function ProgramStudio({
             </div>
           ) : (
             <div className="bento-stack">
-              {days.map((day) => (
+              {days.length > 1 && (
+                <div className="day-strip" role="group" aria-label="Filter plan days" style={{ marginBlockEnd: '0.25rem' }}>
+                  <button
+                    type="button"
+                    className={`seg-btn ${selectedBuilderDayId === 'all' ? 'active' : ''}`}
+                    onClick={() => setSelectedBuilderDayId('all')}
+                  >
+                    All ({days.length})
+                  </button>
+                  {days.map((d, dIdx) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={`seg-btn ${selectedBuilderDayId === d.id ? 'active' : ''}`}
+                      onClick={() => setSelectedBuilderDayId(d.id)}
+                    >
+                      {d.title || `Day ${dIdx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {(selectedBuilderDayId === 'all' ? days : days.filter((d) => d.id === selectedBuilderDayId)).map((day) => (
                 <div key={day.id} className="bento-card">
                   <div className="preview-row-head" style={{ marginBlockEnd: '0.65rem', alignItems: 'center' }}>
                     <input

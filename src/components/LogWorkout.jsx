@@ -173,14 +173,23 @@ async function scheduleRestNotification(seconds) {
       perm = await LocalNotifications.requestPermissions();
     }
     if (perm.display !== 'granted') return;
+    await LocalNotifications.createChannel({
+      id: 'rest-timer',
+      name: 'Rest Timer',
+      description: 'Alerts when your workout rest timer finishes',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+    }).catch(() => {});
     await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIF_ID }] }).catch(() => {});
     await LocalNotifications.schedule({
       notifications: [
         {
           id: REST_NOTIF_ID,
+          channelId: 'rest-timer',
           title: 'Rest complete',
           body: 'Time for your next set.',
-          schedule: { at: new Date(Date.now() + seconds * 1000) },
+          schedule: { at: new Date(Date.now() + seconds * 1000), allowWhileIdle: true },
           isExactNotification: false,
         },
       ],
