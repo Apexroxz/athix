@@ -336,6 +336,8 @@ export default function LogWorkout({
   const [todayCardIdx, setTodayCardIdx] = useState(0);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [activeSetIndex, setActiveSetIndex] = useState(0);
+  const [showAllExercises, setShowAllExercises] = useState(false);
   const [items, setItems] = useState([]);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
@@ -1242,13 +1244,22 @@ export default function LogWorkout({
         </div>
       )}
 
-      <div className="sheet-header" style={{ marginBlockEnd: '0.75rem' }}>
+      <div className="sheet-header" style={{ marginBlockEnd: '0.65rem', alignItems: 'center' }}>
         <div>
-          <h2 id="today-heading" className="sheet-title">
+          <h2
+            id="today-heading"
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: '2rem',
+              fontWeight: 700,
+              lineHeight: 1.05,
+              letterSpacing: '-0.02em',
+            }}
+          >
             {displayTitle}
           </h2>
           <p className="small muted">
-            {isHybridSession ? `Hybrid (${activeDisciplines.length} sports)` : dayMeta.label}
+            {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}
             {status === 'deload' ? ' · Light Day' : ''}
           </p>
         </div>
@@ -1257,12 +1268,323 @@ export default function LogWorkout({
           type="button"
           className="btn"
           aria-label="Session tools, rest timer, and options"
-          style={{ minInlineSize: '48px', minBlockSize: '48px', padding: '0.5rem' }}
+          style={{ minInlineSize: '48px', minBlockSize: '48px', padding: '0.5rem', background: 'var(--surface)' }}
           onClick={() => setSessionMenuOpen(true)}
         >
           <DotsThree size={22} weight="bold" aria-hidden="true" />
         </button>
       </div>
+
+      {items.length > 0 && (
+        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBlockEnd: '0.85rem' }}>
+          {items.slice(0, 3).map((it, eIdx) => {
+            const isCurr = !showAllExercises && focusedIndex === eIdx;
+            const shortName = (it.name || '').split(' ')[0];
+            return (
+              <button
+                key={it.id || eIdx}
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '0.35rem 0.4rem',
+                  fontSize: '0.82rem',
+                  background: isCurr ? 'var(--ink)' : 'var(--surface)',
+                  color: isCurr ? '#ffffff' : 'var(--text)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                onClick={() => {
+                  setShowAllExercises(false);
+                  setFocusedIndex(eIdx);
+                  const setsArr = it.sets || [];
+                  const firstUndone = setsArr.findIndex((s) => !s.done);
+                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
+                }}
+              >
+                {shortName}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: '0.35rem 0.4rem',
+              fontSize: '0.82rem',
+              background: showAllExercises || focusedIndex >= 3 ? 'var(--ink)' : 'var(--surface)',
+              color: showAllExercises || focusedIndex >= 3 ? '#ffffff' : 'var(--text)',
+            }}
+            onClick={() => setShowAllExercises((v) => !v)}
+          >
+            {showAllExercises ? 'Focus' : 'More'}
+          </button>
+        </div>
+      )}
+
+      {!showAllExercises && items[focusedIndex] && LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality) ? (() => {
+        const activeItem = items[focusedIndex];
+        const setsArr = activeItem.sets || [];
+        const safeSetIdx = Math.min(activeSetIndex, Math.max(0, setsArr.length - 1));
+        const currSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8, done: false };
+        const dispWeight = convertWeightFromKg(currSet.weightKg || 0, weightUnit);
+        const prev = activeItem.prevMatch;
+        const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
+        const lastHint = lastSet
+          ? `last time ${activeItem.isBodyweight ? '' : `${convertWeightFromKg(lastSet.weightKg || 0, weightUnit)} ${weightUnit} × `}${lastSet.reps}`
+          : 'first session';
+
+        const adjustWeight = (delta) => {
+          const nextDisp = Math.max(0, Number((dispWeight + delta).toFixed(1)));
+          const nextKg = convertWeightToKg(nextDisp, weightUnit);
+          const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, weightKg: nextKg, edited: true } : s));
+          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
+        };
+
+        const adjustReps = (delta) => {
+          const nextReps = Math.max(0, (Number(currSet.reps) || 0) + delta);
+          const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, reps: nextReps, edited: true } : s));
+          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
+        };
+
+        return (
+          <div style={{ display: 'grid', gap: '0.75rem', marginBlockEnd: '1rem' }}>
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.5rem', fontWeight: 700, lineHeight: 1.05 }}>
+                {activeItem.name}
+              </div>
+              <div className="muted" style={{ fontSize: '0.98rem', marginBlockStart: '0.2rem' }}>
+                Set {safeSetIdx + 1} of {setsArr.length} · {lastHint}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} role="group" aria-label="Set progress">
+              {setsArr.map((s, si) => (
+                <button
+                  key={si}
+                  type="button"
+                  aria-label={`Select set ${si + 1}`}
+                  onClick={() => setActiveSetIndex(si)}
+                  style={{
+                    flex: 1,
+                    height: '8px',
+                    minBlockSize: '8px',
+                    padding: 0,
+                    border: 0,
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    background: s.done ? '#157A4B' : si === safeSetIdx ? '#2F5BFF' : '#D8DDE9',
+                  }}
+                />
+              ))}
+            </div>
+
+            {!activeItem.isBodyweight && (
+              <div className="bento-card">
+                <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+                  Weight, {weightUnit} (tap number to type)
+                </div>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    aria-label={`Decrease weight`}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      adjustWeight(-weightStep);
+                    }}
+                    style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '14px',
+                      border: 0,
+                      background: 'var(--bg)',
+                      color: 'var(--text)',
+                      fontSize: '1.75rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKeypadTarget({ itemIdx: focusedIndex, setIdx: safeSetIdx, weightStr: String(dispWeight), repsStr: String(currSet.reps || 0) })}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      background: 'transparent',
+                      border: 0,
+                      textAlign: 'center',
+                      fontFamily: 'var(--font-display)',
+                      fontSize: '4.5rem',
+                      fontWeight: 700,
+                      lineHeight: 1.02,
+                      color: 'var(--text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {dispWeight}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Increase weight`}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      adjustWeight(weightStep);
+                    }}
+                    style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '14px',
+                      border: 0,
+                      background: 'var(--bg)',
+                      color: 'var(--text)',
+                      fontSize: '1.75rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="bento-card">
+              <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+                Reps
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  aria-label="Decrease reps"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    adjustReps(-1);
+                  }}
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '14px',
+                    border: 0,
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    fontSize: '1.75rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKeypadTarget({ itemIdx: focusedIndex, setIdx: safeSetIdx, weightStr: String(dispWeight), repsStr: String(currSet.reps || 0) })}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    background: 'transparent',
+                    border: 0,
+                    textAlign: 'center',
+                    fontFamily: 'var(--font-display)',
+                    fontSize: '4.5rem',
+                    fontWeight: 700,
+                    lineHeight: 1.02,
+                    color: 'var(--text)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {currSet.reps || 0}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Increase reps"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    adjustReps(1);
+                  }}
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '14px',
+                    border: 0,
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    fontSize: '1.75rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', height: '68px', fontSize: '1.35rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
+              onClick={() => {
+                triggerHaptic('success');
+                const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, done: true } : s));
+                updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
+                startRestTimer(restPresetSec);
+                const nextUndone = nextSets.findIndex((s, si) => si > safeSetIdx && !s.done);
+                if (nextUndone >= 0) {
+                  setActiveSetIndex(nextUndone);
+                } else if (focusedIndex + 1 < items.length) {
+                  setFocusedIndex(focusedIndex + 1);
+                  setActiveSetIndex(0);
+                }
+              }}
+            >
+              {currSet.done ? 'Set logged · start rest' : 'Done · start rest'}
+            </button>
+
+            <div style={{ display: 'flex', gap: '0.6rem' }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
+                onClick={() => {
+                  setSwapQuery('');
+                  setExercisePicker({ mode: 'swap', index: focusedIndex });
+                }}
+              >
+                Swap
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
+                onClick={() => {
+                  const last = setsArr[setsArr.length - 1] || { weightKg: 0, reps: 8 };
+                  const nextSets = [...setsArr, { weightKg: last.weightKg || 0, reps: last.reps || 8, done: false, isWarmup: false }];
+                  updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
+                  setActiveSetIndex(nextSets.length - 1);
+                }}
+              >
+                Add set
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
+                onClick={() => {
+                  const nextIdx = (focusedIndex + 1) % items.length;
+                  setFocusedIndex(nextIdx);
+                  setActiveSetIndex(0);
+                }}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        );
+      })() : null}
 
       {!editingSession && days.length > 1 && (
         <div className="day-strip" role="group" aria-label="Switch workout day" style={{ marginBlockEnd: '0.75rem' }}>
@@ -1374,23 +1696,25 @@ export default function LogWorkout({
         </div>
       )}
 
-      {items.length > 0 && (
-        <div className="session-meter" aria-label={`Workout progress: ${completedCount} of ${items.length} movements completed`}>
-          <div className="meter-track" aria-hidden="true">
-            {items.map((it, mIdx) => (
-              <div
-                key={it.id || mIdx}
-                className={`meter-seg ${isItemCompleted(it, displayModality) ? 'filled' : ''}`}
-              />
-            ))}
-          </div>
-          <span className="meter-label">
-            {completedCount}/{items.length} · {Math.round((completedCount / items.length) * 100)}%
-          </span>
-        </div>
-      )}
+      {(showAllExercises || !items[focusedIndex] || !LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality)) && (
+        <>
+          {items.length > 0 && (
+            <div className="session-meter" aria-label={`Workout progress: ${completedCount} of ${items.length} movements completed`}>
+              <div className="meter-track" aria-hidden="true">
+                {items.map((it, mIdx) => (
+                  <div
+                    key={it.id || mIdx}
+                    className={`meter-seg ${isItemCompleted(it, displayModality) ? 'filled' : ''}`}
+                  />
+                ))}
+              </div>
+              <span className="meter-label">
+                {completedCount}/{items.length} · {Math.round((completedCount / items.length) * 100)}%
+              </span>
+            </div>
+          )}
 
-      <div className="row-list">
+          <div className="row-list">
         {items.map((item, idx) => {
           const mod = item.itemModality || displayModality;
           const currDisc = getDisciplineMeta(mod);
@@ -2054,7 +2378,9 @@ export default function LogWorkout({
             </Fragment>
           );
         })}
-      </div>
+          </div>
+        </>
+      )}
 
       <div className="toolbar" style={{ marginBlockStart: '0.75rem', justifyContent: 'space-between' }}>
         <button

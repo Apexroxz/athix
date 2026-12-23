@@ -68,8 +68,8 @@ export default function ProgramStudio({
   const [saving, setSaving] = useState(false);
   const pickerDialogRef = useRef(null);
   const deleteDialogRef = useRef(null);
-  const builderDeckRef = useRef(null);
-  const [builderCardIdx, setBuilderCardIdx] = useState(0);
+  const [expandedDayIdx, setExpandedDayIdx] = useState(0);
+  const [editingDayId, setEditingDayId] = useState(null);
 
   useEffect(() => {
     const dlg = deleteDialogRef.current;
@@ -271,41 +271,41 @@ export default function ProgramStudio({
       return item.targetDistanceKm ? `${item.targetDistanceKm} km` : `${item.targetDurationMin || 25} min`;
     }
     if (item.itemModality === 'mobility') return `${item.targetDurationMin || 15} min`;
-    const wt = item.targetWeightKg ? ` @ ${convertWeightFromKg(item.targetWeightKg, weightUnit)}${weightUnit}` : '';
-    return `${item.targetSets || 3}×${item.targetReps || 8}${wt}`;
+    const wt = item.targetWeightKg ? ` · ${convertWeightFromKg(item.targetWeightKg, weightUnit)}` : '';
+    return `${item.targetSets || 3} × ${item.targetReps || 8}${wt}`;
   }
 
   return (
     <section aria-labelledby="plan-heading">
-      <div className="sheet-header">
-        <div>
-          <h2 id="plan-heading" className="sheet-title">
-            Workout Plan
-          </h2>
-          <p className="small muted">
-            Build day-by-day or paste simple text — no messy file uploads.
-          </p>
-        </div>
+      <div className="sheet-header" style={{ alignItems: 'center', marginBlockEnd: '0.75rem' }}>
+        <h2
+          id="plan-heading"
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontSize: '2.5rem',
+            fontWeight: 700,
+            lineHeight: 1.05,
+            letterSpacing: '-0.02em',
+          }}
+        >
+          My plan
+        </h2>
 
-        <div className="day-strip" style={{ marginBlockEnd: 0 }}>
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'builder' ? 'active' : ''}`}
-            onClick={() => setViewMode('builder')}
-          >
-            Builder ({days.length})
-          </button>
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'paste' ? 'active' : ''}`}
-            onClick={() => {
-              if (days.length > 0) setRawText(serializeDaysToText(days, weightUnit));
-              setViewMode('paste');
-            }}
-          >
-            Quick Paste
-          </button>
-        </div>
+        {onWeightUnitChange && (
+          <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.2rem', paddingInlineEnd: 0, WebkitMaskImage: 'none', maskImage: 'none' }}>
+            {['kg', 'lbs'].map((u) => (
+              <button
+                key={u}
+                type="button"
+                className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
+                style={{ minBlockSize: '36px', padding: '0.2rem 0.65rem' }}
+                onClick={() => onWeightUnitChange(u)}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {viewMode === 'paste' ? (
@@ -360,48 +360,13 @@ export default function ProgramStudio({
       ) : (
         <div>
           <div style={{ marginBlockEnd: '0.85rem' }}>
-            <span className="field-label">Starter Templates</span>
-            <div className="day-strip" style={{ marginBlockEnd: 0 }}>
-              {orderedTemplates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className="seg-btn"
-                  onClick={() => loadTemplate(tpl)}
-                >
-                  {tpl.recommended ? `★ ${tpl.label}` : tpl.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ marginBlockEnd: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBlockEnd: '0.35rem' }}>
-              <label htmlFor="program-name-input" className="field-label" style={{ marginBlockEnd: 0 }}>
-                Plan Name
-              </label>
-              {onWeightUnitChange && (
-                <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.15rem' }}>
-                  {['kg', 'lbs'].map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
-                      style={{ padding: '0.15rem 0.5rem', minBlockSize: '26px', fontSize: '0.72rem' }}
-                      onClick={() => onWeightUnitChange(u)}
-                    >
-                      {u}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
             <input
               id="program-name-input"
               type="text"
               value={programName}
+              aria-label="Plan Name"
               onChange={(e) => setProgramName(e.target.value)}
-              placeholder="e.g. Push / Pull / Legs"
+              placeholder="Plan name (e.g. Push / Pull / Legs)"
             />
           </div>
 
@@ -436,60 +401,74 @@ export default function ProgramStudio({
             </div>
           ) : (
             <div className="bento-stack">
-              {days.length > 1 && (
-                <div className="day-strip" role="tablist" aria-label="Plan days" style={{ marginBlockEnd: '0.25rem' }}>
-                  {days.map((d, dIdx) => {
-                    const isActive = Math.min(builderCardIdx, days.length - 1) === dIdx;
-                    return (
+              {days.map((day, dIdx) => {
+                const isExpanded = Math.min(expandedDayIdx, days.length - 1) === dIdx;
+                const isEditingDay = editingDayId === day.id;
+                if (!isExpanded) {
+                  return (
+                    <div key={day.id} className="bento-card" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.5rem', fontWeight: 700, lineHeight: 1.05 }}>
+                          {day.title}
+                        </div>
+                        <div className="small muted">
+                          {day.items.length} {day.items.length === 1 ? 'exercise' : 'exercises'}
+                        </div>
+                      </div>
                       <button
-                        key={d.id}
                         type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        className={`seg-btn ${isActive ? 'active' : ''}`}
-                        onClick={() => {
-                          setBuilderCardIdx(dIdx);
-                          const deck = builderDeckRef.current;
-                          if (deck && deck.children[dIdx]) {
-                            deck.children[dIdx].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
-                          }
-                        }}
+                        className="btn"
+                        style={{ width: '80px', justifyContent: 'center', background: 'var(--bg)' }}
+                        onClick={() => setExpandedDayIdx(dIdx)}
                       >
-                        {d.title || `Day ${dIdx + 1}`}
+                        Open
                       </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div
-                ref={builderDeckRef}
-                className="swipe-deck"
-                aria-label="Swipe plan day cards"
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  const w = el.clientWidth || 1;
-                  const idx = Math.round(el.scrollLeft / w);
-                  if (idx !== builderCardIdx && idx >= 0 && idx < days.length) {
-                    setBuilderCardIdx(idx);
-                  }
-                }}
-              >
-              {days.map((day) => (
-                <div key={day.id} className="bento-card swipe-card">
-                  <div className="preview-row-head" style={{ marginBlockEnd: '0.65rem', alignItems: 'center' }}>
-                    <input
-                      type="text"
-                      value={day.title}
-                      aria-label={`Day title for ${day.title}`}
-                      onChange={(e) => handleUpdateDay(day.id, { title: e.target.value })}
-                      style={{ fontWeight: 700, fontSize: '0.96rem', padding: '0.32rem 0.55rem' }}
-                    />
-                    <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'nowrap' }}>
+                    </div>
+                  );
+                }
+                return (
+                <div key={day.id} className="bento-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBlockEnd: '0.65rem' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {isEditingDay ? (
+                        <input
+                          type="text"
+                          value={day.title}
+                          aria-label={`Day title for ${day.title}`}
+                          onChange={(e) => handleUpdateDay(day.id, { title: e.target.value })}
+                          style={{ fontWeight: 700, fontSize: '1rem', padding: '0.35rem 0.6rem' }}
+                        />
+                      ) : (
+                        <>
+                          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.05 }}>
+                            {day.title}
+                          </div>
+                          <div className="small muted">
+                            {day.items.length} {day.items.length === 1 ? 'exercise' : 'exercises'}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ width: '96px', justifyContent: 'center' }}
+                      disabled={saving || days.length === 0}
+                      onClick={() => {
+                        triggerHaptic('success');
+                        handleSaveProgram(activeProgram ? 'update' : 'new');
+                      }}
+                    >
+                      Start
+                    </button>
+                  </div>
+                  {isEditingDay && (
+                    <div className="toolbar" style={{ gap: '0.4rem', marginBlockEnd: '0.65rem' }}>
                       <select
                         aria-label={`Workout type for ${day.title}`}
+                        className="compact-select"
                         value={day.modality === 'hypertrophy' ? 'weightlifting' : day.modality}
                         onChange={(e) => handleUpdateDay(day.id, { modality: e.target.value })}
-                        style={{ width: 'auto', padding: '0.2rem 0.45rem', fontSize: '0.76rem', minBlockSize: '30px' }}
                       >
                         {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
                           <option key={m.id} value={m.id}>
@@ -500,13 +479,21 @@ export default function ProgramStudio({
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        aria-label={`Delete ${day.title}`}
                         onClick={() => handleDeleteDay(day.id)}
                       >
                         <Trash size={14} weight="bold" aria-hidden="true" />
+                        Delete day
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ marginInlineStart: 'auto' }}
+                        onClick={() => setEditingDayId(null)}
+                      >
+                        Done
                       </button>
                     </div>
-                  </div>
+                  )}
 
                   {day.items.length > 0 && (
                     <div className="row-list" style={{ marginBlockEnd: '0.65rem' }}>
@@ -634,58 +621,45 @@ export default function ProgramStudio({
                                 </div>
                               </div>
                             ) : (
-                              <div style={{ display: 'grid', gap: '0.4rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                                  <span style={{ fontWeight: 600, minWidth: 0, lineHeight: 1.3 }}>{item.name}</span>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    aria-label={`Remove ${item.name}`}
-                                    style={{ minBlockSize: '44px', minInlineSize: '44px', padding: '0.35rem', flexShrink: 0 }}
-                                    onClick={() => handleDeleteItem(day.id, item.id)}
-                                  >
-                                    <X size={15} aria-hidden="true" />
-                                  </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingItemId(item.id)}
+                                style={{
+                                  width: '100%',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '0.75rem',
+                                  minHeight: '44px',
+                                  background: 'transparent',
+                                  border: 0,
+                                  padding: '0.25rem 0',
+                                  textAlign: 'left',
+                                  color: 'inherit',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: 500 }}>{item.name}</div>
+                                  {item.ambiguousReason && (
+                                    <div className="small" style={{ color: '#b45309' }}>
+                                      Check this: {item.ambiguousReason}
+                                    </div>
+                                  )}
                                 </div>
-                                {item.ambiguousReason && (
-                                  <div className="small" style={{ color: '#b45309' }}>
-                                    <strong>Check this:</strong> {item.ambiguousReason}
-                                    {item.rawLine ? ` · "${item.rawLine}"` : ''}
-                                  </div>
-                                )}
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                                  <div className="toolbar" style={{ gap: '0.4rem', flexWrap: 'nowrap' }}>
-                                    <span className="muted num small" style={{ fontWeight: 700 }}>{formatTargetSummary(item)}</span>
-                                    <select
-                                      aria-label={`Workout type for ${item.name}`}
-                                      className="compact-select"
-                                      value={item.itemModality === 'hypertrophy' ? 'weightlifting' : item.itemModality}
-                                      onChange={async (e) => {
-                                        const nextMod = e.target.value;
-                                        handleUpdateItem(day.id, item.id, { itemModality: nextMod });
-                                        await rememberModalityCorrection(item.name, nextMod);
-                                        if (onMemoryChanged) await onMemoryChanged();
-                                      }}
-                                    >
-                                      {MODALITY_LIST.filter((m) => m.id !== 'hypertrophy').map((m) => (
-                                        <option key={m.id} value={m.id}>
-                                          {m.shortLabel}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    aria-label={`Edit ${item.name}`}
-                                    style={{ minBlockSize: '36px', padding: '0.25rem 0.65rem', fontSize: '0.78rem' }}
-                                    onClick={() => setEditingItemId(item.id)}
-                                  >
-                                    <PencilSimple size={14} weight="bold" aria-hidden="true" />
-                                    Edit
-                                  </button>
+                                <div
+                                  style={{
+                                    fontFamily: 'var(--font-display)',
+                                    fontSize: '1.25rem',
+                                    fontWeight: 700,
+                                    color: 'var(--muted)',
+                                    lineHeight: 1.05,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {formatTargetSummary(item)}
                                 </div>
-                              </div>
+                              </button>
                             )}
                           </div>
                         );
@@ -693,76 +667,80 @@ export default function ProgramStudio({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => {
-                      setPickerQuery('');
-                      setPickerDayId(day.id);
-                    }}
-                  >
-                    <Plus size={15} aria-hidden="true" />
-                    Add Exercise
-                  </button>
-                </div>
-              ))}
-              </div>
-              {days.length > 1 && (
-                <div className="swipe-dots" aria-hidden="true">
-                  {days.map((d, idx) => (
-                    <span
-                      key={d.id}
-                      className={`swipe-dot ${Math.min(builderCardIdx, days.length - 1) === idx ? 'active' : ''}`}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <div className="action-stack" style={{ marginBlockStart: '0.35rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={saving || !programName.trim() || days.length === 0}
-                  onClick={() => {
-                    triggerHaptic('success');
-                    handleSaveProgram(activeProgram ? 'update' : 'new');
-                  }}
-                >
-                  <Check size={15} aria-hidden="true" />
-                  {saving ? 'Saving...' : activeProgram ? 'Update Plan' : 'Save Active Plan'}
-                </button>
-                <div className={activeProgram ? 'action-grid-2' : 'action-stack'}>
-                  <button type="button" className="btn" onClick={handleAddDay}>
-                    <Plus size={15} aria-hidden="true" />
-                    Add Day
-                  </button>
-                  {activeProgram && (
+                  <div className="action-grid-2" style={{ marginBlockStart: '0.35rem' }}>
                     <button
                       type="button"
                       className="btn"
-                      disabled={saving || !programName.trim() || days.length === 0}
+                      style={{ background: 'var(--bg)' }}
                       onClick={() => {
-                        triggerHaptic('success');
-                        handleSaveProgram('new');
+                        setPickerQuery('');
+                        setPickerDayId(day.id);
                       }}
                     >
-                      Save Version
+                      <Plus size={15} aria-hidden="true" />
+                      Add exercise
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'var(--bg)' }}
+                      onClick={() => setEditingDayId(isEditingDay ? null : day.id)}
+                    >
+                      <PencilSimple size={15} aria-hidden="true" />
+                      {isEditingDay ? 'Done day' : 'Edit day'}
+                    </button>
+                  </div>
                 </div>
-                {activeProgram && (
+                );
+              })}
+
+              <div className="action-grid-2" style={{ marginBlockStart: '0.25rem' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ background: 'var(--surface)' }}
+                  onClick={() => {
+                    if (days.length > 0) setRawText(serializeDaysToText(days, weightUnit));
+                    setViewMode('paste');
+                  }}
+                >
+                  Paste a plan
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ background: 'var(--surface)' }}
+                  onClick={() => {
+                    handleAddDay();
+                    setExpandedDayIdx(days.length);
+                  }}
+                >
+                  Add day
+                </button>
+              </div>
+              {activeProgram && (
+                <div className="action-grid-2">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={saving || !programName.trim() || days.length === 0}
+                    onClick={() => {
+                      triggerHaptic('success');
+                      handleSaveProgram('new');
+                    }}
+                  >
+                    Save version
+                  </button>
                   <button
                     type="button"
                     className="btn btn-ghost"
                     style={{ color: 'var(--bad)' }}
                     onClick={() => setConfirmDeleteId(activeProgram.id)}
                   >
-                    <Trash size={15} weight="bold" aria-hidden="true" />
-                    Delete Plan
+                    Delete plan
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>

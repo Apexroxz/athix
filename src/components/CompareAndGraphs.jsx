@@ -325,45 +325,50 @@ export default function CompareAndGraphs({
       </div>
 
       {overall && (
-        <div className={`progress-summary ${overall.direction}`}>
-          <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-            <div className="small muted">{comparison.previousSession ? 'Overall Session Change' : 'First Session'}</div>
-            <div className="small">
-              {comparison.previousSession
-                ? overall.headline
-                : 'Baseline saved — repeat this workout next time to see your % progress.'}
-            </div>
-            {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
-              <div className="rollup-chips">
-                {overall.disciplineRollups.map((r) => (
-                  <span key={r.key} className={`rollup-chip ${r.direction}`}>
-                    <span>{r.label}</span>
-                    <strong className="num">{r.pctText}</strong>
-                  </span>
-                ))}
-              </div>
-            )}
+        <div
+          className="bento-card"
+          style={{
+            background: '#2F5BFF',
+            color: '#FFFFFF',
+            marginBlockEnd: '0.85rem',
+          }}
+        >
+          <div
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: '3.25rem',
+              fontWeight: 700,
+              lineHeight: 1.02,
+              marginBlockEnd: '0.25rem',
+            }}
+          >
+            {!comparison.previousSession
+              ? 'First session'
+              : overall.direction === 'up'
+              ? 'Stronger'
+              : overall.direction === 'down'
+              ? 'Lighter'
+              : 'On par'}
           </div>
-
-          {comparison.previousSession && (
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <div className="progress-pct">
-                {overall.direction === 'up' && <ArrowUp size={18} aria-hidden="true" />}
-                {overall.direction === 'down' && <ArrowDown size={18} aria-hidden="true" />}
-                {overall.direction === 'flat' && <Minus size={18} aria-hidden="true" />}
-                <span>{overall.pctText}</span>
-              </div>
-              {overall.totalCompared > 0 && (
-                <div className="small muted num">
-                  {overall.improvedCount} up · {overall.declinedCount} down · {overall.matchedCount} same
-                </div>
-              )}
+          <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
+            {comparison.previousSession
+              ? `${overall.improvedCount} up · ${overall.matchedCount} same · ${overall.declinedCount} down${overall.pctText ? ` · ${overall.pctText}` : ''}`
+              : 'Baseline saved — repeat this workout next time to see your % progress.'}
+          </div>
+          {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
+            <div className="rollup-chips" style={{ marginBlockStart: '0.5rem' }}>
+              {overall.disciplineRollups.map((r) => (
+                <span key={r.key} className={`rollup-chip ${r.direction}`} style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}>
+                  <span>{r.label}</span>
+                  <strong className="num">{r.pctText}</strong>
+                </span>
+              ))}
             </div>
           )}
         </div>
       )}
 
-      <div className="compare-list" aria-label={`Previous vs. Latest (${latestSession.localDate})`}>
+      <div className="bento-card" style={{ padding: '0.4rem 1rem' }} aria-label={`Previous vs. Latest (${latestSession.localDate})`}>
         {comparison.rows.map((row, i) => {
           const prevRow = i > 0 ? comparison.rows[i - 1] : null;
           const showGroupHead =

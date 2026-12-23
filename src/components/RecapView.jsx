@@ -166,43 +166,47 @@ export default function RecapView({
         </div>
       </div>
 
-      <div className="bento-kpi-grid">
-        <div className={`bento-kpi ${recap.curr.sessionsCount > 0 ? 'accent' : ''}`}>
-          <div className="kpi-label">Sessions</div>
-          <div className="kpi-value">{recap.curr.sessionsCount}</div>
-          <div className="kpi-sub">
-            {recap.deltas.sessions.includes('%') ? `${recap.deltas.sessions} vs prior` : recap.deltas.sessions}
-            {recap.avgEffortScore > 0 ? ` · Effort ${recap.avgEffortScore}/100` : ` · ${recap.weeklyAvgSessions}/wk`}
+      <div
+        style={{
+          fontFamily: 'var(--font-display)',
+          fontSize: '2.25rem',
+          fontWeight: 700,
+          lineHeight: 1.05,
+          marginBlockEnd: '0.75rem',
+        }}
+      >
+        {recap.curr.sessionsCount} {recap.curr.sessionsCount === 1 ? 'workout' : 'workouts'}.{' '}
+        {recap.curr.sessionsCount > 0 ? 'On track.' : 'Ready when you are.'}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
+        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
+            {recap.curr.totalDurationMin >= 60
+              ? `${(recap.curr.totalDurationMin / 60).toFixed(1)} h`
+              : `${recap.curr.totalDurationMin} m`}
+          </div>
+          <div className="small muted">Time</div>
+        </div>
+
+        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
+            {recap.displayDistance > 0 && recap.displayVolume === 0
+              ? `${recap.displayDistance} ${distUnit}`
+              : recap.displayVolume >= 1000
+              ? `${(recap.displayVolume / 1000).toFixed(1)} t`
+              : `${recap.displayVolume} ${weightUnit}`}
+          </div>
+          <div className="small muted">
+            {recap.displayDistance > 0 && recap.displayVolume === 0 ? 'Distance' : 'Lifted'}
           </div>
         </div>
 
-        <div className="bento-kpi">
-          <div className="kpi-label">Volume Lifted</div>
-          <div className="kpi-value">
-            {recap.displayVolume.toLocaleString()} {weightUnit}
+        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
+            {weekStreak} wk
           </div>
-          <div className="kpi-sub">
-            {recap.deltas.volume.includes('%') ? `${recap.deltas.volume} vs prior` : recap.deltas.volume}
-          </div>
-        </div>
-
-        <div className="bento-kpi">
-          <div className="kpi-label">Distance</div>
-          <div className="kpi-value">
-            {recap.displayDistance} {distUnit}
-          </div>
-          <div className="kpi-sub">
-            {recap.deltas.distance.includes('%') ? `${recap.deltas.distance} vs prior` : recap.deltas.distance}
-          </div>
-        </div>
-
-        <div className="bento-kpi">
-          <div className="kpi-label">Active Time</div>
-          <div className="kpi-value">{recap.curr.totalDurationMin}m</div>
-          <div className="kpi-sub">
-            {recap.deltas.duration.includes('%') ? `${recap.deltas.duration} vs prior` : recap.deltas.duration}
-            {recap.curr.totalRounds > 0 ? ` · ${recap.curr.totalRounds} rds` : ''}
-          </div>
+          <div className="small muted">Streak</div>
         </div>
       </div>
 
