@@ -11,7 +11,13 @@ import {
 import { toLocalDateString } from '../lib/db.js';
 import { importHevyOrStrongCsv } from '../lib/csvImporter.js';
 import { convertWeightFromKg, convertWeightToKg } from '../lib/modalities.js';
-import { triggerHaptic } from '../lib/gymUtilities.js';
+import {
+  getHapticsEnabled,
+  getSoundEnabled,
+  setHapticsEnabled,
+  setSoundEnabled,
+} from '../lib/gymUtilities.js';
+import { getWeeklyWrapNotifEnabled, syncWeeklyWrapNotification } from '../lib/notifications.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
@@ -33,6 +39,9 @@ export default function BackupDialog({
   const [confirmClear, setConfirmClear] = useState(false);
   const [resetTyped, setResetTyped] = useState('');
   const [pendingReplaceJson, setPendingReplaceJson] = useState(null);
+  const [soundOn, setSoundOn] = useState(() => getSoundEnabled());
+  const [hapticsOn, setHapticsOn] = useState(() => getHapticsEnabled());
+  const [weeklyWrapNotif, setWeeklyWrapNotif] = useState(() => getWeeklyWrapNotifEnabled());
   const [profName, setProfName] = useState(athleteProfile?.name || '');
   const [profBw, setProfBw] = useState(
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
@@ -47,6 +56,9 @@ export default function BackupDialog({
   );
 
   useEffect(() => {
+    setSoundOn(getSoundEnabled());
+    setHapticsOn(getHapticsEnabled());
+    setWeeklyWrapNotif(getWeeklyWrapNotifEnabled());
     setProfName(athleteProfile?.name || '');
     setProfBw(athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : '');
     setProfAge(athleteProfile?.age ? String(athleteProfile.age) : '');
@@ -98,7 +110,6 @@ export default function BackupDialog({
     profFocuses.some((f) => !savedFocuses.includes(f));
 
   async function handleExportJson() {
-    triggerHaptic('light');
     const savedAt = await downloadJsonBackupFile();
     if (!savedAt) return;
     await onDataChanged();
@@ -210,35 +221,44 @@ export default function BackupDialog({
           Settings &amp; Backups
         </h2>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close settings">
-          <X size={18} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
+          <span>Close</span>
         </button>
       </div>
 
       <div className="bento-card" style={{ marginBlockEnd: '1rem', padding: '0.85rem' }}>
         <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>1 · Profile</div>
         <div className="grid-2" style={{ gap: '0.5rem', marginBlockEnd: '0.5rem' }}>
-          <input
-            type="text"
-            value={profName}
-            onChange={(e) => setProfName(e.target.value)}
-            placeholder="Your Name"
-            aria-label="Athlete name"
-            style={{ gridColumn: '1 / -1' }}
-          />
-          <input
-            type="number"
-            value={profBw}
-            onChange={(e) => setProfBw(e.target.value)}
-            placeholder={`Bodyweight (${weightUnit})`}
-            aria-label={`Bodyweight (${weightUnit})`}
-          />
-          <input
-            type="number"
-            value={profAge}
-            onChange={(e) => setProfAge(e.target.value)}
-            placeholder="Age"
-            aria-label="Age"
-          />
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label htmlFor="settings-prof-name" className="field-label">Name</label>
+            <input
+              id="settings-prof-name"
+              type="text"
+              value={profName}
+              onChange={(e) => setProfName(e.target.value)}
+              placeholder="Your Name"
+            />
+          </div>
+          <div>
+            <label htmlFor="settings-prof-bw" className="field-label">Bodyweight ({weightUnit})</label>
+            <input
+              id="settings-prof-bw"
+              type="number"
+              value={profBw}
+              onChange={(e) => setProfBw(e.target.value)}
+              placeholder={weightUnit}
+            />
+          </div>
+          <div>
+            <label htmlFor="settings-prof-age" className="field-label">Age</label>
+            <input
+              id="settings-prof-age"
+              type="number"
+              value={profAge}
+              onChange={(e) => setProfAge(e.target.value)}
+              placeholder="Age"
+            />
+          </div>
         </div>
         <div style={{ marginBlockEnd: '0.6rem' }}>
           <span className="field-label" style={{ marginBlockEnd: '0.35rem' }}>Training Focus</span>
@@ -249,7 +269,6 @@ export default function BackupDialog({
                 type="button"
                 className={`seg-btn ${profFocuses.includes(opt) ? 'active' : ''}`}
                 onClick={() => {
-                  triggerHaptic('light');
                   setProfFocuses((prev) => (prev.includes(opt) ? prev.filter((f) => f !== opt) : [...prev, opt]));
                 }}
               >
@@ -279,7 +298,6 @@ export default function BackupDialog({
                 focuses: profFocuses,
                 onboarded: true,
               });
-              triggerHaptic('success');
               await onDataChanged();
               onNotify('Saved Athlete Profile.');
             }}
@@ -328,7 +346,58 @@ export default function BackupDialog({
         </div>
       </div>
 
-      <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>3 · Backup &amp; Data</div>
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>3 · Sound &amp; Haptics</div>
+      <div className="btn-grid-2" style={{ marginBlockEnd: '1rem' }}>
+        <button
+          type="button"
+          className={`seg-btn ${soundOn ? 'active' : ''}`}
+          aria-pressed={soundOn}
+          onClick={() => {
+            const next = !soundOn;
+            setSoundOn(next);
+            setSoundEnabled(next);
+          }}
+        >
+          Sound: {soundOn ? 'On' : 'Off'}
+        </button>
+        <button
+          type="button"
+          className={`seg-btn ${hapticsOn ? 'active' : ''}`}
+          aria-pressed={hapticsOn}
+          onClick={() => {
+            const next = !hapticsOn;
+            setHapticsOn(next);
+            setHapticsEnabled(next);
+          }}
+        >
+          Haptics: {hapticsOn ? 'On' : 'Off'}
+        </button>
+      </div>
+
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>4 · Notifications</div>
+      <div style={{ marginBlockEnd: '1rem' }}>
+        <button
+          type="button"
+          className={`seg-btn ${weeklyWrapNotif ? 'active' : ''}`}
+          aria-pressed={weeklyWrapNotif}
+          style={{ width: '100%', justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+          onClick={async () => {
+            const next = !weeklyWrapNotif;
+            const ok = await syncWeeklyWrapNotification(next);
+            setWeeklyWrapNotif(next && ok);
+            if (next && !ok) {
+              onNotify('Notification permission denied.');
+            } else {
+              onNotify(next ? 'Weekly wrap reminder enabled.' : 'Weekly wrap reminder off.');
+            }
+          }}
+        >
+          <span>Weekly wrap reminder</span>
+          <span>{weeklyWrapNotif ? 'On' : 'Off'}</span>
+        </button>
+      </div>
+
+      <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>5 · Backup &amp; Data</div>
       <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
         Saved locally on your device (
         {storagePersisted ? 'protected storage active' : 'add to Home Screen for best protection'}).{' '}

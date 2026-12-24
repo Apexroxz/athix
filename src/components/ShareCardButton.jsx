@@ -224,7 +224,7 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
       }
 
       ctx.fillStyle = transparent ? 'rgba(255,255,255,0.75)' : '#5c5951';
-      ctx.font = '600 22px "JetBrains Mono", monospace';
+      ctx.font = '600 22px "Barlow", system-ui, sans-serif';
       ctx.fillText('OFFLINE WORKOUT LOG · ATHIX', 72, 1008);
 
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
@@ -242,8 +242,15 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
     }
   }
 
+  useEffect(() => {
+    const dlg = wrapRef.current;
+    if (!dlg || typeof dlg.showModal !== 'function') return;
+    if (menuOpen && !dlg.open) dlg.showModal();
+    if (!menuOpen && dlg.open) dlg.close();
+  }, [menuOpen]);
+
   return (
-    <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
+    <>
       <button
         type="button"
         className="btn btn-ghost btn-sm"
@@ -254,17 +261,32 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
         title="Share summary card or sticker"
       >
         <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
+        <span>Share</span>
       </button>
-      {menuOpen && (
-        <div className="share-popover" role="menu">
-          <button type="button" className="btn btn-sm" onClick={() => handleGenerateCard(false)}>
+      <dialog
+        ref={wrapRef}
+        className="app-dialog"
+        aria-label="Share workout card"
+        onCancel={(e) => {
+          e.preventDefault();
+          setMenuOpen(false);
+        }}
+      >
+        <div className="dialog-header">
+          <h3 className="sheet-title" style={{ fontSize: '1.08rem' }}>Share Workout</h3>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMenuOpen(false)}>
+            Close
+          </button>
+        </div>
+        <div style={{ display: 'grid', gap: '0.6rem' }}>
+          <button type="button" className="btn btn-primary" onClick={() => handleGenerateCard(false)}>
             Story Card (Dark)
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => handleGenerateCard(true)}>
+          <button type="button" className="btn" onClick={() => handleGenerateCard(true)}>
             Transparent Sticker
           </button>
         </div>
-      )}
-    </div>
+      </dialog>
+    </>
   );
 }

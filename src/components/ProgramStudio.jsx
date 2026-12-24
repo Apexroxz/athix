@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Trash, PencilSimple, X, Sparkle } from '@phosphor-icons/react';
 import { parseWorkoutPlan } from '../lib/workoutParser.js';
-import { resolveMovementName, searchExerciseCatalog } from '../lib/exerciseCatalog.js';
+import { getShortExerciseName, resolveMovementName, searchExerciseCatalog } from '../lib/exerciseCatalog.js';
 import { MODALITY_LIST, convertWeightFromKg } from '../lib/modalities.js';
 import { STARTER_TEMPLATES } from '../lib/starterTemplates.js';
-import { triggerHaptic } from '../lib/gymUtilities.js';
 import {
   activateProgram,
   deleteProgramVersion,
@@ -349,7 +348,7 @@ export default function ProgramStudio({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                style={{ minBlockSize: '34px', padding: '0.2rem 0.65rem', fontSize: '0.78rem' }}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={() => setRawText(EXAMPLE_PASTE)}
               >
                 Load Example
@@ -484,11 +483,10 @@ export default function ProgramStudio({
                     </div>
                     <button
                       type="button"
-                      className="btn btn-primary"
-                      style={{ width: '96px', justifyContent: 'center' }}
+                      className="btn"
+                      style={{ width: '96px', justifyContent: 'center', background: 'var(--bg)' }}
                       disabled={saving || days.length === 0}
                       onClick={() => {
-                        triggerHaptic('success');
                         handleSaveProgram(activeProgram ? 'update' : 'new');
                       }}
                     >
@@ -516,14 +514,6 @@ export default function ProgramStudio({
                       >
                         <Trash size={14} weight="bold" aria-hidden="true" />
                         Delete day
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ marginInlineStart: 'auto' }}
-                        onClick={() => setEditingDayId(null)}
-                      >
-                        Done
                       </button>
                     </div>
                   )}
@@ -663,10 +653,10 @@ export default function ProgramStudio({
                                   alignItems: 'center',
                                   justifyContent: 'space-between',
                                   gap: '0.75rem',
-                                  minHeight: '44px',
+                                  minHeight: '48px',
                                   background: 'transparent',
                                   border: 0,
-                                  padding: '0.25rem 0',
+                                  padding: '0.35rem 0',
                                   textAlign: 'left',
                                   color: 'inherit',
                                   cursor: 'pointer',
@@ -674,10 +664,10 @@ export default function ProgramStudio({
                               >
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ fontSize: '1.05rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                    <span>{item.name}</span>
+                                    <span>{getShortExerciseName(item.name)}</span>
                                     {item.supersetGroup && (
                                       <span className="small" style={{ background: 'var(--signal-bg)', color: 'var(--signal)', padding: '0.08rem 0.4rem', borderRadius: '6px', fontWeight: 700 }}>
-                                        SS {item.supersetGroup}
+                                        {String(item.supersetGroup).replace(/^SS/i, 'SS ')}
                                       </span>
                                     )}
                                   </div>
@@ -745,7 +735,6 @@ export default function ProgramStudio({
                   className="btn btn-primary"
                   disabled={saving || !programName.trim() || days.length === 0}
                   onClick={() => {
-                    triggerHaptic('success');
                     handleSaveProgram(activeProgram ? 'update' : 'new', { goToLog: false });
                   }}
                 >
@@ -829,11 +818,11 @@ export default function ProgramStudio({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  style={{ minBlockSize: '36px', padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
                   aria-label={`Delete ${p.name} v${p.version}`}
                   onClick={() => setConfirmDeleteId(p.id)}
                 >
                   <Trash size={14} weight="bold" aria-hidden="true" />
+                  <span>Delete</span>
                 </button>
               </div>
             ))}

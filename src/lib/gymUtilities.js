@@ -11,12 +11,62 @@ export function getNextUnfinishedSetIndex(sets = [], afterIndex = -1) {
   return sets.findIndex((s) => !s.done);
 }
 
-export function triggerHaptic(kind = 'light') {
+const SOUND_STORAGE_KEY = 'athix_sound_enabled';
+const HAPTICS_STORAGE_KEY = 'athix_haptics_enabled';
+
+export function getSoundEnabled() {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(SOUND_STORAGE_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setSoundEnabled(enabled) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SOUND_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getHapticsEnabled() {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(HAPTICS_STORAGE_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setHapticsEnabled(enabled) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(HAPTICS_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function triggerHaptic(kind = 'setDone') {
+  if (!getHapticsEnabled()) return;
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {
-    if (kind === 'success') navigator.vibrate([22, 35, 30]);
-    else if (kind === 'warning') navigator.vibrate([35, 30, 35]);
-    else navigator.vibrate(18);
+    if (kind === 'pr' || kind === 'strong' || kind === 'success') {
+      navigator.vibrate([45, 40, 65]);
+    } else if (kind === 'restOver' || kind === 'double') {
+      navigator.vibrate([22, 65, 22]);
+    } else if (kind === 'warning') {
+      navigator.vibrate([35, 30, 35]);
+    } else {
+      navigator.vibrate(15);
+    }
   } catch {
     // ignore unsupported vibration errors
   }

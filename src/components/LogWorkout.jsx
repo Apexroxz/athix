@@ -2,7 +2,13 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets, getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
+import { generateWarmupSets, getNextUnfinishedSetIndex, getSoundEnabled, triggerHaptic } from '../lib/gymUtilities.js';
+import {
+  cancelRestNotification,
+  cancelUnfinishedWorkoutReminder,
+  scheduleRestNotification,
+  scheduleUnfinishedWorkoutReminder,
+} from '../lib/notifications.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
 import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '../lib/analytics.js';
@@ -158,6 +164,7 @@ function getSharedAudioContext(ref) {
 }
 
 function playRestCompleteChime(audioCtxRef) {
+  if (!getSoundEnabled()) return;
   try {
     const ctx = getSharedAudioContext(audioCtxRef);
     if (!ctx) return;
@@ -178,55 +185,6 @@ function playRestCompleteChime(audioCtxRef) {
     });
   } catch {
     // AudioContext blocked or unsupported
-  }
-}
-
-const REST_NOTIF_ID = 1001;
-
-async function scheduleRestNotification(seconds) {
-  try {
-    const { Capacitor } = await import('@capacitor/core');
-    if (!Capacitor.isNativePlatform()) return;
-    const { LocalNotifications } = await import('@capacitor/local-notifications');
-    let perm = await LocalNotifications.checkPermissions();
-    if (perm.display === 'prompt') {
-      perm = await LocalNotifications.requestPermissions();
-    }
-    if (perm.display !== 'granted') return;
-    await LocalNotifications.createChannel({
-      id: 'rest-timer-v2',
-      name: 'Rest Timer Alerts',
-      description: 'Exact alerts when your workout rest timer finishes',
-      importance: 5,
-      visibility: 1,
-      vibration: true,
-    }).catch(() => {});
-    await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIF_ID }] }).catch(() => {});
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: REST_NOTIF_ID,
-          channelId: 'rest-timer-v2',
-          title: 'Rest complete',
-          body: 'Time for your next set.',
-          schedule: { at: new Date(Date.now() + seconds * 1000), allowWhileIdle: true },
-          isExactNotification: true,
-        },
-      ],
-    });
-  } catch {
-    // Ignore permission denied or unsupported platform
-  }
-}
-
-async function cancelRestNotification() {
-  try {
-    const { Capacitor } = await import('@capacitor/core');
-    if (!Capacitor.isNativePlatform()) return;
-    const { LocalNotifications } = await import('@capacitor/local-notifications');
-    await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIF_ID }] });
-  } catch {
-    // Ignore
   }
 }
 
@@ -390,7 +348,7 @@ export default function LogWorkout({
     getSetting('restSound', true).then((val) => setRestSoundEnabled(val !== false)).catch(() => {});
   }, []);
 
-  function startRestTimer(seconds) {
+  function startRestTimer(seconds, nextInfo = null) {
     if (!seconds || seconds <= 0) {
       setRestEndsAt(null);
       setRestSecondsLeft(0);
@@ -404,7 +362,7 @@ export default function LogWorkout({
       } catch {
         // ignore audio unlock error
       }
-      scheduleRestNotification(seconds);
+      scheduleRestNotification(seconds, nextInfo?.exerciseName || '', nextInfo?.setNumber || 1);
     }
     setRestEndsAt(Date.now() + seconds * 1000);
     setRestSecondsLeft(seconds);
@@ -457,9 +415,7 @@ export default function LogWorkout({
         setRestEndsAt(null);
         setRestSecondsLeft(0);
         cancelRestNotification();
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          navigator.vibrate([80, 40, 80]);
-        }
+        triggerHaptic('restOver');
         if (restSoundEnabledRef.current) {
           playRestCompleteChime(audioCtxRef);
         }
@@ -817,7 +773,7 @@ export default function LogWorkout({
                 {day.title}
               </h2>
               <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
-                {(day.items || []).slice(0, 4).map((it) => it.name).join(' · ')}
+                {(day.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
                 {(day.items || []).length > 4 ? ` +${day.items.length - 4} more` : ''}
               </p>
               <div className="action-stack">
@@ -1165,8 +1121,8 @@ export default function LogWorkout({
           .filter((p) => (p.canonicalId && p.canonicalId === it.canonicalId) || p.name?.toLowerCase() === it.name?.toLowerCase());
         return priors.length > 0 && priors.every((p) => it.est1RMKg > (p.est1RMKg || 0));
       });
-      if (hitPr && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate([40, 40, 100]);
+      if (hitPr) {
+        triggerHaptic('pr');
       }
 
       if (editingSession) {
@@ -1203,6 +1159,7 @@ export default function LogWorkout({
       skipDraftSaveRef.current = true;
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       await db.drafts.delete(draftKey);
+      cancelUnfinishedWorkoutReminder();
       onNotify(`Saved ${freestyleMode ? 'Quick Workout' : selectedDay.title}.`);
       setFreestyleMode(false);
       await onSessionSaved(savedId);
@@ -1295,12 +1252,13 @@ export default function LogWorkout({
 
         <button
           type="button"
-          className="btn"
+          className="btn btn-sm"
           aria-label="Session tools, rest timer, and options"
-          style={{ minInlineSize: '48px', minBlockSize: '48px', padding: '0.5rem', background: 'var(--surface)' }}
+          style={{ background: 'var(--surface)', whiteSpace: 'nowrap' }}
           onClick={() => setSessionMenuOpen(true)}
         >
-          <DotsThree size={22} weight="bold" aria-hidden="true" />
+          <DotsThree size={18} weight="bold" aria-hidden="true" />
+          <span>Options</span>
         </button>
       </div>
 
@@ -1317,9 +1275,9 @@ export default function LogWorkout({
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  minBlockSize: '42px',
+                  minBlockSize: '48px',
                   padding: '0.3rem 0.4rem',
-                  fontSize: '0.82rem',
+                  fontSize: '0.875rem',
                   background: isCurr ? 'var(--ink)' : 'var(--surface)',
                   color: isCurr ? '#ffffff' : 'var(--text)',
                   overflow: 'hidden',
@@ -1438,7 +1396,6 @@ export default function LogWorkout({
                     type="button"
                     aria-label="Decrease weight"
                     onClick={() => {
-                      triggerHaptic('selection');
                       adjustWeight(-weightStep);
                     }}
                     style={{
@@ -1457,7 +1414,7 @@ export default function LogWorkout({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setKeypadTarget({ itemIdx: focusedIndex, setIdx: safeSetIdx, weightStr: String(dispWeight), repsStr: String(currSet.reps || 0) })}
+                    onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -1478,7 +1435,6 @@ export default function LogWorkout({
                     type="button"
                     aria-label="Increase weight"
                     onClick={() => {
-                      triggerHaptic('selection');
                       adjustWeight(weightStep);
                     }}
                     style={{
@@ -1508,7 +1464,6 @@ export default function LogWorkout({
                   type="button"
                   aria-label="Decrease reps"
                   onClick={() => {
-                    triggerHaptic('selection');
                     adjustReps(-1);
                   }}
                   style={{
@@ -1527,7 +1482,7 @@ export default function LogWorkout({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setKeypadTarget({ itemIdx: focusedIndex, setIdx: safeSetIdx, weightStr: String(dispWeight), repsStr: String(currSet.reps || 0) })}
+                  onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -1548,7 +1503,6 @@ export default function LogWorkout({
                   type="button"
                   aria-label="Increase reps"
                   onClick={() => {
-                    triggerHaptic('selection');
                     adjustReps(1);
                   }}
                   style={{
@@ -1570,14 +1524,19 @@ export default function LogWorkout({
 
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn ${completedCount < items.length ? 'btn-primary' : ''}`}
               style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
               onClick={() => {
-                triggerHaptic('success');
+                triggerHaptic('setDone');
                 const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, done: true } : s));
                 updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-                startRestTimer(restPresetSec);
                 const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
+                const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
+                const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
+                startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
+                if (!editingSession) {
+                  scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDay?.title || 'Workout');
+                }
                 if (nextUndone >= 0) {
                   setActiveSetIndex(nextUndone);
                 } else if (focusedIndex + 1 < items.length) {
@@ -1678,11 +1637,12 @@ export default function LogWorkout({
       {sameDaySavedSession && onEditSession && (
         <div className="notice-line" role="status">
           <span>
-            Already logged {sameDaySavedSession.dayTitle} on {formatFriendlyDate(localDate)}.
+            Already logged {sameDaySavedSession.dayTitle} today.
           </span>
           <button
             type="button"
             className="btn btn-sm"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             onClick={() => onEditSession(sameDaySavedSession)}
           >
             Edit saved log
@@ -1906,8 +1866,7 @@ export default function LogWorkout({
                       onClick={() => setActionSheetIndex(idx)}
                       style={{ marginInlineStart: 'auto' }}
                     >
-                      <DotsThree size={18} weight="bold" aria-hidden="true" />
-                      {item.note || item.setTag ? 'More*' : 'More'}
+                      {item.note || item.setTag ? 'Options*' : 'Options'}
                     </button>
                   </div>
                   <div className="movement-prev num">
@@ -2497,9 +2456,10 @@ export default function LogWorkout({
           ) : (
             <button
               type="button"
-              className="text-link"
+              className="btn btn-ghost btn-sm"
               onClick={async () => {
                 await db.drafts.delete(draftKey);
+                cancelUnfinishedWorkoutReminder();
                 setItems(createInitialItemsForDay(selectedDay, allSessions));
                 setNotes('');
                 setFocusedIndex(0);
@@ -2510,7 +2470,12 @@ export default function LogWorkout({
               Reset
             </button>
           )}
-          <button type="button" className="btn btn-primary" disabled={saving || items.length === 0} onClick={() => handleSaveSession(false)}>
+          <button
+            type="button"
+            className={`btn ${items.length > 0 && completedCount >= items.length ? 'btn-primary' : ''}`}
+            disabled={saving || items.length === 0}
+            onClick={() => handleSaveSession(false)}
+          >
             <Check size={16} aria-hidden="true" />
             {saving ? 'Saving...' : editingSession ? 'Update & Compare' : 'Save & Compare'}
           </button>
@@ -2646,11 +2611,26 @@ export default function LogWorkout({
             Session Tools
           </h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSessionMenuOpen(false)} aria-label="Close session tools">
-            <X size={18} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
+            <span>Close</span>
           </button>
         </div>
 
         <div style={{ display: 'grid', gap: '0.75rem' }}>
+          {!editingSession && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setSessionMenuOpen(false);
+                setSessionStarted(false);
+                setFreestyleMode(false);
+                cancelUnfinishedWorkoutReminder();
+              }}
+            >
+              Exit to Today
+            </button>
+          )}
           {!editingSession && days.length > 0 && (
             <div>
               <div className="field-label">Switch Day</div>
@@ -2836,7 +2816,8 @@ export default function LogWorkout({
                 Set #{keypadTarget.setIdx + 1}
               </h2>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setKeypadTarget(null)} aria-label="Close keypad">
-                <X size={18} aria-hidden="true" />
+                <X size={16} aria-hidden="true" />
+                <span>Close</span>
               </button>
             </div>
             <div className="grid-2" style={{ gap: '0.75rem', marginBlockEnd: '0.85rem' }}>
@@ -2882,11 +2863,18 @@ export default function LogWorkout({
                   const r = Math.max(0, Math.round(Number(reps) || 0));
                   const targetItem = items[tIdx];
                   if (targetItem) {
+                    triggerHaptic('setDone');
                     const nextSets = (targetItem.sets || []).map((st, k) =>
                       k === tSetIdx ? { ...st, weightKg: kg, reps: r, done: true, edited: true } : st
                     );
                     updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true }, true);
-                    startRestTimer(restPresetSec);
+                    const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
+                    const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
+                    const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
+                    startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
+                    if (!editingSession) {
+                      scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDay?.title || 'Workout');
+                    }
                   }
                   setKeypadTarget(null);
                 }}
@@ -3066,7 +3054,7 @@ export default function LogWorkout({
                       <button
                         type="button"
                         className="btn"
-                        style={{ flex: 1 }}
+                        style={{ flex: 1, justifyContent: 'flex-start' }}
                         onClick={() => {
                           setItems((prev) => {
                             const copy = [...prev];
@@ -3084,7 +3072,7 @@ export default function LogWorkout({
                       <button
                         type="button"
                         className="btn"
-                        style={{ flex: 1 }}
+                        style={{ flex: 1, justifyContent: 'flex-start' }}
                         onClick={() => {
                           setItems((prev) => {
                             const copy = [...prev];

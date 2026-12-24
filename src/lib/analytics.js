@@ -545,7 +545,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     const notes = [];
     if (item.setTag) notes.push(item.setTag);
     if (prevItem && latestSetCount > 0 && prevSetCount > 0 && latestSetCount !== prevSetCount) {
-      notes.push(`${latestSetCount} sets vs ${prevSetCount} last time`);
+      notes.push(`${latestSetCount} ${latestSetCount === 1 ? 'set' : 'sets'} vs ${prevSetCount} last time`);
     }
     if (orderNote) notes.push(orderNote);
     if (item.note?.trim()) notes.push(item.note.trim());

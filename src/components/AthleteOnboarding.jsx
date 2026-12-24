@@ -27,7 +27,6 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
     focuses.length > 0;
 
   function toggleFocus(opt) {
-    triggerHaptic('light');
     setFocuses((prev) => (prev.includes(opt) ? prev.filter((f) => f !== opt) : [...prev, opt]));
   }
 

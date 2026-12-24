@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
-import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy } from '@phosphor-icons/react';
+import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
 import { buildSessionComparison, computeSessionEffortScore, getMovementTimeline } from '../lib/analytics.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
@@ -238,7 +238,7 @@ export default function CompareAndGraphs({
           </p>
         </div>
 
-        <div className="toolbar" style={{ gap: '0.25rem', flexWrap: 'nowrap', maxWidth: '100%' }}>
+        <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'wrap', maxWidth: '100%' }}>
           <label htmlFor="compare-session-select" className="visually-hidden">
             Select workout session
           </label>
@@ -247,7 +247,7 @@ export default function CompareAndGraphs({
             className="single-line-select"
             value={latestSession.id}
             onChange={(e) => setActiveId(Number(e.target.value))}
-            style={{ minWidth: 0, flex: '1 1 auto', maxWidth: '250px', fontSize: '0.84rem' }}
+            style={{ minWidth: '160px', flex: '1 1 auto', maxWidth: '100%' }}
           >
             {sortedSessions.map((s) => (
               <option key={s.id} value={s.id}>
@@ -260,69 +260,75 @@ export default function CompareAndGraphs({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            aria-label="Share or copy workout summary for trainer"
-            title="Send summary to trainer"
-            onClick={async () => {
-              const lines = [
-                `ATHIX · ${latestSession.dayTitle} (${latestSession.localDate})`,
-                overall?.headline ? `${overall.headline}` : '',
-                ...comparison.rows.map((r) => `- ${r.name}: ${r.latestText}${r.pctText ? ` (${r.pctText})` : ''}`),
-              ].filter(Boolean);
-              const text = lines.join('\n');
-              try {
-                if (navigator.share) {
-                  await navigator.share({ title: `Athix — ${latestSession.dayTitle}`, text });
-                  onNotify?.('Shared workout summary.');
-                  return;
-                }
-              } catch {
-                // fallback to clipboard
-              }
-              try {
-                await navigator.clipboard?.writeText(text);
-                onNotify?.('Copied workout summary for your trainer.');
-              } catch {
-                // ignore
-              }
-            }}
-          >
-            <Copy size={15} weight="bold" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
             aria-label="Edit this session"
             onClick={() => onEditSession(latestSession)}
           >
             <PencilSimple size={15} weight="bold" aria-hidden="true" />
+            <span>Edit</span>
           </button>
-          {confirmDelete ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  setConfirmDelete(false);
-                  onDeleteSession(latestSession.id);
-                }}
-              >
-                Confirm delete
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Session options"
+            onClick={() => setConfirmDelete((prev) => !prev)}
+          >
+            <DotsThree size={16} weight="bold" aria-hidden="true" />
+            <span>Options</span>
+          </button>
+        </div>
+        {confirmDelete && (
+          <div className="bento-card" style={{ marginBlockStart: '0.65rem', display: 'grid', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: '0.95rem' }}>Session Options</strong>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>
+                Close
               </button>
-              <button type="button" className="text-link" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
+            </div>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              aria-label="Delete this session"
-              onClick={() => setConfirmDelete(true)}
+              className="btn"
+              onClick={async () => {
+                const lines = [
+                  `ATHIX · ${latestSession.dayTitle} (${latestSession.localDate})`,
+                  overall?.headline ? `${overall.headline}` : '',
+                  ...comparison.rows.map((r) => `- ${getShortExerciseName(r.name)}: ${r.latestText}${r.pctText ? ` (${r.pctText})` : ''}`),
+                ].filter(Boolean);
+                const text = lines.join('\n');
+                try {
+                  if (navigator.share) {
+                    await navigator.share({ title: `Athix — ${latestSession.dayTitle}`, text });
+                    onNotify?.('Shared workout summary.');
+                    setConfirmDelete(false);
+                    return;
+                  }
+                } catch {
+                  // fallback to clipboard
+                }
+                try {
+                  await navigator.clipboard?.writeText(text);
+                  onNotify?.('Copied workout summary for your trainer.');
+                } catch {
+                  // ignore
+                }
+                setConfirmDelete(false);
+              }}
             >
-              <Trash size={15} weight="bold" aria-hidden="true" />
+              <Copy size={16} weight="bold" aria-hidden="true" />
+              <span>Copy Summary for Trainer</span>
             </button>
-          )}
-        </div>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setConfirmDelete(false);
+                onDeleteSession(latestSession.id);
+              }}
+            >
+              <Trash size={16} weight="bold" aria-hidden="true" />
+              <span>Delete Session</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {overall && (
@@ -394,7 +400,9 @@ export default function CompareAndGraphs({
               return (Number(b.reps) || 0) > (Number(a.reps) || 0) ? b : a;
             }, working[0]);
             const w = convertWeightFromKg(Number(best.weightKg) || 0, weightUnit);
-            const repLabel = matchItem?.isTimedHold ? `${best.reps || 0}s hold` : `${best.reps || 0}`;
+            const rawReps = best.reps;
+            const isNamedReps = rawReps === 'AMRAP' || rawReps === 'max';
+            const repLabel = matchItem?.isTimedHold ? `${rawReps || 0}s hold` : `${rawReps ?? 0}`;
             if (w > 0) {
               const weightLabel = matchItem?.isAddedWeight ? `+${w} ${weightUnit}` : `${w} ${weightUnit}`;
               const pctLabel = matchItem?.targetPercent != null ? ` @ ${matchItem.targetPercent}%` : '';
@@ -403,7 +411,8 @@ export default function CompareAndGraphs({
             if (matchItem?.targetPercent != null) {
               return `${repLabel} @ ${matchItem.targetPercent}%`;
             }
-            return matchItem?.isTimedHold ? repLabel : `${best.reps || 0} reps`;
+            if (matchItem?.isTimedHold || isNamedReps) return repLabel;
+            return `${rawReps || 0} reps`;
           };
 
           const prevBest = comparison.previousSession ? formatBestSet(comparison.previousSession) : null;
@@ -422,8 +431,8 @@ export default function CompareAndGraphs({
                   <div className="compare-row-title">
                     <span className="compare-name">{getShortExerciseName(row.name)}</span>
                     {latestMatchItem?.supersetGroup && (
-                      <span className="pill" style={{ fontSize: '0.68rem', padding: '0.1rem 0.4rem' }}>
-                        SS {latestMatchItem.supersetGroup}
+                      <span className="pill" style={{ fontSize: '0.78rem', padding: '0.15rem 0.5rem' }}>
+                        {String(latestMatchItem.supersetGroup).replace(/^SS/i, 'SS ')}
                       </span>
                     )}
                     {row.isPr && <span className="pr-pill">PR</span>}
@@ -547,7 +556,7 @@ export default function CompareAndGraphs({
               >
                 {allMovements.map((m) => (
                   <option key={m} value={m}>
-                    {m}
+                    {getShortExerciseName(m)}
                   </option>
                 ))}
               </select>

@@ -107,11 +107,11 @@ p, li {
 }
 
 .compact-select {
-  min-block-size: 36px;
-  height: 36px;
+  min-block-size: 48px;
+  height: 48px;
   width: auto;
-  padding: 0.2rem 0.55rem;
-  font-size: 0.78rem;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.875rem;
   line-height: 1.2;
 }
 
@@ -1473,7 +1473,10 @@ dialog.app-dialog::backdrop {
 }
 
 .cal-weekday {
-  font-size: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--muted);
   padding-block: 0.25rem;
@@ -1486,14 +1489,14 @@ dialog.app-dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 0.15rem;
-  min-block-size: 40px;
+  min-block-size: 48px;
   min-inline-size: 0;
   padding: 0.25rem;
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
-  font-size: 0.86rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -1605,39 +1608,40 @@ dialog.app-dialog::backdrop {
   display: flex;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .dot-label {
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: var(--muted);
   font-weight: 500;
 }
 
 .dot-pill {
   width: 100%;
-  max-inline-size: 36px;
-  block-size: 30px;
+  max-inline-size: 40px;
+  block-size: 36px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .month-dots .dot-pill {
-  block-size: 28px;
-  max-inline-size: 34px;
+  block-size: 34px;
+  max-inline-size: 38px;
   border-radius: 7px;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .dot-pill.filled {
-  color: #ffffff;
+  background: var(--surface-subtle);
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -1768,9 +1772,9 @@ body {
 }
 
 .btn-sm {
-  min-block-size: 40px;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.88rem;
+  min-block-size: 48px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.875rem;
   border-radius: 12px;
 }
 
@@ -1793,10 +1797,11 @@ body {
 .seg-btn {
   border: none;
   border-radius: 14px;
-  min-block-size: 40px;
-  padding: 0.45rem 0.85rem;
+  min-block-size: 48px;
+  padding: 0.5rem 0.9rem;
   background: var(--surface-subtle);
   color: var(--muted);
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -1856,9 +1861,10 @@ body {
 
 .tab-btn {
   border-radius: 14px;
-  min-block-size: 44px;
+  min-block-size: 48px;
   color: var(--muted);
   font-family: var(--font-sans);
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -1901,7 +1907,8 @@ textarea {
   margin-block-end: 0;
   inline-size: 100%;
   max-inline-size: 480px;
-  max-block-size: 78dvh;
+  max-block-size: 86dvh;
+  padding-block-end: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
@@ -1979,4 +1986,70 @@ textarea {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Clarity & minimum 14px / 48px touch target polish */
+.small,
+.field-label,
+.compare-row-sub,
+.delta,
+.kpi-label,
+.kpi-sub,
+.bento-kpi .kpi-label,
+.bento-kpi .kpi-sub,
+.discipline-divider,
+.discipline-group-head,
+.pr-pill,
+.notice-line,
+.muscle-bar-row,
+.trophy-pill,
+.rollup-chip,
+.pinned-rest-bar,
+.pinned-rest-bar button,
+.streak-chip,
+.utility-bar,
+.movement-prev,
+.done-meta,
+.check-btn,
+.sanity-warn,
+.plate-block {
+  font-size: 0.875rem;
+}
+
+.text-link {
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.dot-btn {
+  min-block-size: 48px;
+  min-inline-size: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-shell {
+  padding-block-end: calc(116px + env(safe-area-inset-bottom, 0px));
+}
+
+.file-btn-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 48px;
+  padding: 0.55rem 0.9rem;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
 }

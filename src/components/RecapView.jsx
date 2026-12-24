@@ -4,6 +4,7 @@ import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile } from '../lib/db.js';
+import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import { ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import MuscleHeatMap from './MuscleHeatMap.jsx';
@@ -156,6 +157,7 @@ export default function RecapView({
             }
           >
             <ShareNetwork size={16} weight="duotone" aria-hidden="true" />
+            <span>Share</span>
           </button>
           <button
             type="button"
@@ -164,6 +166,7 @@ export default function RecapView({
             onClick={() => setOffset((o) => o - 1)}
           >
             <CaretLeft size={16} weight="bold" aria-hidden="true" />
+            <span>Prev</span>
           </button>
           <button
             type="button"
@@ -172,6 +175,7 @@ export default function RecapView({
             disabled={offset >= 0}
             onClick={() => setOffset((o) => Math.min(0, o + 1))}
           >
+            <span>Next</span>
             <CaretRight size={16} weight="bold" aria-hidden="true" />
           </button>
         </div>
@@ -254,6 +258,7 @@ export default function RecapView({
                   onClick={() => setSelectedDate(null)}
                 >
                   <X size={16} aria-hidden="true" />
+                  <span>Close</span>
                 </button>
               </div>
 
@@ -298,7 +303,14 @@ export default function RecapView({
                             const mod = it.itemModality || s.modality;
                             let detail = '';
                             if (mod === 'running' || mod === 'cardio') {
-                              detail = `${it.distanceKm ? `${convertDistanceFromKm(it.distanceKm, distUnit)} ${distUnit}` : ''}${it.paceSecPerKm ? ` @ ${formatSecondsToTime(Math.round(it.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit}` : it.durationMin ? ` · ${Math.round(it.durationMin)}m` : ''}`;
+                              const parts = [];
+                              if (it.distanceKm) parts.push(`${convertDistanceFromKm(it.distanceKm, distUnit)} ${distUnit}`);
+                              if (it.paceSecPerKm) {
+                                parts.push(`@ ${formatSecondsToTime(Math.round(it.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit}`);
+                              } else if (it.durationMin) {
+                                parts.push(`${Math.round(it.durationMin)} min`);
+                              }
+                              detail = parts.join(' · ');
                             } else if (mod === 'boxing' || mod === 'hiit') {
                               detail = `${it.roundsCompleted || 0} rds (${it.durationMin || 0}m)`;
                             } else if (mod === 'crossfit') {
@@ -308,11 +320,15 @@ export default function RecapView({
                             } else if (it.isBodyweight && !it.volumeKg) {
                               detail = `${it.totalReps || 0} reps`;
                             } else {
-                              detail = `${convertWeightFromKg(it.topWeightKg || 0, weightUnit)} ${weightUnit} · ${it.sets?.length || 0} sets`;
+                              const setCount = it.sets?.length || 0;
+                              const w = convertWeightFromKg(it.topWeightKg || 0, weightUnit);
+                              detail = w > 0
+                                ? `${w} ${weightUnit} · ${setCount} ${setCount === 1 ? 'set' : 'sets'}`
+                                : `${setCount} ${setCount === 1 ? 'set' : 'sets'}`;
                             }
                             return (
                               <li key={it.id || idx} className="day-activity-item">
-                                <span>{it.name}</span>
+                                <span>{getShortExerciseName(it.name)}</span>
                                 <span className="num muted">{detail}</span>
                               </li>
                             );
@@ -417,7 +433,7 @@ export default function RecapView({
                 >
                   <span>Muscle Map</span>
                   <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                    {recap.muscleBalance.length} groups
+                    {recap.muscleBalance.length} {recap.muscleBalance.length === 1 ? 'group' : 'groups'}
                     {showMuscleMap ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
                   </span>
                 </button>
@@ -556,7 +572,7 @@ export default function RecapView({
           >
             <span>PR Vault</span>
             <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              {prVault.length} records
+              {prVault.length} {prVault.length === 1 ? 'record' : 'records'}
               {showPrVault ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
             </span>
           </button>
@@ -565,7 +581,7 @@ export default function RecapView({
               {prVault.map((pr, idx) => (
                 <div key={idx} className="pr-vault-item">
                   <div className="small" style={{ fontWeight: 700, lineHeight: 1.25 }}>
-                    {pr.name}
+                    {getShortExerciseName(pr.name)}
                   </div>
                   <div className="num" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--signal)' }}>
                     {pr.valueText}

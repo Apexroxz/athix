@@ -273,16 +273,20 @@ export default function App() {
               className="btn btn-ghost btn-sm"
               onClick={toggleTheme}
               aria-label="Toggle light or dark theme"
+              style={{ whiteSpace: 'nowrap' }}
             >
               {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
+              <span>Theme</span>
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => setBackupOpen(true)}
               aria-label="Settings and backups"
+              style={{ whiteSpace: 'nowrap' }}
             >
               <GearSix size={16} weight="duotone" aria-hidden="true" />
+              <span>Settings</span>
             </button>
           </div>
         )}
