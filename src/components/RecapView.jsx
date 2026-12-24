@@ -200,6 +200,7 @@ export default function RecapView({
             {recap.curr.totalDurationMin >= 60
               ? `${(recap.curr.totalDurationMin / 60).toFixed(1)} h`
               : `${recap.curr.totalDurationMin} m`}
+            {recap.curr.totalDurationMin > 0 && recap.curr.hasEstimatedDuration ? ' est.' : ''}
           </div>
           <div className="small muted">Time</div>
         </div>
@@ -280,7 +281,9 @@ export default function RecapView({
                               {modLabel} · Effort {computeSessionEffortScore(s)}/100
                               {s.metrics?.totalVolumeKg > 0 ? ` · ${convertWeightFromKg(s.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}` : ''}
                               {s.metrics?.totalDistanceKm > 0 ? ` · ${convertDistanceFromKm(s.metrics.totalDistanceKm, distUnit)} ${distUnit}` : ''}
-                              {s.metrics?.totalDurationMin > 0 ? ` · ${Math.round(s.metrics.totalDurationMin)}m` : ''}
+                              {s.metrics?.totalDurationMin > 0
+                                ? ` · ${Math.round(s.metrics.totalDurationMin)}m${s.metrics?.durationEstimated || !s.startedAt || !s.finishedAt ? ' est.' : ''}`
+                                : ''}
                             </div>
                           </div>
                           {onOpenSession && (
@@ -433,7 +436,14 @@ export default function RecapView({
                 >
                   <span>Muscle Map</span>
                   <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                    {recap.muscleBalance.length} {recap.muscleBalance.length === 1 ? 'group' : 'groups'}
+                    {(() => {
+                      const names = (recap.muscleSetLandmarks?.length ? recap.muscleSetLandmarks : recap.muscleBalance).map((m) => m.label);
+                      if (names.length === 0) return '';
+                      if (names.length === 1) return names[0];
+                      if (names.length === 2) return `${names[0]} and ${names[1].toLowerCase()}`;
+                      if (names.length === 3) return `${names[0]}, ${names[1].toLowerCase()} and ${names[2].toLowerCase()}`;
+                      return `${names[0]}, ${names[1].toLowerCase()} +${names.length - 2} more`;
+                    })()}
                     {showMuscleMap ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
                   </span>
                 </button>

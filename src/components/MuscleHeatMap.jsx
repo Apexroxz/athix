@@ -58,6 +58,14 @@ const GROUP_TO_MUSCLE_IDS = {
   Legs: ['quads-left', 'quads-right', 'hamstrings-medial-left', 'hamstrings-medial-right'],
 };
 
+const MUSCLE_ID_TO_GROUP = Object.entries(GROUP_TO_MUSCLE_IDS).reduce((acc, [group, ids]) => {
+  if (['Push', 'Pull', 'Legs'].includes(group)) return acc;
+  for (const id of ids) {
+    if (!acc[id]) acc[id] = group;
+  }
+  return acc;
+}, {});
+
 /**
  * 70-region interactive anatomical Front/Back SVG heat map powered by body-muscles.
  */
@@ -65,6 +73,14 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
   const frontRef = useRef(null);
   const backRef = useRef(null);
   const [selectedMuscle, setSelectedMuscle] = useState(null);
+
+  const landmarkByGroup = useMemo(() => {
+    const map = new Map();
+    for (const m of muscleSetLandmarks || []) {
+      map.set(m.label, m);
+    }
+    return map;
+  }, [muscleSetLandmarks]);
 
   const bodyState = useMemo(() => {
     const source = muscleSetLandmarks.length > 0
@@ -77,21 +93,28 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
       if (!ids) continue;
       const intensity = Math.max(2, Math.min(10, Math.round((item.val / maxVal) * 10)));
       for (const id of ids) {
-        state[id] = { intensity, selected: false };
+        state[id] = { intensity, selected: selectedMuscle?.id === id };
       }
     }
+    if (selectedMuscle?.id && !state[selectedMuscle.id]) {
+      state[selectedMuscle.id] = { intensity: 0, selected: true };
+    }
     return state;
-  }, [muscleBalance, muscleSetLandmarks]);
+  }, [muscleBalance, muscleSetLandmarks, selectedMuscle]);
 
   useEffect(() => {
     if (!frontRef.current || !backRef.current) return undefined;
+    const handleTap = (id, name) => {
+      const group = MUSCLE_ID_TO_GROUP[id] || name;
+      setSelectedMuscle({ id, name, group });
+    };
     const frontChart = new BodyChart(frontRef.current, {
       view: ViewSide.FRONT,
       bodyState,
       showViewLabel: false,
       enableTransitions: true,
       ariaLabel: 'Anterior muscle activity heat map',
-      onMuscleClick: (_id, name) => setSelectedMuscle(name),
+      onMuscleClick: handleTap,
     });
     const backChart = new BodyChart(backRef.current, {
       view: ViewSide.BACK,
@@ -99,7 +122,7 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
       showViewLabel: false,
       enableTransitions: true,
       ariaLabel: 'Posterior muscle activity heat map',
-      onMuscleClick: (_id, name) => setSelectedMuscle(name),
+      onMuscleClick: handleTap,
     });
     return () => {
       frontChart.destroy();
@@ -107,21 +130,75 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
     };
   }, [bodyState]);
 
+  const selectedGroupData = selectedMuscle ? landmarkByGroup.get(selectedMuscle.group) : null;
+
   return (
     <div className="muscle-map-wrap" aria-label="Anatomical muscle activity heat map">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', width: '100%', maxWidth: '280px' }}>
         <div style={{ textAlign: 'center' }}>
-          <div className="small muted" style={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.08em', marginBlockEnd: '0.2rem' }}>FRONT</div>
+          <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.08em', marginBlockEnd: '0.2rem' }}>FRONT</div>
           <div ref={frontRef} style={{ width: '100%', minHeight: '140px' }} />
         </div>
         <div style={{ textAlign: 'center' }}>
-          <div className="small muted" style={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.08em', marginBlockEnd: '0.2rem' }}>BACK</div>
+          <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.08em', marginBlockEnd: '0.2rem' }}>BACK</div>
           <div ref={backRef} style={{ width: '100%', minHeight: '140px' }} />
         </div>
       </div>
-      {selectedMuscle && (
-        <div className="small muted" style={{ marginBlockStart: '0.25rem', textAlign: 'center' }}>
-          Muscle: <strong>{selectedMuscle}</strong>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '0.9rem',
+          marginBlockStart: '0.5rem',
+        }}
+        aria-label="Muscle heat map legend"
+      >
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }} aria-hidden="true" />
+          None
+        </span>
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#93c5fd' }} aria-hidden="true" />
+          Some
+        </span>
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#2f5bff' }} aria-hidden="true" />
+          A lot
+        </span>
+      </div>
+
+      {selectedMuscle ? (
+        <div
+          style={{
+            marginBlockStart: '0.6rem',
+            padding: '0.65rem 0.85rem',
+            borderRadius: '14px',
+            background: 'var(--surface-subtle)',
+            width: '100%',
+            textAlign: 'left',
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBlockEnd: '0.2rem' }}>
+            {selectedMuscle.group}
+            {selectedMuscle.name && selectedMuscle.name !== selectedMuscle.group ? ` (${selectedMuscle.name})` : ''}
+            {' · '}
+            {selectedGroupData ? `${selectedGroupData.sets} ${selectedGroupData.sets === 1 ? 'set' : 'sets'}` : '0 sets'}
+          </div>
+          {selectedGroupData?.exercises?.length > 0 ? (
+            <div className="small muted">
+              {selectedGroupData.exercises
+                .map((ex) => `${ex.name} (${ex.sets}${ex.role === 'helper' ? ' helper' : ''})`)
+                .join(' · ')}
+            </div>
+          ) : (
+            <div className="small muted">No sets logged yet.</div>
+          )}
+        </div>
+      ) : (
+        <div className="small muted" style={{ marginBlockStart: '0.45rem', textAlign: 'center' }}>
+          Tap any muscle to see sets and exercises.
         </div>
       )}
     </div>

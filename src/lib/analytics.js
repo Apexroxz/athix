@@ -6,6 +6,7 @@ import {
   parseTimeToSeconds,
 } from './modalities.js';
 import { parseLocalDate, toLocalDateString } from './db.js';
+import { getShortExerciseName } from './exerciseCatalog.js';
 
 /**
  * Computes normalized aggregate metrics for one logged item.
@@ -78,7 +79,7 @@ export function computeItemMetrics(item) {
   };
 }
 
-export function computeSessionSummary(items) {
+export function computeSessionSummary(items, timing = null) {
   const computed = items.map((item, idx) => ({
     ...computeItemMetrics(item),
     orderIndex: idx,
@@ -86,10 +87,16 @@ export function computeSessionSummary(items) {
   const totalVolumeKg = Number(computed.reduce((s, i) => s + (i.volumeKg || 0), 0).toFixed(1));
   const totalDistanceKm = Number(computed.reduce((s, i) => s + (i.distanceKm || 0), 0).toFixed(2));
   const totalRounds = computed.reduce((s, i) => s + (i.roundsCompleted || 0), 0);
-  const totalDurationMin = Number(computed.reduce((s, i) => s + (i.durationMin || 0), 0).toFixed(1));
+  const hasRecordedTimes = Boolean(
+    timing?.startedAt && timing?.finishedAt && timing.finishedAt > timing.startedAt
+  );
+  const totalDurationMin = hasRecordedTimes
+    ? Math.max(1, Math.round((timing.finishedAt - timing.startedAt) / 60000))
+    : Number(computed.reduce((s, i) => s + (i.durationMin || 0), 0).toFixed(1));
+  const durationEstimated = !hasRecordedTimes && totalDurationMin > 0;
   return {
     items: computed,
-    metrics: { totalVolumeKg, totalDistanceKm, totalRounds, totalDurationMin },
+    metrics: { totalVolumeKg, totalDistanceKm, totalRounds, totalDurationMin, durationEstimated },
   };
 }
 
@@ -786,6 +793,7 @@ function summarizeList(list) {
   let totalDistanceKm = 0;
   let totalRounds = 0;
   let totalDurationMin = 0;
+  let hasEstimatedDuration = false;
 
   for (const s of list) {
     const sessionMods = new Set(
@@ -798,7 +806,11 @@ function summarizeList(list) {
     totalVolumeKg += s.metrics?.totalVolumeKg || 0;
     totalDistanceKm += s.metrics?.totalDistanceKm || 0;
     totalRounds += s.metrics?.totalRounds || 0;
-    totalDurationMin += s.metrics?.totalDurationMin || 0;
+    const dur = s.metrics?.totalDurationMin || 0;
+    totalDurationMin += dur;
+    if (dur > 0 && (s.metrics?.durationEstimated || !s.startedAt || !s.finishedAt)) {
+      hasEstimatedDuration = true;
+    }
   }
 
   return {
@@ -808,6 +820,7 @@ function summarizeList(list) {
     totalDistanceKm: Number(totalDistanceKm.toFixed(2)),
     totalRounds,
     totalDurationMin: Number(totalDurationMin.toFixed(0)),
+    hasEstimatedDuration,
   };
 }
 
@@ -960,44 +973,83 @@ export function computeMuscleBalance(sessions) {
  * (Chest, Back, Quads, Hamstrings & Glutes, Shoulders, Arms, Core).
  */
 export function computeMuscleSetLandmarks(sessions) {
+  const makeGroup = () => ({ sets: 0, exercises: new Map() });
   const groups = {
-    Chest: 0,
-    Back: 0,
-    Quads: 0,
-    'Hamstrings & Glutes': 0,
-    Shoulders: 0,
-    Arms: 0,
-    Core: 0,
+    Chest: makeGroup(),
+    Back: makeGroup(),
+    Quads: makeGroup(),
+    'Hamstrings & Glutes': makeGroup(),
+    Shoulders: makeGroup(),
+    Arms: makeGroup(),
+    Core: makeGroup(),
   };
+
+  const addWork = (groupLabel, setCount, exName, role) => {
+    const g = groups[groupLabel];
+    if (!g || setCount <= 0) return;
+    g.sets += setCount;
+    const prev = g.exercises.get(exName);
+    g.exercises.set(exName, {
+      name: exName,
+      sets: Number(((prev?.sets || 0) + setCount).toFixed(1)),
+      role: prev?.role === 'primary' ? 'primary' : role,
+    });
+  };
+
   for (const s of sessions || []) {
     for (const item of s.items || []) {
       if (item.isWarmup) continue;
       const mod = item.itemModality || s.modality;
       if (['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(mod)) continue;
       const name = String(item.name || '').toLowerCase();
+      const shortName = getShortExerciseName(item.name || '');
       const workingSets = Math.max(1, (item.sets || []).filter((st) => !st.isWarmup).length || 1);
+      const helperSets = Number((workingSets * 0.5).toFixed(1));
+
       if (/\b(plank|crunch|ab|core|twist|sit-?up|leg raise|hollow|l-sit)\b/.test(name)) {
-        groups.Core += workingSets;
-      } else if (/\b(deadlift|rdl|leg curl|hamstring|hip thrust|glute)\b/.test(name)) {
-        groups['Hamstrings & Glutes'] += workingSets;
-      } else if (/\b(squat|lunge|leg press|leg ext|quad|hack|calf)\b/.test(name)) {
-        groups.Quads += workingSets;
-      } else if (/\b(bench|chest|fly|pec|push-?up|dip)\b/.test(name)) {
-        groups.Chest += workingSets;
-      } else if (/\b(row|pull-?up|chin-?up|pulldown|lat\b|shrug|face pull)\b/.test(name)) {
-        groups.Back += workingSets;
+        addWork('Core', workingSets, shortName, 'primary');
+      } else if (/\b(deadlift|rdl|hip thrust|glute)\b/.test(name)) {
+        addWork('Hamstrings & Glutes', workingSets, shortName, 'primary');
+        addWork('Back', helperSets, shortName, 'helper');
+      } else if (/\b(leg curl|hamstring)\b/.test(name)) {
+        addWork('Hamstrings & Glutes', workingSets, shortName, 'primary');
+      } else if (/\b(squat|lunge|leg press|hack)\b/.test(name)) {
+        addWork('Quads', workingSets, shortName, 'primary');
+        addWork('Hamstrings & Glutes', helperSets, shortName, 'helper');
+      } else if (/\b(leg ext|quad|calf)\b/.test(name)) {
+        addWork('Quads', workingSets, shortName, 'primary');
+      } else if (/\b(bench|chest press|push-?up|dip)\b/.test(name)) {
+        addWork('Chest', workingSets, shortName, 'primary');
+        addWork('Shoulders', helperSets, shortName, 'helper');
+        addWork('Arms', helperSets, shortName, 'helper');
+      } else if (/\b(fly|pec)\b/.test(name)) {
+        addWork('Chest', workingSets, shortName, 'primary');
+      } else if (/\b(row|pull-?up|chin-?up|pulldown|lat\b)\b/.test(name)) {
+        addWork('Back', workingSets, shortName, 'primary');
+        addWork('Arms', helperSets, shortName, 'helper');
+      } else if (/\b(shrug|face pull)\b/.test(name)) {
+        addWork('Back', workingSets, shortName, 'primary');
+        addWork('Shoulders', helperSets, shortName, 'helper');
+      } else if (/\b(overhead|military|shoulder press|arnold)\b/.test(name)) {
+        addWork('Shoulders', workingSets, shortName, 'primary');
+        addWork('Arms', helperSets, shortName, 'helper');
       } else if (/\b(curl|tricep|skullcrusher|pushdown|bicep|hammer)\b/.test(name)) {
-        groups.Arms += workingSets;
-      } else if (/\b(overhead|military|shoulder|lateral raise|arnold|delt)\b/.test(name)) {
-        groups.Shoulders += workingSets;
+        addWork('Arms', workingSets, shortName, 'primary');
+      } else if (/\b(shoulder|lateral raise|delt)\b/.test(name)) {
+        addWork('Shoulders', workingSets, shortName, 'primary');
       } else {
-        groups.Chest += workingSets;
+        addWork('Chest', workingSets, shortName, 'primary');
       }
     }
   }
+
   return Object.entries(groups)
-    .filter(([, sets]) => sets > 0)
-    .map(([label, sets]) => ({ label, sets }));
+    .filter(([, g]) => g.sets > 0)
+    .map(([label, g]) => ({
+      label,
+      sets: Number(g.sets.toFixed(1)),
+      exercises: Array.from(g.exercises.values()).sort((a, b) => b.sets - a.sets),
+    }));
 }
 
 /**

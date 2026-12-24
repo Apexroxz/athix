@@ -327,6 +327,7 @@ export default function LogWorkout({
   const [restPresetSec, setRestPresetSec] = useState(90);
   const [restEndsAt, setRestEndsAt] = useState(null);
   const [restSecondsLeft, setRestSecondsLeft] = useState(0);
+  const [sessionStartedAt, setSessionStartedAt] = useState(() => editingSession?.startedAt || Date.now());
   const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', round, totalRounds, workSec, restSec, phase, phaseEndsAt, secLeft } | { type: 'wod', startedAt, elapsedSec }
   const [showTimerPresets, setShowTimerPresets] = useState(false);
   const [restSoundEnabled, setRestSoundEnabled] = useState(true);
@@ -469,6 +470,7 @@ export default function LogWorkout({
           setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
           setStatus(existingDraft.data.status || 'completed');
           setEffortZone(existingDraft.data.effortZone || '');
+          setSessionStartedAt(existingDraft.data.startedAt || Date.now());
           setFocusedIndex(0);
         } else if (!cancelled) {
           setItems([]);
@@ -476,6 +478,7 @@ export default function LogWorkout({
           setPhotos([]);
           setStatus('completed');
           setEffortZone('');
+          setSessionStartedAt(Date.now());
           setFocusedIndex(0);
         }
         setExpandedSetRows({});
@@ -493,6 +496,7 @@ export default function LogWorkout({
         setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
         setStatus(existingDraft.data.status || 'completed');
         setEffortZone(existingDraft.data.effortZone || '');
+        setSessionStartedAt(existingDraft.data.startedAt || Date.now());
         const firstIncomplete = existingDraft.data.items.findIndex(
           (it) => !isItemCompleted(it, selectedDay.modality)
         );
@@ -503,6 +507,7 @@ export default function LogWorkout({
         setPhotos([]);
         setStatus('completed');
         setEffortZone('');
+        setSessionStartedAt(Date.now());
         setFocusedIndex(0);
       }
       setExpandedSetRows({});
@@ -553,7 +558,7 @@ export default function LogWorkout({
       if (!skipDraftSaveRef.current) {
         db.drafts.put({
           key: draftKey,
-          data: { items, notes, photos, status, effortZone },
+          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt },
           updatedAt: Date.now(),
         });
       }
@@ -783,6 +788,7 @@ export default function LogWorkout({
                   onClick={() => {
                     setSelectedDayId(day.id);
                     setFreestyleMode(false);
+                    setSessionStartedAt(Date.now());
                     setSessionStarted(true);
                   }}
                 >
@@ -794,6 +800,7 @@ export default function LogWorkout({
                   className="btn"
                   onClick={() => {
                     setFreestyleMode(true);
+                    setSessionStartedAt(Date.now());
                     setSessionStarted(true);
                     setExercisePicker({ mode: 'add' });
                     setSwapQuery('');
@@ -1105,7 +1112,14 @@ export default function LogWorkout({
         return item;
       });
 
-      const { items: computedItems, metrics } = computeSessionSummary(preparedItems);
+      const finishedAt = editingSession?.finishedAt || Date.now();
+      const startedAt = editingSession?.startedAt || sessionStartedAt || finishedAt;
+      const { items: computedItems, metrics } = computeSessionSummary(
+        preparedItems,
+        editingSession && (!editingSession.startedAt || !editingSession.finishedAt)
+          ? null
+          : { startedAt, finishedAt }
+      );
 
       // Persist any custom movements (not in built-in catalog) so they appear in future searches
       rememberCustomExercises(computedItems)
@@ -1132,6 +1146,8 @@ export default function LogWorkout({
           effortZone,
           notes: notes.trim(),
           photos,
+          startedAt: editingSession.startedAt || null,
+          finishedAt: editingSession.finishedAt || null,
           items: computedItems,
           metrics,
         });
@@ -1142,7 +1158,9 @@ export default function LogWorkout({
 
       const savedId = await db.sessions.add({
         localDate,
-        timestamp: Date.now(),
+        timestamp: finishedAt,
+        startedAt,
+        finishedAt,
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
         dayId: freestyleMode ? 'freestyle' : selectedDay.id,
@@ -2462,6 +2480,7 @@ export default function LogWorkout({
                 cancelUnfinishedWorkoutReminder();
                 setItems(createInitialItemsForDay(selectedDay, allSessions));
                 setNotes('');
+                setSessionStartedAt(Date.now());
                 setFocusedIndex(0);
                 setReopenedDoneRows({});
                 onNotify('Draft reset.');

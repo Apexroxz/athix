@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSessionComparison, computeMuscleSetLandmarks } from '../src/lib/analytics.js';
+import { buildSessionComparison, computeMuscleSetLandmarks, computeSessionSummary } from '../src/lib/analytics.js';
 import { parseHevyOrStrongCsv } from '../src/lib/csvImporter.js';
 
 test('computeMuscleSetLandmarks counts working sets per anatomical muscle group', () => {
@@ -17,11 +17,27 @@ test('computeMuscleSetLandmarks counts working sets per anatomical muscle group'
       ],
     },
   ];
-  const landmarks = Object.fromEntries(computeMuscleSetLandmarks(sessions).map((m) => [m.label, m.sets]));
+  const rawLandmarks = computeMuscleSetLandmarks(sessions);
+  const landmarks = Object.fromEntries(rawLandmarks.map((m) => [m.label, m.sets]));
   assert.equal(landmarks.Chest, 3);
-  assert.equal(landmarks.Back, 2);
+  assert.equal(landmarks.Shoulders, 1.5); // Bench helper
+  assert.equal(landmarks.Arms, 2.5); // Bench (1.5) + Row (1) helpers
+  assert.equal(landmarks.Back, 3); // Row (2) + RDL helper (1)
   assert.equal(landmarks.Quads, 2);
-  assert.equal(landmarks['Hamstrings & Glutes'], 2);
+  assert.equal(landmarks['Hamstrings & Glutes'], 3); // RDL (2) + Squat helper (1)
+  const chestEntry = rawLandmarks.find((m) => m.label === 'Chest');
+  assert.ok(chestEntry.exercises.some((e) => e.name.includes('Bench Press') && e.sets === 3));
+});
+
+test('computeSessionSummary uses real start/finish times and marks est. only when unknown', () => {
+  const items = [{ name: 'Barbell Bench Press', itemModality: 'weightlifting', sets: [{ weightKg: 60, reps: 8 }] }];
+  const realSummary = computeSessionSummary(items, { startedAt: 1000_000, finishedAt: 1000_000 + 32 * 60000 });
+  assert.equal(realSummary.metrics.totalDurationMin, 32);
+  assert.equal(realSummary.metrics.durationEstimated, false);
+
+  const estSummary = computeSessionSummary(items);
+  assert.equal(estSummary.metrics.durationEstimated, true);
+  assert.ok(estSummary.metrics.totalDurationMin > 0);
 });
 
 test('parseHevyOrStrongCsv imports FitNotes CSV with Weight Unit and Time clock', () => {
