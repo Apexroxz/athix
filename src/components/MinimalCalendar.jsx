@@ -179,8 +179,15 @@ export function ConsistencyStrip({ startStr, endStr, allSessions, selectedDate, 
   const sessionMap = useMemo(() => {
     const map = new Map();
     for (const s of allSessions || []) {
-      if (s.localDate >= startStr && s.localDate <= endStr && !map.has(s.localDate)) {
-        map.set(s.localDate, s.modality);
+      if (s.localDate >= startStr && s.localDate <= endStr) {
+        if (!map.has(s.localDate)) map.set(s.localDate, new Set());
+        const set = map.get(s.localDate);
+        const itemMods = (s.items || []).map((it) => it.itemModality).filter(Boolean);
+        if (itemMods.length > 0) {
+          itemMods.forEach((m) => set.add(m === 'hypertrophy' ? 'weightlifting' : m));
+        } else if (s.modality) {
+          set.add(s.modality === 'hypertrophy' ? 'weightlifting' : s.modality);
+        }
       }
     }
     return map;
@@ -192,20 +199,30 @@ export function ConsistencyStrip({ startStr, endStr, allSessions, selectedDate, 
     const end = parseLocalDate(endStr);
     while (cur <= end && list.length < 31) {
       const dateStr = toLocalDateString(cur);
+      const mods = sessionMap.has(dateStr) ? Array.from(sessionMap.get(dateStr)) : [];
       list.push({
         dateStr,
         label: cur.toLocaleDateString(undefined, { weekday: 'narrow' }),
         dayNum: cur.getDate(),
-        modality: sessionMap.get(dateStr) || null,
+        modalities: mods,
       });
       cur.setDate(cur.getDate() + 1);
     }
     return list;
   }, [startStr, endStr, sessionMap]);
 
-  const activeDays = days.filter((d) => d.modality).length;
+  const activeDays = days.filter((d) => d.modalities.length > 0).length;
   const isWeekly = days.length <= 7;
   const leadingEmptyCount = isWeekly ? 0 : (parseLocalDate(startStr).getDay() + 6) % 7;
+
+  const legendModalities = useMemo(() => {
+    const seen = new Set();
+    for (const d of days) {
+      for (const m of d.modalities) seen.add(m);
+    }
+    if (seen.size === 0) return ['weightlifting', 'boxing', 'crossfit', 'running'];
+    return Array.from(seen);
+  }, [days]);
 
   return (
     <div className="consistency-block">
@@ -225,26 +242,49 @@ export function ConsistencyStrip({ startStr, endStr, allSessions, selectedDate, 
         {!isWeekly &&
           Array.from({ length: leadingEmptyCount }, (_, i) => <div key={`pad-${i}`} />)}
         {days.map((d) => {
-          const color = d.modality ? getModalityMeta(d.modality).color : null;
           const isSelected = selectedDate === d.dateStr;
+          const modNames = d.modalities.map((m) => getModalityMeta(m).shortLabel).join(', ');
           return (
             <button
               key={d.dateStr}
               type="button"
               className={`dot-cell dot-btn ${isSelected ? 'selected' : ''}`}
               aria-pressed={isSelected}
-              aria-label={`${d.dateStr}${d.modality ? ` · ${d.modality}` : ' · Rest day'}`}
-              title={`${d.dateStr}${d.modality ? ` · ${d.modality}` : ''}`}
+              aria-label={`${d.dateStr}${modNames ? ` · ${modNames}` : ' · Rest day'}`}
+              title={`${d.dateStr}${modNames ? ` · ${modNames}` : ''}`}
               onClick={() => onSelectDate?.(isSelected ? null : d.dateStr)}
             >
               {isWeekly && <span className="dot-label">{d.label}</span>}
-              <span
-                className={`dot-pill ${d.modality ? 'filled' : ''}`}
-                style={color ? { background: color, borderColor: color } : undefined}
-              >
-                {d.dayNum}
+              <span className={`dot-pill ${d.modalities.length > 0 ? 'filled' : ''}`} style={{ flexDirection: 'column', gap: '2px' }}>
+                <span>{d.dayNum}</span>
+                {d.modalities.length > 0 && (
+                  <span style={{ display: 'inline-flex', gap: '2px', alignItems: 'center', justifyContent: 'center' }} aria-hidden="true">
+                    {d.modalities.slice(0, 4).map((m) => (
+                      <span
+                        key={m}
+                        style={{
+                          width: '5px',
+                          height: '5px',
+                          borderRadius: '999px',
+                          background: getModalityMeta(m).color,
+                        }}
+                      />
+                    ))}
+                  </span>
+                )}
               </span>
             </button>
+          );
+        })}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBlockStart: '0.65rem' }} aria-label="Discipline legend">
+        {legendModalities.map((m) => {
+          const meta = getModalityMeta(m);
+          return (
+            <span key={m} className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <span style={{ width: '7px', height: '7px', borderRadius: '999px', background: meta.color }} aria-hidden="true" />
+              {meta.shortLabel}
+            </span>
           );
         })}
       </div>

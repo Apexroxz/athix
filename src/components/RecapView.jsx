@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
@@ -24,6 +24,14 @@ export default function RecapView({
   const [offset, setOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(null);
   const [openPhotoSessions, setOpenPhotoSessions] = useState({});
+  const daySheetRef = useRef(null);
+
+  useEffect(() => {
+    const dlg = daySheetRef.current;
+    if (!dlg) return;
+    if (selectedDate && !dlg.open) dlg.showModal();
+    if (!selectedDate && dlg.open) dlg.close();
+  }, [selectedDate]);
 
   useEffect(() => {
     setSelectedDate(null);
@@ -218,114 +226,127 @@ export default function RecapView({
         onSelectDate={setSelectedDate}
       />
 
-      {selectedDate && (() => {
-        const daySessions = (allSessions || []).filter((s) => s.localDate === selectedDate);
-        return (
-          <div className="bento-card day-activity-card" role="region" aria-label={`Activity for ${selectedDate}`}>
-            <div className="day-activity-head">
-              <div>
-                <div className="small muted">Day Activity</div>
-                <strong style={{ fontSize: '0.98rem' }}>{formatFriendlyDate(selectedDate)} · {selectedDate}</strong>
+      <dialog
+        ref={daySheetRef}
+        className="app-dialog"
+        aria-label={selectedDate ? `Activity for ${selectedDate}` : 'Day Activity'}
+        onCancel={(e) => {
+          e.preventDefault();
+          setSelectedDate(null);
+        }}
+      >
+        {selectedDate && (() => {
+          const daySessions = (allSessions || []).filter((s) => s.localDate === selectedDate);
+          return (
+            <div>
+              <div className="dialog-header" style={{ marginBlockEnd: '0.65rem' }}>
+                <div>
+                  <div className="small muted">Day Activity</div>
+                  <strong style={{ fontSize: '0.98rem' }}>{formatFriendlyDate(selectedDate)} · {selectedDate}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Close day activity"
+                  onClick={() => setSelectedDate(null)}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Close day activity"
-                onClick={() => setSelectedDate(null)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
 
-            {daySessions.length === 0 ? (
-              <p className="small muted" style={{ marginBlockStart: '0.4rem' }}>
-                Rest day — no workout logged.
-              </p>
-            ) : (
-              <div className="day-activity-list">
-                {daySessions.map((s) => {
-                  const uniqueMods = new Set((s.items || []).map((it) => it.itemModality || s.modality).filter(Boolean));
-                  const modLabel = uniqueMods.size > 1 ? `Hybrid (${uniqueMods.size})` : getModalityMeta(s.modality).label;
-                  return (
-                    <div key={s.id} className="day-activity-session">
-                      <div className="day-activity-session-head">
-                        <div>
-                          <div style={{ fontWeight: 650 }}>{s.dayTitle}</div>
-                          <div className="small muted num">
-                            {modLabel} · Effort {computeSessionEffortScore(s)}/100
-                            {s.metrics?.totalVolumeKg > 0 ? ` · ${convertWeightFromKg(s.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}` : ''}
-                            {s.metrics?.totalDistanceKm > 0 ? ` · ${convertDistanceFromKm(s.metrics.totalDistanceKm, distUnit)} ${distUnit}` : ''}
-                            {s.metrics?.totalDurationMin > 0 ? ` · ${Math.round(s.metrics.totalDurationMin)}m` : ''}
-                          </div>
-                        </div>
-                        {onOpenSession && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => onOpenSession(s.id)}
-                          >
-                            Compare
-                            <ArrowRight size={14} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-
-                      <ul className="day-activity-items">
-                        {(s.items || []).filter((it) => !it.isWarmup).map((it, idx) => {
-                          const mod = it.itemModality || s.modality;
-                          let detail = '';
-                          if (mod === 'running' || mod === 'cardio') {
-                            detail = `${it.distanceKm ? `${convertDistanceFromKm(it.distanceKm, distUnit)} ${distUnit}` : ''}${it.paceSecPerKm ? ` @ ${formatSecondsToTime(Math.round(it.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit}` : it.durationMin ? ` · ${Math.round(it.durationMin)}m` : ''}`;
-                          } else if (mod === 'boxing' || mod === 'hiit') {
-                            detail = `${it.roundsCompleted || 0} rds (${it.durationMin || 0}m)`;
-                          } else if (mod === 'crossfit') {
-                            detail = `${it.scoreDisplay || 'Completed'} (${it.scaling || 'Rx'})`;
-                          } else if (mod === 'mobility') {
-                            detail = `${it.durationMin || 0} min`;
-                          } else if (it.isBodyweight && !it.volumeKg) {
-                            detail = `${it.totalReps || 0} reps`;
-                          } else {
-                            detail = `${convertWeightFromKg(it.topWeightKg || 0, weightUnit)} ${weightUnit} · ${it.sets?.length || 0} sets`;
-                          }
-                          return (
-                            <li key={it.id || idx} className="day-activity-item">
-                              <span>{it.name}</span>
-                              <span className="num muted">{detail}</span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                      {s.photos?.length > 0 && (
-                        <div style={{ marginBlockStart: '0.5rem' }}>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() =>
-                              setOpenPhotoSessions((p) => ({ ...p, [s.id]: !p[s.id] }))
-                            }
-                          >
-                            <Images size={14} weight="duotone" aria-hidden="true" />
-                            {openPhotoSessions[s.id] ? 'Hide Photos' : `View Photos (${s.photos.length})`}
-                          </button>
-                          {openPhotoSessions[s.id] && (
-                            <div className="session-photo-grid" style={{ marginBlockStart: '0.4rem' }}>
-                              {s.photos.map((ph) => (
-                                <div key={ph.id} className="session-photo-card">
-                                  <img src={ph.dataUrl} alt="Saved workout" />
-                                </div>
-                              ))}
+              {daySessions.length === 0 ? (
+                <p className="small muted" style={{ marginBlockStart: '0.4rem' }}>
+                  Rest day — no workout logged.
+                </p>
+              ) : (
+                <div className="day-activity-list">
+                  {daySessions.map((s) => {
+                    const uniqueMods = new Set((s.items || []).map((it) => it.itemModality || s.modality).filter(Boolean));
+                    const modLabel = uniqueMods.size > 1 ? `Hybrid (${uniqueMods.size})` : getModalityMeta(s.modality).label;
+                    return (
+                      <div key={s.id} className="day-activity-session">
+                        <div className="day-activity-session-head">
+                          <div>
+                            <div style={{ fontWeight: 650 }}>{s.dayTitle}</div>
+                            <div className="small muted num">
+                              {modLabel} · Effort {computeSessionEffortScore(s)}/100
+                              {s.metrics?.totalVolumeKg > 0 ? ` · ${convertWeightFromKg(s.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}` : ''}
+                              {s.metrics?.totalDistanceKm > 0 ? ` · ${convertDistanceFromKm(s.metrics.totalDistanceKm, distUnit)} ${distUnit}` : ''}
+                              {s.metrics?.totalDurationMin > 0 ? ` · ${Math.round(s.metrics.totalDurationMin)}m` : ''}
                             </div>
+                          </div>
+                          {onOpenSession && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                setSelectedDate(null);
+                                onOpenSession(s.id);
+                              }}
+                            >
+                              Compare
+                              <ArrowRight size={14} aria-hidden="true" />
+                            </button>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+
+                        <ul className="day-activity-items">
+                          {(s.items || []).filter((it) => !it.isWarmup).map((it, idx) => {
+                            const mod = it.itemModality || s.modality;
+                            let detail = '';
+                            if (mod === 'running' || mod === 'cardio') {
+                              detail = `${it.distanceKm ? `${convertDistanceFromKm(it.distanceKm, distUnit)} ${distUnit}` : ''}${it.paceSecPerKm ? ` @ ${formatSecondsToTime(Math.round(it.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1)))}/${distUnit}` : it.durationMin ? ` · ${Math.round(it.durationMin)}m` : ''}`;
+                            } else if (mod === 'boxing' || mod === 'hiit') {
+                              detail = `${it.roundsCompleted || 0} rds (${it.durationMin || 0}m)`;
+                            } else if (mod === 'crossfit') {
+                              detail = `${it.scoreDisplay || 'Completed'} (${it.scaling || 'Rx'})`;
+                            } else if (mod === 'mobility') {
+                              detail = `${it.durationMin || 0} min`;
+                            } else if (it.isBodyweight && !it.volumeKg) {
+                              detail = `${it.totalReps || 0} reps`;
+                            } else {
+                              detail = `${convertWeightFromKg(it.topWeightKg || 0, weightUnit)} ${weightUnit} · ${it.sets?.length || 0} sets`;
+                            }
+                            return (
+                              <li key={it.id || idx} className="day-activity-item">
+                                <span>{it.name}</span>
+                                <span className="num muted">{detail}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {s.photos?.length > 0 && (
+                          <div style={{ marginBlockStart: '0.5rem' }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() =>
+                                setOpenPhotoSessions((p) => ({ ...p, [s.id]: !p[s.id] }))
+                              }
+                            >
+                              <Images size={14} weight="duotone" aria-hidden="true" />
+                              {openPhotoSessions[s.id] ? 'Hide Photos' : `View Photos (${s.photos.length})`}
+                            </button>
+                            {openPhotoSessions[s.id] && (
+                              <div className="session-photo-grid" style={{ marginBlockStart: '0.4rem' }}>
+                                {s.photos.map((ph) => (
+                                  <div key={ph.id} className="session-photo-card">
+                                    <img src={ph.dataUrl} alt="Saved workout" />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </dialog>
 
       <div className="grid-2">
         <div className="bento-card">
