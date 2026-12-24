@@ -141,7 +141,7 @@ export function CalendarDialog({ open, value, allSessions, onSelect, onClose }) 
 
       <div className="cal-grid" role="grid" aria-label={monthTitle}>
         {WEEKDAYS.map((w, i) => (
-          <div key={i} className="cal-weekday">
+          <div key={`wd-${i}`} className="cal-weekday">
             {w}
           </div>
         ))}

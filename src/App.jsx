@@ -13,10 +13,9 @@ import {
 import { registerSW } from 'virtual:pwa-register';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { db, getSetting, loadUserMemory, setSetting } from './lib/db.js';
-import { setCustomExercises, setUserAliases } from './lib/exerciseCatalog.js';
-import LogWorkout from './components/LogWorkout.jsx';
-import AthleteOnboarding from './components/AthleteOnboarding.jsx';
 
+const LogWorkout = lazy(() => import('./components/LogWorkout.jsx'));
+const AthleteOnboarding = lazy(() => import('./components/AthleteOnboarding.jsx'));
 const ProgramStudio = lazy(() => import('./components/ProgramStudio.jsx'));
 const CompareAndGraphs = lazy(() => import('./components/CompareAndGraphs.jsx'));
 const RecapView = lazy(() => import('./components/RecapView.jsx'));
@@ -67,6 +66,9 @@ export default function App() {
       getSetting('athleteProfile', null),
       loadUserMemory(),
     ]);
+    // exerciseCatalog (and its bundled exercise DB) is only needed here for memory sync,
+    // so import it lazily to keep it out of the initial bundle.
+    const { setUserAliases, setCustomExercises } = await import('./lib/exerciseCatalog.js');
     setUserAliases(memory?.aliases || {});
     setCustomExercises(memory?.customExercises || []);
     setUserMemory(memory || { modalities: {}, aliases: {} });
@@ -86,6 +88,15 @@ export default function App() {
     } else {
       root.removeAttribute('data-theme');
     }
+
+    const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const syncThemeColor = () => {
+      const isDark = theme === 'dark' || (theme === 'system' && !!mediaQuery?.matches);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isDark ? '#0e1424' : '#eef0f5');
+    };
+    syncThemeColor();
+
     if (Capacitor.isNativePlatform()) {
       const style =
         theme === 'dark'
@@ -95,6 +106,12 @@ export default function App() {
           : SystemBarsStyle.Default;
       SystemBars.setStyle({ style }).catch(() => {});
     }
+
+    if (theme === 'system' && mediaQuery) {
+      mediaQuery.addEventListener('change', syncThemeColor);
+      return () => mediaQuery.removeEventListener('change', syncThemeColor);
+    }
+    return undefined;
   }, [theme]);
 
   // Hide mobile fixed bottom tabs while soft keyboard is open so inputs remain unobstructed.

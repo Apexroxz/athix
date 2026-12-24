@@ -14,14 +14,17 @@ test('Plan, Today, Logger & Compare full interactive flow with 0 console errors'
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(URL, { waitUntil: 'networkidle' });
 
-  // Complete onboarding if visible
-  const nameInput = page.getByLabel(/Name/i);
-  if (await nameInput.isVisible()) {
-    await nameInput.fill('Abhishek');
+  // Complete onboarding if visible (2-step wizard)
+  const continueBtn = page.getByRole('button', { name: 'Continue' });
+  const planTab = page.getByRole('tab', { name: 'Plan' });
+  await expect(continueBtn.or(planTab)).toBeVisible({ timeout: 15_000 });
+  if (await continueBtn.isVisible()) {
+    await page.getByLabel(/Name/i).fill('Abhishek');
     await page.getByLabel(/Weight/i).fill('75');
     await page.getByLabel(/Age/i).fill('25');
-    await page.getByRole('button', { name: 'Strength' }).click();
-    await page.getByRole('button', { name: /Save Profile|Start Training/i }).click();
+    // 'Strength' is selected by default; don't toggle it off.
+    await continueBtn.click();
+    await page.getByRole('button', { name: /& Start/i }).click();
   }
 
   // 1. Plan: Paste 2-day plan, auto-save (no Save plan button), edit in sheet, leave tab & come back
@@ -51,7 +54,8 @@ test('Plan, Today, Logger & Compare full interactive flow with 0 console errors'
   await expect(page.getByText('Saved')).toBeVisible();
 
   // Save version works without crashing
-  await page.getByRole('button', { name: 'Save version' }).click();
+  await page.getByRole('button', { name: /Plan Options & Versions/i }).click();
+  await page.getByRole('button', { name: /Save new version/i }).click();
 
   // 2. Today front screen: Start button, Quick Workout, Pick another day, This week
   await page.getByRole('tab', { name: 'Today' }).click();
@@ -69,9 +73,9 @@ test('Plan, Today, Logger & Compare full interactive flow with 0 console errors'
   await page.getByRole('button', { name: 'Skip movement' }).click();
   await expect(page.getByText('Skipped for this session')).toBeVisible();
 
-  // Log a set on next exercise and save
-  await page.getByRole('button', { name: 'Next' }).first().click();
-  await page.getByRole('button', { name: /Done · start rest/i }).click();
+  // Move to the next exercise tab, log a set, then save
+  await page.getByRole('button', { name: 'OHP', exact: true }).click();
+  await page.getByRole('button', { name: /Done · start rest/i }).first().click();
   await page.getByRole('button', { name: /Save & Compare/i }).click();
   const confirmPartial = page.getByRole('button', { name: /Save anyway|Save partial/i });
   if (await confirmPartial.isVisible()) await confirmPartial.click();

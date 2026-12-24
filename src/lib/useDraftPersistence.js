@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import { db, toLocalDateString } from './db.js';
+import { isItemCompleted } from './sessionModel.js';
+
+/**
+ * In-progress workout draft detection + autosave.
+ * Extracted verbatim from LogWorkout so draft concerns live in one place.
+ */
+export function useDraftPersistence({
+  editingSession,
+  freestyleMode,
+  selectedDay,
+  activeProgram,
+  sessionStarted,
+  draftKey,
+  items,
+  notes,
+  photos,
+  status,
+  effortZone,
+  sessionStartedAt,
+}) {
+  const [hasDraftEdits, setHasDraftEdits] = useState(false);
+  const [resumeDraftInfo, setResumeDraftInfo] = useState(null);
+  const draftSaveTimerRef = useRef(null);
+  const skipDraftSaveRef = useRef(false);
+
+  // Detect today's touched draft so the UI can offer to resume it.
+  useEffect(() => {
+    let cancelled = false;
+    if (editingSession || sessionStarted || freestyleMode) return undefined;
+    (async () => {
+      const todayStr = toLocalDateString(new Date());
+      const keysToCheck = [
+        `draft-freestyle-${todayStr}`,
+        ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${todayStr}`),
+      ];
+      for (const k of keysToCheck) {
+        const d = await db.drafts.get(k).catch(() => null);
+        const hasTouched =
+          Boolean(d?.data?.hasEdits) ||
+          d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
+        if (!cancelled && hasTouched) {
+          const isFreestyle = k.startsWith('draft-freestyle-');
+          const matchedDay = !isFreestyle && activeProgram
+            ? (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k)
+            : null;
+          const draftItems = d?.data?.items || [];
+          const doneCnt = draftItems.filter((it) => isItemCompleted(it, matchedDay?.modality || 'weightlifting')).length;
+          setResumeDraftInfo({
+            key: k,
+            isFreestyle,
+            dayId: matchedDay?.id || null,
+            title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || 'Workout'),
+            doneCount: doneCnt,
+            totalCount: draftItems.length,
+          });
+          return;
+        }
+      }
+      if (!cancelled) setResumeDraftInfo(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProgram?.id, sessionStarted, freestyleMode, editingSession]);
+
+  // Debounced autosave of the active draft, flushed when the tab hides.
+  useEffect(() => {
+    if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
+    const flushDraft = () => {
+      if (!skipDraftSaveRef.current) {
+        db.drafts.put({
+          key: draftKey,
+          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt, hasEdits: hasDraftEdits },
+          updatedAt: Date.now(),
+        });
+      }
+    };
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = setTimeout(flushDraft, 250);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushDraft);
+    };
+  }, [draftKey, items, notes, photos, status, effortZone, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
+
+  return { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef };
+}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import '../lib/chartSetup.js';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
@@ -587,8 +588,8 @@ export default function RecapView({
           </button>
           {showPrVault && (
             <div className="pr-vault-grid" style={{ marginBlockStart: '0.65rem' }}>
-              {prVault.map((pr, idx) => (
-                <div key={idx} className="pr-vault-item">
+              {prVault.map((pr) => (
+                <div key={pr.name} className="pr-vault-item">
                   <div className="small" style={{ fontWeight: 700, lineHeight: 1.25 }}>
                     {getShortExerciseName(pr.name)}
                   </div>

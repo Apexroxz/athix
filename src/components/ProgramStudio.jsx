@@ -79,6 +79,7 @@ export default function ProgramStudio({
   const planOptionsRef = useRef(null);
   const longPressTimerRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
+  const pendingAutoSaveRef = useRef(null);
   const skipNextAutoSaveRef = useRef(true);
   const [expandedDayIdx, setExpandedDayIdx] = useState(0);
   const [editingDayId, setEditingDayId] = useState(null);
@@ -160,18 +161,20 @@ export default function ProgramStudio({
     }
   }, [activeProgram, programName, days, rawText]);
 
-  // Auto-save every plan change to IndexedDB and show "Saved"
+  // Auto-save every plan change to IndexedDB and show "Saved" (debounced).
   useEffect(() => {
     if (skipNextAutoSaveRef.current) {
       skipNextAutoSaveRef.current = false;
       return undefined;
     }
     const nonEmptyDays = days.filter((d) => d.items && d.items.length > 0);
-    if (!nonEmptyDays.length || !programName.trim()) return undefined;
+    if (!nonEmptyDays.length || !programName.trim()) {
+      pendingAutoSaveRef.current = null;
+      return undefined;
+    }
     // Only auto-create when user has already populated builder days; if activeProgram exists, auto-update in place
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setSaveBadge('Saving...');
-    const saveNow = async () => {
+    pendingAutoSaveRef.current = async () => {
       try {
         const payload = {
           name: programName.trim() || 'My Training Plan',
@@ -195,15 +198,33 @@ export default function ProgramStudio({
         setSaveBadge('');
       }
     };
-    autoSaveTimerRef.current = setTimeout(saveNow, 150);
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      pendingAutoSaveRef.current?.();
+    }, 150);
+    // Only clear the pending timer here — never save on cleanup. Saving in the
+    // cleanup fired with the previous render's stale days and raced the next
+    // scheduled save, creating duplicate program versions on every edit.
     return () => {
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = null;
-        saveNow();
       }
     };
   }, [days, programName]);
+
+  // Flush any pending debounced save exactly once when the Studio unmounts.
+  useEffect(
+    () => () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+        pendingAutoSaveRef.current?.();
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const dlg = pickerDialogRef.current;

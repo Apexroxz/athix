@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import '../lib/chartSetup.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
 import { buildSessionComparison, computeSessionEffortScore, getMovementTimeline } from '../lib/analytics.js';
@@ -421,7 +422,7 @@ export default function CompareAndGraphs({
           const isSameDelta = !row.isImproved && !row.isDeclined;
 
           return (
-            <div key={i}>
+            <div key={`${row.name}-${i}`}>
               {showGroupHead && (
                 <div className="discipline-group-head">
                   <span>{row.disciplineLabel}</span>

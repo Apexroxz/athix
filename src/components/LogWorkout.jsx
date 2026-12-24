@@ -2,14 +2,11 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets, getNextUnfinishedSetIndex, getSoundEnabled, triggerHaptic } from '../lib/gymUtilities.js';
+import { generateWarmupSets, getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import {
-  cancelRestNotification,
   cancelUnfinishedWorkoutReminder,
   hideActiveSessionNotification,
-  scheduleRestNotification,
   scheduleUnfinishedWorkoutReminder,
-  showActiveSessionNotification,
 } from '../lib/notifications.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
@@ -26,254 +23,31 @@ import {
 import { parseCrossFitScore, parseRawSetsInput, parseWorkoutPlan } from '../lib/workoutParser.js';
 import { getExerciseSubstitutes, getFocusStarterLifts, getShortExerciseName, searchExerciseCatalog, resolveMovementName } from '../lib/exerciseCatalog.js';
 import { computeOverloadSuggestion } from '../lib/gymClassifier.js';
-
-const LIFTING_MODS = ['weightlifting', 'hypertrophy', 'calisthenics'];
-
-function getExerciseTabLabel(name) {
-  const short = getShortExerciseName(name);
-  const tabMap = {
-    'Bench Press': 'Bench',
-    'Overhead Press': 'OHP',
-    'Incline Dumbbell Press': 'Incline',
-    'Barbell Incline Bench Press - Medium Grip': 'Incline',
-    'Romanian Deadlift': 'RDL',
-    'Barbell Deadlift': 'Deadlift',
-    'Barbell Squat': 'Squat',
-    'Lat Pulldown': 'Pulldown',
-    'Triceps Pushdown': 'Pushdown',
-    'Dumbbell Bicep Curl': 'Curl',
-  };
-  return tabMap[short] || short;
-}
-
-function isLiftingItem(item, fallbackModality) {
-  return LIFTING_MODS.includes(item.itemModality || fallbackModality);
-}
-
-function isItemCompleted(item, fallbackModality) {
-  if (item?.skipped) return true;
-  if (isLiftingItem(item, fallbackModality)) {
-    return Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every((s) => s.done);
-  }
-  return Boolean(item.completed);
-}
-
-function getSortedCompletedSessions(allSessions) {
-  return [...allSessions]
-    .filter((s) => s.status === 'completed')
-    .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
-}
-
-function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
-  const mod = item.itemModality || fallbackModality || 'weightlifting';
-  let prevMatch = null;
-  for (const ps of sortedPrev) {
-    const hit = (ps.items || []).find(
-      (p) => (p.canonicalId && p.canonicalId === item.canonicalId) || p.name?.toLowerCase() === item.name?.toLowerCase()
-    );
-    if (hit) {
-      prevMatch = { ...hit, prevDate: ps.localDate };
-      break;
-    }
-  }
-
-  if (LIFTING_MODS.includes(mod)) {
-    const defaultWeightKg = item.targetWeightKg ?? prevMatch?.topWeightKg ?? 0;
-    const defaultSets = Array.from({ length: item.targetSets || 3 }, (_, idx) => {
-      const schemeReps = Array.isArray(item.targetRepScheme) ? item.targetRepScheme[idx] : undefined;
-      return {
-        weightKg: prevMatch?.sets?.[idx]?.weightKg ?? defaultWeightKg,
-        reps: prevMatch?.sets?.[idx]?.reps ?? schemeReps ?? item.targetReps ?? 8,
-        isWarmup: Boolean(item.isWarmup || prevMatch?.sets?.[idx]?.isWarmup),
-        done: false,
-      };
-    });
-    return {
-      ...item,
-      itemModality: mod,
-      sets: defaultSets,
-      rawQuickInput: '',
-      touched: false,
-      completed: false,
-      prevMatch,
-    };
-  }
-
-  if (mod === 'boxing' || mod === 'hiit') {
-    return {
-      ...item,
-      itemModality: mod,
-      roundsCompleted: prevMatch?.roundsCompleted ?? item.rounds ?? 6,
-      durationMin: prevMatch?.durationMin ?? (item.rounds || 6) * (item.roundMin || 3),
-      rpe: prevMatch?.rpe ?? 7,
-      touched: false,
-      completed: false,
-      prevMatch,
-    };
-  }
-
-  if (mod === 'running' || mod === 'cardio') {
-    return {
-      ...item,
-      itemModality: mod,
-      distanceKm: mod === 'running' ? (item.targetDistanceKm ?? prevMatch?.distanceKm ?? 5) : (item.targetDistanceKm ?? null),
-      durationInput: prevMatch?.durationSec
-        ? formatSecondsToTime(prevMatch.durationSec)
-        : item.targetDurationInput || formatSecondsToTime(item.targetDurationSec ?? Math.round((item.targetDurationMin || 25) * 60)),
-      touched: false,
-      completed: false,
-      prevMatch,
-    };
-  }
-
-  if (mod === 'crossfit') {
-    return {
-      ...item,
-      itemModality: mod,
-      scoreInput: prevMatch?.scoreDisplay || '',
-      scaling: prevMatch?.scaling || 'Rx',
-      touched: false,
-      completed: false,
-      prevMatch,
-    };
-  }
-
-  return {
-    ...item,
-    itemModality: mod,
-    durationMin: prevMatch?.durationMin ?? item.targetDurationMin ?? 15,
-    touched: false,
-    completed: false,
-    prevMatch,
-  };
-}
-
-function createInitialItemsForDay(day, allSessions) {
-  const sortedPrev = getSortedCompletedSessions(allSessions);
-  return (day?.items || []).map((item) => buildInitialLoggedItem(item, day.modality, sortedPrev));
-}
-
-function getSharedAudioContext(ref) {
-  if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return null;
-  if (!ref.current) {
-    ref.current = new Ctx();
-  }
-  if (ref.current.state === 'suspended') {
-    ref.current.resume().catch(() => {});
-  }
-  return ref.current;
-}
-
-function playRestCompleteChime(audioCtxRef) {
-  if (!getSoundEnabled()) return;
-  try {
-    const ctx = getSharedAudioContext(audioCtxRef);
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const freqs = [528, 660];
-    freqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.2);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.22);
-    });
-  } catch {
-    // AudioContext blocked or unsupported
-  }
-}
-
-/**
- * Number input that keeps in-progress text (including empty string) while typing so "0" does not snap back.
- */
-function NumericDraftInput({
-  value,
-  onCommit,
-  className,
-  id,
-  step,
-  min,
-  max,
-  inputMode = 'decimal',
-  'aria-label': ariaLabel,
-}) {
-  const [draft, setDraft] = useState(() => (value === 0 || Number.isFinite(value) ? String(value) : ''));
-  const focusedRef = useRef(false);
-
-  useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(value === 0 || Number.isFinite(value) ? String(value) : '');
-    }
-  }, [value]);
-
-  return (
-    <input
-      id={id}
-      type="number"
-      inputMode={inputMode}
-      step={step}
-      min={min}
-      max={max}
-      className={className}
-      aria-label={ariaLabel}
-      value={draft}
-      onFocus={(e) => {
-        focusedRef.current = true;
-        if (draft === '0') {
-          e.target.select();
-        }
-      }}
-      onChange={(e) => {
-        const next = e.target.value;
-        setDraft(next);
-        if (next.trim() !== '') {
-          const parsed = Number(next);
-          if (Number.isFinite(parsed)) {
-            onCommit(parsed);
-          }
-        }
-      }}
-      onBlur={() => {
-        focusedRef.current = false;
-        const trimmed = draft.trim();
-        if (trimmed === '' || !Number.isFinite(Number(trimmed))) {
-          setDraft('0');
-          onCommit(0);
-        } else {
-          const normalized = Number(trimmed);
-          setDraft(String(normalized));
-          onCommit(normalized);
-        }
-      }}
-    />
-  );
-}
-
-function hydrateItemsFromSession(session, weightUnit) {
-  return (session.items || []).map((item) => {
-    const sets = (item.sets || []).map((s) => ({ ...s, done: true }));
-    const rawQuickInput = sets.length
-      ? sets.map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg || 0, weightUnit)}x${s.reps}`)).join(', ')
-      : '';
-    return {
-      ...item,
-      sets,
-      rawQuickInput,
-      scoreInput: item.scoreDisplay || '',
-      durationInput: item.durationSec ? formatSecondsToTime(item.durationSec) : item.durationInput || '',
-      touched: true,
-      completed: true,
-    };
-  });
-}
+import { playRestCompleteChime } from '../lib/restAudio.js';
+import {
+  LIFTING_MODS,
+  buildInitialLoggedItem,
+  createInitialItemsForDay,
+  getExerciseTabLabel,
+  getSortedCompletedSessions,
+  hydrateItemsFromSession,
+  isItemCompleted,
+  isLiftingItem,
+} from '../lib/sessionModel.js';
+import NumericDraftInput from './NumericDraftInput.jsx';
+import ExerciseFocusCard from './ExerciseFocusCard.jsx';
+import ForTimeDialog from './ForTimeDialog.jsx';
+import PartialSaveDialog from './PartialSaveDialog.jsx';
+import NoteSheetDialog from './NoteSheetDialog.jsx';
+import KeypadDialog from './KeypadDialog.jsx';
+import ExercisePickerDialog from './ExercisePickerDialog.jsx';
+import ActionSheetDialog from './ActionSheetDialog.jsx';
+import SessionToolsDialog from './SessionToolsDialog.jsx';
+import { useSessionClock } from '../lib/useSessionClock.js';
+import { useRestTimer } from '../lib/useRestTimer.js';
+import { useDraftPersistence } from '../lib/useDraftPersistence.js';
+import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
+import { useActiveSessionNotification } from '../lib/useActiveSessionNotification.js';
 
 export default function LogWorkout({
   activeProgram,
@@ -295,6 +69,10 @@ export default function LogWorkout({
   const days = activeProgram?.days || [];
   const [selectedDayId, setSelectedDayId] = useState(days[0]?.id || '');
   const [freestyleMode, setFreestyleMode] = useState(false);
+  const selectedDay = useMemo(
+    () => (freestyleMode ? null : days.find((d) => d.id === selectedDayId) || days[0]),
+    [freestyleMode, days, selectedDayId]
+  );
   const [sessionStarted, setSessionStarted] = useState(false);
   const [localDate, setLocalDate] = useState(() => toLocalDateString(new Date()));
   const [status, setStatus] = useState('completed');
@@ -325,35 +103,12 @@ export default function LogWorkout({
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [activeSetIndex, setActiveSetIndex] = useState(0);
   const [showAllExercises, setShowAllExercises] = useState(false);
-  const [hasDraftEdits, setHasDraftEdits] = useState(false);
-  const [resumeDraftInfo, setResumeDraftInfo] = useState(null);
   const [selectedWeekDate, setSelectedWeekDate] = useState(null);
   const [items, setItems] = useState([]);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Timestamp-based Rest timer (persisted across tab switches) & Screen Wake Lock
-  const [restPresetSec, setRestPresetSec] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('athix_rest_preset_sec'));
-      return Number.isFinite(saved) && saved > 0 ? saved : 90;
-    } catch {
-      return 90;
-    }
-  });
-  const [restEndsAt, setRestEndsAt] = useState(() => {
-    try {
-      const saved = Number(localStorage.getItem('athix_rest_ends_at'));
-      return Number.isFinite(saved) && saved > Date.now() ? saved : null;
-    } catch {
-      return null;
-    }
-  });
-  const [restSecondsLeft, setRestSecondsLeft] = useState(0);
-  const [sessionStartedAt, setSessionStartedAt] = useState(() => editingSession?.startedAt || Date.now());
-  const [sessionElapsedSec, setSessionElapsedSec] = useState(0);
-  const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', round, totalRounds, workSec, restSec, phase, phaseEndsAt, secLeft } | { type: 'wod', startedAt, elapsedSec }
   const [showTimerPresets, setShowTimerPresets] = useState(false);
   const [restSoundEnabled, setRestSoundEnabled] = useState(true);
   const restSoundEnabledRef = useRef(true);
@@ -361,14 +116,43 @@ export default function LogWorkout({
   const audioCtxRef = useRef(null);
   const exerciseRefs = useRef([]);
 
+  // Session/WOD clock + timestamp-based rest timer (persisted across tab switches)
+  const { sessionStartedAt, setSessionStartedAt, sessionElapsedSec, clockMode, setClockMode } = useSessionClock({
+    editingSession,
+    sessionStarted,
+    freestyleMode,
+    restSoundEnabledRef,
+    audioCtxRef,
+    onNotify,
+  });
+  const { restPresetSec, setRestPresetSec, restSecondsLeft, startRestTimer } = useRestTimer({
+    setClockMode,
+    restSoundEnabledRef,
+    audioCtxRef,
+  });
+
   const swapDialogRef = useRef(null);
-  const draftSaveTimerRef = useRef(null);
-  const skipDraftSaveRef = useRef(false);
   const draftKey = freestyleMode
     ? `draft-freestyle-${localDate}`
     : activeProgram
     ? `draft-${activeProgram.id}-${selectedDayId}-${localDate}`
     : `draft-none-${localDate}`;
+
+  // In-progress draft detection + autosave (persisted across reloads/tab hides)
+  const { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef } = useDraftPersistence({
+    editingSession,
+    freestyleMode,
+    selectedDay,
+    activeProgram,
+    sessionStarted,
+    draftKey,
+    items,
+    notes,
+    photos,
+    status,
+    effortZone,
+    sessionStartedAt,
+  });
 
   useEffect(() => {
     getSetting('restSound', true).then((val) => setRestSoundEnabled(val !== false)).catch(() => {});
@@ -383,31 +167,6 @@ export default function LogWorkout({
   }, [editingSession, freestyleMode, sessionStarted]);
 
   useEffect(() => {
-    if (editingSession || !(sessionStarted || freestyleMode)) {
-      setSessionElapsedSec(0);
-      hideActiveSessionNotification();
-      return undefined;
-    }
-    const updateElapsed = () => {
-      setSessionElapsedSec(Math.max(0, Math.floor((Date.now() - (sessionStartedAt || Date.now())) / 1000)));
-    };
-    updateElapsed();
-    const id = setInterval(updateElapsed, 1000);
-    return () => clearInterval(id);
-  }, [editingSession, sessionStarted, freestyleMode, sessionStartedAt]);
-
-  useEffect(() => {
-    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0) return;
-    const doneCnt = items.filter((it) => isItemCompleted(it, displayModality)).length;
-    const nextIt = items.find((it) => !isItemCompleted(it, displayModality));
-    const title = freestyleMode ? 'Quick Workout' : (selectedDay?.title || 'Workout');
-    const body = nextIt
-      ? `${doneCnt}/${items.length} done · Next: ${getShortExerciseName(nextIt.name)}`
-      : `${doneCnt}/${items.length} done · Ready to save`;
-    showActiveSessionNotification({ title, body, startedAt: sessionStartedAt });
-  }, [editingSession, sessionStarted, freestyleMode, items, selectedDay?.title, sessionStartedAt]);
-
-  useEffect(() => {
     if (quickStartNonce > 0) {
       setFreestyleMode(true);
       setSessionStartedAt(Date.now());
@@ -416,102 +175,6 @@ export default function LogWorkout({
       setSwapQuery('');
     }
   }, [quickStartNonce]);
-
-  function startRestTimer(seconds, nextInfo = null) {
-    if (!seconds || seconds <= 0) {
-      setRestEndsAt(null);
-      setRestSecondsLeft(0);
-      try {
-        localStorage.removeItem('athix_rest_ends_at');
-      } catch {
-        // ignore
-      }
-      cancelRestNotification();
-      return;
-    }
-    setClockMode(null);
-    if (restSoundEnabledRef.current) {
-      try {
-        getSharedAudioContext(audioCtxRef);
-      } catch {
-        // ignore audio unlock error
-      }
-      scheduleRestNotification(seconds, nextInfo?.exerciseName || '', nextInfo?.setNumber || 1);
-    }
-    const endsAt = Date.now() + seconds * 1000;
-    try {
-      localStorage.setItem('athix_rest_ends_at', String(endsAt));
-      localStorage.setItem('athix_rest_preset_sec', String(restPresetSec));
-    } catch {
-      // ignore
-    }
-    setRestEndsAt(endsAt);
-    setRestSecondsLeft(seconds);
-  }
-
-  useEffect(() => {
-    if (!clockMode) return undefined;
-    const tickClock = () => {
-      setClockMode((prev) => {
-        if (!prev) return null;
-        if (prev.type === 'wod') {
-          return { ...prev, elapsedSec: Math.max(0, Math.floor((Date.now() - prev.startedAt) / 1000)) };
-        }
-        const rem = Math.max(0, Math.ceil((prev.phaseEndsAt - Date.now()) / 1000));
-        if (rem > 0) return { ...prev, secLeft: rem };
-        if (restSoundEnabledRef.current) playRestCompleteChime(audioCtxRef);
-        if (prev.phase === 'work') {
-          return {
-            ...prev,
-            phase: 'rest',
-            phaseEndsAt: Date.now() + prev.restSec * 1000,
-            secLeft: prev.restSec,
-          };
-        }
-        if (prev.round >= prev.totalRounds) {
-          onNotify('All rounds complete!');
-          return null;
-        }
-        return {
-          ...prev,
-          round: prev.round + 1,
-          phase: 'work',
-          phaseEndsAt: Date.now() + prev.workSec * 1000,
-          secLeft: prev.workSec,
-        };
-      });
-    };
-    const id = setInterval(tickClock, 500);
-    return () => clearInterval(id);
-  }, [clockMode?.type]);
-
-  useEffect(() => {
-    if (!restEndsAt) {
-      setRestSecondsLeft(0);
-      return;
-    }
-    const syncTimer = () => {
-      const remaining = Math.ceil((restEndsAt - Date.now()) / 1000);
-      if (remaining <= 0) {
-        setRestEndsAt(null);
-        setRestSecondsLeft(0);
-        cancelRestNotification();
-        triggerHaptic('restOver');
-        if (restSoundEnabledRef.current) {
-          playRestCompleteChime(audioCtxRef);
-        }
-      } else {
-        setRestSecondsLeft(remaining);
-      }
-    };
-    syncTimer();
-    const id = setInterval(syncTimer, 250);
-    document.addEventListener('visibilitychange', syncTimer);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', syncTimer);
-    };
-  }, [restEndsAt]);
 
   useEffect(() => {
     if (editingSession) {
@@ -532,11 +195,6 @@ export default function LogWorkout({
       setSelectedDayId(days[0].id);
     }
   }, [editingSession, days, selectedDayId, weightUnit]);
-
-  const selectedDay = useMemo(
-    () => (freestyleMode ? null : days.find((d) => d.id === selectedDayId) || days[0]),
-    [freestyleMode, days, selectedDayId]
-  );
 
   useEffect(() => {
     if (editingSession) return;
@@ -599,76 +257,7 @@ export default function LogWorkout({
     };
   }, [draftKey, selectedDay, freestyleMode, editingSession]);
 
-  useEffect(() => {
-    const dlg = noteSheetRef.current;
-    if (!dlg) return;
-    if (noteSheetIndex !== null && !dlg.open) dlg.showModal();
-    if (noteSheetIndex === null && dlg.open) dlg.close();
-  }, [noteSheetIndex]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (editingSession || sessionStarted || freestyleMode) return undefined;
-    (async () => {
-      const todayStr = toLocalDateString(new Date());
-      const keysToCheck = [
-        `draft-freestyle-${todayStr}`,
-        ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${todayStr}`),
-      ];
-      for (const k of keysToCheck) {
-        const d = await db.drafts.get(k).catch(() => null);
-        const hasTouched =
-          Boolean(d?.data?.hasEdits) ||
-          d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
-        if (!cancelled && hasTouched) {
-          const isFreestyle = k.startsWith('draft-freestyle-');
-          const matchedDay = !isFreestyle && activeProgram
-            ? (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k)
-            : null;
-          const draftItems = d?.data?.items || [];
-          const doneCnt = draftItems.filter((it) => isItemCompleted(it, matchedDay?.modality || 'weightlifting')).length;
-          setResumeDraftInfo({
-            key: k,
-            isFreestyle,
-            dayId: matchedDay?.id || null,
-            title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || 'Workout'),
-            doneCount: doneCnt,
-            totalCount: draftItems.length,
-          });
-          return;
-        }
-      }
-      if (!cancelled) setResumeDraftInfo(null);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProgram?.id, sessionStarted, freestyleMode, editingSession]);
-
-  useEffect(() => {
-    if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
-    const flushDraft = () => {
-      if (!skipDraftSaveRef.current) {
-        db.drafts.put({
-          key: draftKey,
-          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt, hasEdits: hasDraftEdits },
-          updatedAt: Date.now(),
-        });
-      }
-    };
-    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = setTimeout(flushDraft, 250);
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') flushDraft();
-    };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flushDraft);
-    return () => {
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flushDraft);
-    };
-  }, [draftKey, items, notes, photos, status, effortZone, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
+  useDialogOpenSync(noteSheetRef, noteSheetIndex !== null);
 
   useEffect(() => {
     const dlg = swapDialogRef.current;
@@ -680,40 +269,11 @@ export default function LogWorkout({
     }
   }, [exercisePicker]);
 
-  useEffect(() => {
-    const dlg = actionSheetRef.current;
-    if (!dlg) return;
-    if (actionSheetIndex !== null && !dlg.open) dlg.showModal();
-    if (actionSheetIndex === null && dlg.open) dlg.close();
-  }, [actionSheetIndex]);
-
-  useEffect(() => {
-    const dlg = sessionMenuRef.current;
-    if (!dlg) return;
-    if (sessionMenuOpen && !dlg.open) dlg.showModal();
-    if (!sessionMenuOpen && dlg.open) dlg.close();
-  }, [sessionMenuOpen]);
-
-  useEffect(() => {
-    const dlg = keypadDialogRef.current;
-    if (!dlg) return;
-    if (keypadTarget !== null && !dlg.open) dlg.showModal();
-    if (keypadTarget === null && dlg.open) dlg.close();
-  }, [keypadTarget]);
-
-  useEffect(() => {
-    const dlg = partialSaveDialogRef.current;
-    if (!dlg) return;
-    if (partialSavePrompt !== null && !dlg.open) dlg.showModal();
-    if (partialSavePrompt === null && dlg.open) dlg.close();
-  }, [partialSavePrompt]);
-
-  useEffect(() => {
-    const dlg = forTimeDialogRef.current;
-    if (!dlg) return;
-    if (forTimePrompt !== null && !dlg.open) dlg.showModal();
-    if (forTimePrompt === null && dlg.open) dlg.close();
-  }, [forTimePrompt]);
+  useDialogOpenSync(actionSheetRef, actionSheetIndex !== null);
+  useDialogOpenSync(sessionMenuRef, sessionMenuOpen);
+  useDialogOpenSync(keypadDialogRef, keypadTarget !== null);
+  useDialogOpenSync(partialSaveDialogRef, partialSavePrompt !== null);
+  useDialogOpenSync(forTimeDialogRef, forTimePrompt !== null);
 
   const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
   const recentPickerLifts = useMemo(() => {
@@ -786,6 +346,19 @@ export default function LogWorkout({
       setFreestyleMode(false);
     }
   }, [activeProgram, editingSession, allSessions.length, items.length, exercisePicker]);
+
+  const displayModality = editingSession?.modality || (freestyleMode ? (items[0]?.itemModality || 'weightlifting') : selectedDay?.modality);
+
+  // Keep the OS/browser "active session" notification in sync with progress.
+  useActiveSessionNotification({
+    editingSession,
+    sessionStarted,
+    freestyleMode,
+    items,
+    selectedDayTitle: selectedDay?.title,
+    displayModality,
+    sessionStartedAt,
+  });
 
   if (!editingSession && !freestyleMode && (!activeProgram || days.length === 0)) {
     return (
@@ -1026,7 +599,6 @@ export default function LogWorkout({
     : freestyleMode
     ? 'Quick Workout'
     : selectedDay?.title;
-  const displayModality = editingSession?.modality || (freestyleMode ? (items[0]?.itemModality || 'weightlifting') : selectedDay?.modality);
   const dayMeta = getModalityMeta(displayModality);
 
   function advanceFocusIfDone(nextItems, changedIdx) {
@@ -1546,320 +1118,30 @@ export default function LogWorkout({
         </div>
       )}
 
-      {!showAllExercises && items[focusedIndex] && LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality) ? (() => {
-        const activeItem = items[focusedIndex];
-        const setsArr = activeItem.sets || [];
-        const safeSetIdx = Math.min(activeSetIndex, Math.max(0, setsArr.length - 1));
-        const currSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8, done: false };
-        const dispWeight = convertWeightFromKg(currSet.weightKg || 0, weightUnit);
-        const prev = activeItem.prevMatch;
-        const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
-        const lastHint = lastSet
-          ? `last time ${activeItem.isBodyweight ? '' : `${convertWeightFromKg(lastSet.weightKg || 0, weightUnit)} ${weightUnit} × `}${lastSet.reps}`
-          : 'first session';
-
-        const adjustWeight = (delta) => {
-          const nextDisp = Math.max(0, Number((dispWeight + delta).toFixed(1)));
-          const nextKg = convertWeightToKg(nextDisp, weightUnit);
-          const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, weightKg: nextKg, edited: true } : s));
-          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-        };
-
-        const adjustReps = (delta) => {
-          const nextReps = Math.max(0, (Number(currSet.reps) || 0) + delta);
-          const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, reps: nextReps, edited: true } : s));
-          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-        };
-
-        return (
-          <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
-                    {getShortExerciseName(activeItem.name)}
-                  </div>
-                  {activeItem.supersetGroup && (
-                    <span className="pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
-                      SS {activeItem.supersetGroup}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-label={`Options for ${getShortExerciseName(activeItem.name)}`}
-                  onClick={() => setActionSheetIndex(focusedIndex)}
-                >
-                  Options
-                </button>
-              </div>
-              <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
-                {activeItem.skipped ? (
-                  'Skipped'
-                ) : (
-                  <>
-                    Set {safeSetIdx + 1} of {setsArr.length}
-                    {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
-                    {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
-                    {` · ${lastHint}`}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {activeItem.skipped ? (
-              <div className="bento-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
-                <span className="muted">Skipped for this session</span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => updateItem(focusedIndex, { skipped: false, touched: true })}
-                >
-                  Unskip
-                </button>
-              </div>
-            ) : (
-              <>
-
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} role="group" aria-label="Set progress">
-              {setsArr.map((s, si) => (
-                <button
-                  key={si}
-                  type="button"
-                  aria-label={`Select set ${si + 1}`}
-                  onClick={() => setActiveSetIndex(si)}
-                  style={{
-                    flex: 1,
-                    height: '8px',
-                    minBlockSize: '8px',
-                    padding: 0,
-                    border: 0,
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    background: s.done ? '#157A4B' : si === safeSetIdx ? '#2F5BFF' : '#D8DDE9',
-                  }}
-                />
-              ))}
-            </div>
-
-            {!activeItem.isBodyweight && (
-              <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
-                <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
-                  {activeItem.isAddedWeight
-                    ? `Added weight, ${weightUnit} (tap number to type)`
-                    : activeItem.targetPercent != null
-                    ? `Weight, ${weightUnit} · Target ${activeItem.targetPercent}%`
-                    : `Weight, ${weightUnit} (tap number to type)`}
-                </div>
-                <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    aria-label="Decrease weight"
-                    onClick={() => {
-                      adjustWeight(-weightStep);
-                    }}
-                    style={{
-                      width: '54px',
-                      height: '54px',
-                      borderRadius: '14px',
-                      border: 0,
-                      background: 'var(--bg)',
-                      color: 'var(--text)',
-                      fontSize: '1.6rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      background: 'transparent',
-                      border: 0,
-                      textAlign: 'center',
-                      fontFamily: 'var(--font-display)',
-                      fontSize: '3.4rem',
-                      fontWeight: 700,
-                      lineHeight: 1,
-                      color: 'var(--text)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {activeItem.isAddedWeight && dispWeight > 0 ? `+${dispWeight}` : dispWeight}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Increase weight"
-                    onClick={() => {
-                      adjustWeight(weightStep);
-                    }}
-                    style={{
-                      width: '54px',
-                      height: '54px',
-                      borderRadius: '14px',
-                      border: 0,
-                      background: 'var(--bg)',
-                      color: 'var(--text)',
-                      fontSize: '1.6rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
-              <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
-                {activeItem.isTimedHold ? 'Hold (seconds)' : 'Reps'}
-              </div>
-              <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  aria-label="Decrease reps"
-                  onClick={() => {
-                    adjustReps(-1);
-                  }}
-                  style={{
-                    width: '54px',
-                    height: '54px',
-                    borderRadius: '14px',
-                    border: 0,
-                    background: 'var(--bg)',
-                    color: 'var(--text)',
-                    fontSize: '1.6rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    background: 'transparent',
-                    border: 0,
-                    textAlign: 'center',
-                    fontFamily: 'var(--font-display)',
-                    fontSize: '3.4rem',
-                    fontWeight: 700,
-                    lineHeight: 1,
-                    color: 'var(--text)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {activeItem.isTimedHold ? `${currSet.reps || 0}s` : currSet.reps || 0}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Increase reps"
-                  onClick={() => {
-                    adjustReps(1);
-                  }}
-                  style={{
-                    width: '54px',
-                    height: '54px',
-                    borderRadius: '14px',
-                    border: 0,
-                    background: 'var(--bg)',
-                    color: 'var(--text)',
-                    fontSize: '1.6rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className={`btn ${completedCount < items.length ? 'btn-primary' : ''}`}
-              style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
-              onClick={() => {
-                triggerHaptic('setDone');
-                const loggedSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8 };
-                const nextSets = setsArr.map((s, si) => {
-                  if (si === safeSetIdx) return { ...s, done: true };
-                  if (si > safeSetIdx && !s.done && !s.edited && (s.weightKg || 0) === 0) {
-                    return { ...s, weightKg: loggedSet.weightKg || 0, reps: loggedSet.reps || s.reps };
-                  }
-                  return s;
-                });
-                updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-                const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
-                const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
-                const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
-                startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
-                if (!editingSession) {
-                  scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDay?.title || 'Workout');
-                }
-                if (nextUndone >= 0) {
-                  setActiveSetIndex(nextUndone);
-                } else if (focusedIndex + 1 < items.length) {
-                  setFocusedIndex(focusedIndex + 1);
-                  setActiveSetIndex(0);
-                }
-              }}
-            >
-              {currSet.done ? 'Set logged · start rest' : 'Done · start rest'}
-            </button>
-
-            <div style={{ display: 'flex', gap: '0.6rem' }}>
-              <button
-                type="button"
-                className="btn"
-                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
-                onClick={() => {
-                  setSwapQuery('');
-                  setExercisePicker({ mode: 'swap', index: focusedIndex });
-                }}
-              >
-                Swap
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
-                onClick={() => {
-                  const last = setsArr[setsArr.length - 1] || { weightKg: 0, reps: 8 };
-                  const nextSets = [...setsArr, { weightKg: last.weightKg || 0, reps: last.reps || 8, done: false, isWarmup: false }];
-                  updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-                  const firstUndone = getNextUnfinishedSetIndex(nextSets);
-                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : nextSets.length - 1);
-                }}
-              >
-                Add set
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
-                onClick={() => {
-                  const nextIdx = (focusedIndex + 1) % items.length;
-                  setFocusedIndex(nextIdx);
-                  setActiveSetIndex(0);
-                }}
-              >
-                Next
-              </button>
-            </div>
-              </>
-            )}
-          </div>
-        );
-      })() : null}
+      {!showAllExercises && items[focusedIndex] && LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality) && (
+        <ExerciseFocusCard
+          activeItem={items[focusedIndex]}
+          focusedIndex={focusedIndex}
+          items={items}
+          activeSetIndex={activeSetIndex}
+          setActiveSetIndex={setActiveSetIndex}
+          setFocusedIndex={setFocusedIndex}
+          updateItem={updateItem}
+          formatSetsToRaw={formatSetsToRaw}
+          startRestTimer={startRestTimer}
+          setKeypadTarget={setKeypadTarget}
+          setActionSheetIndex={setActionSheetIndex}
+          setSwapQuery={setSwapQuery}
+          setExercisePicker={setExercisePicker}
+          weightUnit={weightUnit}
+          weightStep={weightStep}
+          restPresetSec={restPresetSec}
+          completedCount={completedCount}
+          editingSession={editingSession}
+          freestyleMode={freestyleMode}
+          selectedDayTitle={selectedDay?.title}
+        />
+      )}
 
       {showPhotos && photos.length > 0 && (
         <div className="session-photo-grid" aria-label="Attached session photos">
@@ -2677,105 +1959,19 @@ export default function LogWorkout({
         </div>
       </div>
 
-      <dialog
-        ref={forTimeDialogRef}
-        className="app-dialog"
-        aria-labelledby="for-time-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setForTimePrompt(null);
-        }}
-      >
-        {forTimePrompt && (
-          <div>
-            <div className="dialog-header">
-              <h2 id="for-time-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
-                {forTimePrompt.name} — Time?
-              </h2>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Close time prompt"
-                onClick={() => setForTimePrompt(null)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-            <label htmlFor="for-time-input" className="field-label">
-              Completion time (optional, e.g. 7:42)
-            </label>
-            <input
-              id="for-time-input"
-              type="text"
-              className="clean-input"
-              placeholder="7:42"
-              value={forTimePrompt.timeStr}
-              onChange={(e) => setForTimePrompt((p) => (p ? { ...p, timeStr: e.target.value } : null))}
-              style={{ marginBlockEnd: '1rem' }}
-            />
-            <div className="action-grid-2">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  const targetIdx = forTimePrompt.idx;
-                  setForTimePrompt(null);
-                  updateItem(targetIdx, { completed: true, touched: true }, true);
-                }}
-              >
-                Skip time
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  const targetIdx = forTimePrompt.idx;
-                  const val = forTimePrompt.timeStr.trim();
-                  setForTimePrompt(null);
-                  updateItem(targetIdx, { ...(val ? { scoreInput: val } : {}), completed: true, touched: true }, true);
-                }}
-              >
-                Save &amp; Done
-              </button>
-            </div>
-          </div>
-        )}
-      </dialog>
+      <ForTimeDialog
+        dialogRef={forTimeDialogRef}
+        prompt={forTimePrompt}
+        setPrompt={setForTimePrompt}
+        updateItem={updateItem}
+      />
 
-      <dialog
-        ref={partialSaveDialogRef}
-        className="app-dialog"
-        role="alertdialog"
-        aria-labelledby="partial-save-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setPartialSavePrompt(null);
-        }}
-      >
-        {partialSavePrompt !== null && (
-          <div>
-            <div className="dialog-header">
-              <h2 id="partial-save-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
-                Save partial session?
-              </h2>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPartialSavePrompt(null)} aria-label="Close">
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-            <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
-              {partialSavePrompt} {partialSavePrompt === 1 ? 'set is' : 'sets are'} still unfinished.
-            </p>
-            <div className="toolbar">
-              <button type="button" className="btn btn-primary" onClick={() => handleSaveSession(true)}>
-                Save Partial
-              </button>
-              <button type="button" className="btn" onClick={() => setPartialSavePrompt(null)}>
-                Keep Logging
-              </button>
-            </div>
-          </div>
-        )}
-      </dialog>
+      <PartialSaveDialog
+        dialogRef={partialSaveDialogRef}
+        prompt={partialSavePrompt}
+        setPrompt={setPartialSavePrompt}
+        onSavePartial={() => handleSaveSession(true)}
+      />
 
       <CalendarDialog
         open={calendarOpen}
@@ -2802,731 +1998,106 @@ export default function LogWorkout({
         onClose={() => setPlateCalcWeight(null)}
       />
 
-      <dialog
-        ref={sessionMenuRef}
-        className="app-dialog"
-        aria-labelledby="session-menu-title"
-        onCancel={(e) => {
-          e.preventDefault();
+      <SessionToolsDialog
+        dialogRef={sessionMenuRef}
+        setOpen={setSessionMenuOpen}
+        editingSession={editingSession}
+        onExitToToday={() => {
           setSessionMenuOpen(false);
+          setSessionStarted(false);
+          setFreestyleMode(false);
+          cancelUnfinishedWorkoutReminder();
         }}
-      >
-        <div className="dialog-header">
-          <h2 id="session-menu-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
-            Session Tools
-          </h2>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSessionMenuOpen(false)} aria-label="Close session tools">
-            <X size={16} aria-hidden="true" />
-            <span>Close</span>
-          </button>
-        </div>
+        days={days}
+        selectedDay={selectedDay}
+        freestyleMode={freestyleMode}
+        setFreestyleMode={setFreestyleMode}
+        setSelectedDayId={setSelectedDayId}
+        restPresetSec={restPresetSec}
+        setRestPresetSec={setRestPresetSec}
+        startRestTimer={startRestTimer}
+        setClockMode={setClockMode}
+        photos={photos}
+        setPhotos={setPhotos}
+        compressImageFile={compressImageFile}
+        onNotify={onNotify}
+        setCalendarOpen={setCalendarOpen}
+        localDate={localDate}
+        formatFriendlyDate={formatFriendlyDate}
+        restSoundEnabled={restSoundEnabled}
+        setRestSoundEnabled={setRestSoundEnabled}
+        setSetting={setSetting}
+        playRestCompleteChime={playRestCompleteChime}
+        audioCtxRef={audioCtxRef}
+        status={status}
+        setStatus={setStatus}
+        showOptions={showOptions}
+        setShowOptions={setShowOptions}
+        effortZone={effortZone}
+        setEffortZone={setEffortZone}
+        notes={notes}
+        setNotes={setNotes}
+        showPhotos={showPhotos}
+        setShowPhotos={setShowPhotos}
+      />
 
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
-          {!editingSession && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setSessionMenuOpen(false);
-                setSessionStarted(false);
-                setFreestyleMode(false);
-                cancelUnfinishedWorkoutReminder();
-              }}
-            >
-              Exit to Today
-            </button>
-          )}
-          {!editingSession && days.length > 0 && (
-            <div>
-              <div className="field-label">Switch Day</div>
-              <div className="day-strip" style={{ flexWrap: 'wrap', marginBlockEnd: 0 }}>
-                {days.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
-                    onClick={() => {
-                      setFreestyleMode(false);
-                      setSelectedDayId(d.id);
-                      setSessionMenuOpen(false);
-                    }}
-                  >
-                    {d.title}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={`seg-btn ${freestyleMode ? 'active' : ''}`}
-                  onClick={() => {
-                    setFreestyleMode(true);
-                    setSessionMenuOpen(false);
-                  }}
-                >
-                  Quick Workout
-                </button>
-              </div>
-            </div>
-          )}
+      <KeypadDialog
+        dialogRef={keypadDialogRef}
+        target={keypadTarget}
+        setTarget={setKeypadTarget}
+        weightUnit={weightUnit}
+        items={items}
+        updateItem={updateItem}
+        formatSetsToRaw={formatSetsToRaw}
+        startRestTimer={startRestTimer}
+        restPresetSec={restPresetSec}
+        editingSession={editingSession}
+        freestyleMode={freestyleMode}
+        selectedDayTitle={selectedDay?.title}
+        onNotify={onNotify}
+      />
 
-          <div>
-            <div className="field-label">Auto-Rest Timer</div>
-            <div className="toolbar">
-              {[60, 90, 120].map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  className={`seg-btn ${restPresetSec === sec ? 'active' : ''}`}
-                  style={{ minInlineSize: '48px', minBlockSize: '48px' }}
-                  onClick={() => {
-                    setRestPresetSec(sec);
-                    startRestTimer(sec);
-                    setSessionMenuOpen(false);
-                  }}
-                >
-                  {sec === 120 ? '2m' : `${sec}s`}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="seg-btn"
-                style={{ minInlineSize: '48px', minBlockSize: '48px' }}
-                onClick={() => {
-                  startRestTimer(0);
-                  setSessionMenuOpen(false);
-                  setClockMode({ type: 'wod', startedAt: Date.now(), elapsedSec: 0 });
-                }}
-              >
-                Stopwatch
-              </button>
-            </div>
-          </div>
+      <ActionSheetDialog
+        dialogRef={actionSheetRef}
+        index={actionSheetIndex}
+        setIndex={setActionSheetIndex}
+        items={items}
+        setItems={setItems}
+        displayModality={displayModality}
+        expandedSetRows={expandedSetRows}
+        setExpandedSetRows={setExpandedSetRows}
+        setNoteSheetIndex={setNoteSheetIndex}
+        setPlateCalcWeight={setPlateCalcWeight}
+        updateItem={updateItem}
+        setFocusedIndex={setFocusedIndex}
+        weightUnit={weightUnit}
+        onNotify={onNotify}
+        setHasDraftEdits={setHasDraftEdits}
+        setExercisePicker={setExercisePicker}
+        setSwapQuery={setSwapQuery}
+      />
 
-          <div className="btn-grid-2">
-            <label className="btn" style={{ cursor: 'pointer' }}>
-              <Camera size={16} weight="duotone" aria-hidden="true" />
-              <span>{photos.length > 0 ? `+Photo (${photos.length})` : 'Photo'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                hidden
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  try {
-                    const compressed = await compressImageFile(file);
-                    setPhotos((prev) => [...prev, compressed]);
-                    setSessionMenuOpen(false);
-                    onNotify('Photo attached to session.');
-                  } catch (err) {
-                    onNotify(err.message || 'Could not attach photo.');
-                  }
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setSessionMenuOpen(false);
-                setCalendarOpen(true);
-              }}
-            >
-              <Calendar size={16} aria-hidden="true" />
-              <span>{formatFriendlyDate(localDate)}</span>
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={async () => {
-                const next = !restSoundEnabled;
-                setRestSoundEnabled(next);
-                await setSetting('restSound', next);
-                if (next) playRestCompleteChime(audioCtxRef);
-              }}
-            >
-              {restSoundEnabled ? <SpeakerHigh size={16} weight="duotone" aria-hidden="true" /> : <SpeakerSlash size={16} weight="duotone" aria-hidden="true" />}
-              <span>{restSoundEnabled ? 'Chime: ON' : 'Chime: OFF'}</span>
-            </button>
-            <button
-              type="button"
-              className={`btn ${status === 'deload' ? 'btn-primary' : ''}`}
-              onClick={() => {
-                const next = status === 'deload' ? 'completed' : 'deload';
-                setStatus(next);
-                onNotify(next === 'deload' ? 'Light / Recovery day — won’t count as a drop.' : 'Normal day restored.');
-              }}
-            >
-              <span>{status === 'deload' ? 'Light Day: ON' : 'Light Day'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setShowOptions((v) => !v)}
-            >
-              <SlidersHorizontal size={16} aria-hidden="true" />
-              <span>{showOptions ? 'Hide Notes' : 'Notes & Zone'}</span>
-            </button>
-          </div>
-          {showOptions && (
-            <div style={{ display: 'grid', gap: '0.6rem', paddingBlock: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
-              <div>
-                <label htmlFor="sheet-session-status" className="field-label">Session Status</label>
-                <select id="sheet-session-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="completed">Completed (Baseline for comparison)</option>
-                  <option value="partial">Partial (Excluded from baseline)</option>
-                  <option value="deload">Deload (Excluded from baseline)</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="sheet-session-effort" className="field-label">Effort / Zone</label>
-                <select id="sheet-session-effort" value={effortZone} onChange={(e) => setEffortZone(e.target.value)}>
-                  <option value="">Normal</option>
-                  <option value="Zone 2 / Easy">Zone 2 / Easy</option>
-                  <option value="Moderate / Tempo">Moderate / Tempo</option>
-                  <option value="Hard / Max Effort">Hard / Max Effort</option>
-                  <option value="Skill / Technique">Skill / Technique</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="sheet-session-notes" className="field-label">Session Note</label>
-                <input
-                  id="sheet-session-notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Sleep, soreness, or workout context..."
-                />
-              </div>
-            </div>
-          )}
-          {photos.length > 0 && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setShowPhotos((v) => !v);
-                setSessionMenuOpen(false);
-              }}
-            >
-              {showPhotos ? 'Hide Photos' : `View Photos (${photos.length})`}
-            </button>
-          )}
-        </div>
-      </dialog>
+      <NoteSheetDialog
+        dialogRef={noteSheetRef}
+        index={noteSheetIndex}
+        setIndex={setNoteSheetIndex}
+        items={items}
+        updateItem={updateItem}
+      />
 
-      <dialog
-        ref={keypadDialogRef}
-        className="app-dialog"
-        aria-labelledby="keypad-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setKeypadTarget(null);
-        }}
-      >
-        {keypadTarget && (
-          <div>
-            <div className="dialog-header">
-              <h2 id="keypad-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
-                Set #{keypadTarget.setIdx + 1}
-              </h2>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setKeypadTarget(null)} aria-label="Close keypad">
-                <X size={16} aria-hidden="true" />
-                <span>Close</span>
-              </button>
-            </div>
-            <div className="grid-2" style={{ gap: '0.75rem', marginBlockEnd: '0.85rem' }}>
-              {!keypadTarget.isBodyweight && (
-                <div>
-                  <label htmlFor="keypad-weight" className="field-label">
-                    Weight ({weightUnit})
-                  </label>
-                  <input
-                    id="keypad-weight"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.5"
-                    min="0"
-                    value={keypadTarget.weightDisplay}
-                    onChange={(e) => setKeypadTarget((p) => ({ ...p, weightDisplay: e.target.value }))}
-                    style={{ fontSize: '1.5rem', fontFamily: 'var(--font-display)', fontWeight: 700 }}
-                  />
-                </div>
-              )}
-              <div>
-                <label htmlFor="keypad-reps" className="field-label">
-                  Reps
-                </label>
-                <input
-                  id="keypad-reps"
-                  type="number"
-                  inputMode="numeric"
-                  min="0"
-                  value={keypadTarget.reps}
-                  onChange={(e) => setKeypadTarget((p) => ({ ...p, reps: e.target.value }))}
-                  style={{ fontSize: '1.5rem', fontFamily: 'var(--font-display)', fontWeight: 700 }}
-                />
-              </div>
-            </div>
-            <div style={{ display: 'grid', gap: '0.6rem' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = keypadTarget;
-                  const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
-                  const r = Math.max(0, Math.round(Number(reps) || 0));
-                  const targetItem = items[tIdx];
-                  if (targetItem) {
-                    triggerHaptic('setDone');
-                    const nextSets = (targetItem.sets || []).map((st, k) => {
-                      if (k === tSetIdx) return { ...st, weightKg: kg, reps: r, done: true, edited: true };
-                      if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
-                        return { ...st, weightKg: kg, reps: r };
-                      }
-                      return st;
-                    });
-                    updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true }, true);
-                    const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
-                    const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
-                    const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
-                    startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
-                    if (!editingSession) {
-                      scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDay?.title || 'Workout');
-                    }
-                  }
-                  setKeypadTarget(null);
-                }}
-              >
-                Done set
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = keypadTarget;
-                  const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
-                  const r = Math.max(0, Math.round(Number(reps) || 0));
-                  const targetItem = items[tIdx];
-                  if (targetItem) {
-                    const nextSets = (targetItem.sets || []).map((st, k) =>
-                      k >= tSetIdx ? { ...st, weightKg: kg, reps: r, edited: true } : st
-                    );
-                    updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
-                    onNotify('Applied to remaining sets.');
-                  }
-                  setKeypadTarget(null);
-                }}
-              >
-                Apply to remaining sets
-              </button>
-            </div>
-          </div>
-        )}
-      </dialog>
-
-      <dialog
-        ref={actionSheetRef}
-        className="app-dialog action-sheet"
-        aria-labelledby="action-sheet-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setActionSheetIndex(null);
-        }}
-      >
-        {actionSheetIndex !== null && items[actionSheetIndex] && (() => {
-          const sheetIdx = actionSheetIndex;
-          const sheetItem = items[sheetIdx];
-          const sheetLift = LIFTING_MODS.includes(sheetItem.itemModality || displayModality);
-          const topKg = Math.max(0, ...(sheetItem.sets || []).map((s) => Number(s.weightKg) || 0));
-          return (
-            <div>
-              <div className="dialog-header">
-                <h2 id="action-sheet-title" className="sheet-title" style={{ fontSize: '0.98rem' }}>
-                  {sheetItem.name}
-                </h2>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionSheetIndex(null)} aria-label="Close actions">
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-              <div style={{ display: 'grid', gap: '0.45rem' }}>
-                {sheetLift && (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      setExpandedSetRows((p) => ({ ...p, [sheetIdx]: !p[sheetIdx] }));
-                      setActionSheetIndex(null);
-                    }}
-                  >
-                    {expandedSetRows[sheetIdx] ? 'Hide numeric inputs' : 'Type numeric sets'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setNoteSheetIndex(sheetIdx);
-                    setActionSheetIndex(null);
-                  }}
-                >
-                  {sheetItem.note || sheetItem.setTag ? 'Edit note & effort' : 'Add note & effort'}
-                </button>
-                {sheetLift && !sheetItem.isBodyweight && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ justifyContent: 'flex-start' }}
-                      onClick={() => {
-                        setPlateCalcWeight(convertWeightFromKg(topKg || 60, weightUnit));
-                        setActionSheetIndex(null);
-                      }}
-                    >
-                      <Calculator size={15} weight="duotone" aria-hidden="true" />
-                      Plate calculator
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ justifyContent: 'flex-start' }}
-                      onClick={() => {
-                        const warmups = generateWarmupSets(topKg || 60, weightUnit);
-                        const existingSets = (sheetItem.sets || []).filter((s) => !s.isWarmup);
-                        updateItem(sheetIdx, {
-                          sets: [...warmups, ...existingSets],
-                          touched: true,
-                        });
-                        setFocusedIndex(sheetIdx);
-                        setActionSheetIndex(null);
-                        onNotify(`Added ${warmups.length} warm-up set(s) (excluded from PRs).`);
-                      }}
-                    >
-                      <Flame size={15} weight="duotone" aria-hidden="true" />
-                      Add light warm-up sets
-                    </button>
-                    {(sheetItem.prevMatch?.est1RMKg > 0 || topKg > 0) && (() => {
-                      const base1RmKg = sheetItem.prevMatch?.est1RMKg || Math.round(topKg * 1.15);
-                      return (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', paddingBlock: '0.25rem' }}>
-                          <span className="small muted">Use % of your best ({convertWeightFromKg(base1RmKg, weightUnit)}{weightUnit}):</span>
-                          <div style={{ display: 'flex', gap: '0.25rem' }}>
-                            {[65, 75, 80, 85].map((pct) => (
-                              <button
-                                key={pct}
-                                type="button"
-                                className="btn btn-sm"
-                                style={{ padding: '0.15rem 0.45rem', minBlockSize: '28px', fontSize: '0.72rem' }}
-                                onClick={() => {
-                                  const rawDisp = convertWeightFromKg(base1RmKg * (pct / 100), weightUnit);
-                                  const step = weightUnit === 'lbs' ? 5 : 2.5;
-                                  const roundedDisp = Math.max(step, Math.round(rawDisp / step) * step);
-                                  const nextKg = weightUnit === 'lbs' ? Number((roundedDisp / 2.20462).toFixed(2)) : roundedDisp;
-                                  updateItem(sheetIdx, {
-                                    sets: (sheetItem.sets || []).map((s) => (s.isWarmup ? s : { ...s, weightKg: nextKg, edited: true })),
-                                    touched: true,
-                                  });
-                                  setActionSheetIndex(null);
-                                  onNotify(`Set working weight to ${roundedDisp} ${weightUnit} (${pct}% of 1RM).`);
-                                }}
-                              >
-                                {pct}%
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </>
-                )}
-                {items.length > 1 && (sheetItem.supersetGroup || sheetIdx < items.length - 1) && (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      if (sheetItem.supersetGroup) {
-                        const grp = sheetItem.supersetGroup;
-                        setItems((prev) => prev.map((it) => (it.supersetGroup === grp ? { ...it, supersetGroup: null } : it)));
-                        setActionSheetIndex(null);
-                        onNotify('Unlinked superset.');
-                      } else {
-                        const nextGroup = String.fromCharCode(65 + (sheetIdx % 6));
-                        setItems((prev) =>
-                          prev.map((it, i) =>
-                            i === sheetIdx || i === sheetIdx + 1 ? { ...it, supersetGroup: nextGroup } : it
-                          )
-                        );
-                        setActionSheetIndex(null);
-                        onNotify(`Paired ${sheetItem.name} + ${items[sheetIdx + 1].name} as Superset ${nextGroup}.`);
-                      }
-                    }}
-                  >
-                    {sheetItem.supersetGroup ? `Unlink Superset ${sheetItem.supersetGroup}` : 'Pair as Superset with next'}
-                  </button>
-                )}
-                {items.length > 1 && (
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
-                    {sheetIdx > 0 && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ flex: 1, justifyContent: 'flex-start' }}
-                        onClick={() => {
-                          setItems((prev) => {
-                            const copy = [...prev];
-                            [copy[sheetIdx - 1], copy[sheetIdx]] = [copy[sheetIdx], copy[sheetIdx - 1]];
-                            return copy;
-                          });
-                          setFocusedIndex(sheetIdx - 1);
-                          setActionSheetIndex(null);
-                        }}
-                      >
-                        Move Up
-                      </button>
-                    )}
-                    {sheetIdx < items.length - 1 && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ flex: 1, justifyContent: 'flex-start' }}
-                        onClick={() => {
-                          setItems((prev) => {
-                            const copy = [...prev];
-                            [copy[sheetIdx], copy[sheetIdx + 1]] = [copy[sheetIdx + 1], copy[sheetIdx]];
-                            return copy;
-                          });
-                          setFocusedIndex(sheetIdx + 1);
-                          setActionSheetIndex(null);
-                        }}
-                      >
-                        Move Down
-                      </button>
-                    )}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    const nextSkipped = !sheetItem.skipped;
-                    updateItem(sheetIdx, { skipped: nextSkipped, touched: true });
-                    setHasDraftEdits(true);
-                    setActionSheetIndex(null);
-                    onNotify(nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`);
-                  }}
-                >
-                  {sheetItem.skipped ? 'Unskip movement' : 'Skip movement'}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setExercisePicker({ mode: 'swap', index: sheetIdx });
-                    setSwapQuery('');
-                    setActionSheetIndex(null);
-                  }}
-                >
-                  Swap movement
-                </button>
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      const removedName = getShortExerciseName(sheetItem.name);
-                      setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
-                      setHasDraftEdits(true);
-                      setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
-                      setActionSheetIndex(null);
-                      onNotify(`Removed ${removedName} from today.`);
-                    }}
-                  >
-                    <Trash size={15} weight="bold" aria-hidden="true" />
-                    Remove from today
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-      </dialog>
-
-      <dialog
-        ref={noteSheetRef}
-        className="app-dialog"
-        aria-labelledby="note-sheet-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          setNoteSheetIndex(null);
-        }}
-      >
-        {noteSheetIndex !== null && items[noteSheetIndex] && (() => {
-          const nIdx = noteSheetIndex;
-          const nItem = items[nIdx];
-          return (
-            <div style={{ display: 'grid', gap: '0.75rem' }}>
-              <div className="dialog-header">
-                <h2 id="note-sheet-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
-                  {getShortExerciseName(nItem.name)} — Note &amp; Effort
-                </h2>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNoteSheetIndex(null)}>
-                  <X size={16} aria-hidden="true" />
-                  <span>Close</span>
-                </button>
-              </div>
-              <div>
-                <label htmlFor="ex-note-input" className="field-label">Note</label>
-                <input
-                  id="ex-note-input"
-                  type="text"
-                  value={nItem.note || ''}
-                  placeholder="Cue, pain check, or tempo..."
-                  onChange={(e) => updateItem(nIdx, { note: e.target.value, touched: true })}
-                />
-              </div>
-              <div>
-                <div className="field-label">Effort / Tag</div>
-                <div className="day-strip" style={{ marginBlockEnd: 0 }}>
-                  {['', 'Easy', 'Solid', 'RPE 9', 'PR attempt'].map((tag) => (
-                    <button
-                      key={tag || 'none'}
-                      type="button"
-                      className={`seg-btn ${(nItem.setTag || '') === tag ? 'active' : ''}`}
-                      onClick={() => updateItem(nIdx, { setTag: tag, touched: true })}
-                    >
-                      {tag || 'None'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button type="button" className="btn btn-primary" onClick={() => setNoteSheetIndex(null)}>
-                Done
-              </button>
-            </div>
-          );
-        })()}
-      </dialog>
-
-      <dialog
-        ref={swapDialogRef}
-        className="app-dialog"
-        aria-labelledby="swap-dialog-title"
-        onCancel={(e) => {
-          e.preventDefault();
-          closeExercisePicker();
-        }}
-      >
-        <div className="dialog-header">
-          <h2 id="swap-dialog-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
-            {exercisePicker?.mode === 'add' ? 'Add Exercise' : 'Swap Movement'}
-          </h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label="Close exercise picker dialog"
-            onClick={closeExercisePicker}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <label htmlFor="swap-search" className="field-label">
-          {exercisePicker?.mode === 'add' ? 'Search catalog or type movement (e.g. Curl 3x10)' : 'Search exercise database'}
-        </label>
-        <input
-          id="swap-search"
-          type="text"
-          value={swapQuery}
-          onChange={(e) => setSwapQuery(e.target.value)}
-          placeholder={exercisePicker?.mode === 'add' ? 'e.g. Hammer Curl 3x12 or 2K Row' : 'e.g. Incline Dumbbell Press'}
-          style={{ marginBlockEnd: '0.75rem' }}
-        />
-
-        <div className="row-list" style={{ maxBlockSize: '260px', overflow: 'auto', paddingBlockEnd: '0.75rem' }}>
-          {swapQuery.trim() && (
-            <div className="row-item" style={{ paddingBlock: '0.6rem' }}>
-              <div className="small" style={{ marginBlockEnd: '0.35rem' }}>
-                <strong>{swapQuery.trim()}</strong>
-              </div>
-              <div className="toolbar">
-                <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(swapQuery, 'today')}>
-                  Just today
-                </button>
-                {!editingSession && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => handlePickExercise(swapQuery, 'program')}
-                  >
-                    {exercisePicker?.mode === 'add' ? 'Add to plan' : 'Update plan'}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {swapSubstitutes.length > 0 && (
-            <div style={{ marginBlockEnd: '0.5rem' }}>
-              <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', paddingBlockEnd: '0.25rem' }}>
-                Similar Alternatives
-              </div>
-              {swapSubstitutes.map((ex) => (
-                <div key={`sub-${ex.id}`} className="row-item" style={{ paddingBlock: '0.5rem' }}>
-                  <div className="small" style={{ marginBlockEnd: '0.25rem' }}>
-                    <strong>{ex.name}</strong> <span className="muted">({ex.category})</span>
-                  </div>
-                  <div className="toolbar">
-                    <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(ex.name, 'today')}>
-                      Just today
-                    </button>
-                    {!editingSession && (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => handlePickExercise(ex.name, 'program')}>
-                        Update plan
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {swapResults.map((ex) => {
-            const hint = getPickerPrevHint(ex.name, ex.id);
-            return (
-              <div key={ex.id} className="row-item" style={{ paddingBlock: '0.6rem' }}>
-                <div className="small" style={{ marginBlockEnd: hint ? '0.15rem' : '0.35rem' }}>
-                  <strong>{ex.name}</strong> <span className="muted">({ex.category})</span>
-                </div>
-                {hint && (
-                  <div className="small muted num" style={{ marginBlockEnd: '0.35rem' }}>
-                    {hint}
-                  </div>
-                )}
-                <div className="toolbar">
-                  <button type="button" className="btn btn-sm" onClick={() => handlePickExercise(ex.name, 'today')}>
-                    Just today
-                  </button>
-                  {!editingSession && !freestyleMode && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handlePickExercise(ex.name, 'program')}
-                    >
-                      {exercisePicker?.mode === 'add' ? 'Add to plan' : 'Update plan'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </dialog>
+      <ExercisePickerDialog
+        dialogRef={swapDialogRef}
+        picker={exercisePicker}
+        onClose={closeExercisePicker}
+        query={swapQuery}
+        setQuery={setSwapQuery}
+        substitutes={swapSubstitutes}
+        results={swapResults}
+        onPick={handlePickExercise}
+        getPrevHint={getPickerPrevHint}
+        editingSession={editingSession}
+        freestyleMode={freestyleMode}
+      />
     </section>
   );
 }

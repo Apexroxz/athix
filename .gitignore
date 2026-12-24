@@ -10,3 +10,6 @@ android/keystore.properties
 *.apk
 *.aab
 .DS_Store
+test-results/
+playwright-report/
+.trae-html-share-packages/
