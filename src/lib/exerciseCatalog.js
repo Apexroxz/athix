@@ -563,10 +563,34 @@ export function getMovementPattern(name = '', category = '') {
 }
 
 export function getExerciseSubstitutes(exerciseName, limit = 5) {
-  const targetPattern = getMovementPattern(exerciseName);
   const lower = String(exerciseName || '').trim().toLowerCase();
-  const pool = [...customExercisesList, ...ALL_EXERCISES].filter(
-    (ex) => ex.name.toLowerCase() !== lower && getMovementPattern(ex.name, ex.category) === targetPattern
-  );
+  const sourceEx = byLowerName.get(lower) || customByLowerName.get(lower);
+  const targetPattern = getMovementPattern(exerciseName, sourceEx?.category || '');
+  const targetMuscles = Array.isArray(sourceEx?.primaryMuscles) ? sourceEx.primaryMuscles : [];
+  const familyWords = ['press', 'row', 'squat', 'deadlift', 'curl', 'fly', 'raise', 'pulldown', 'pushdown', 'extension', 'dip', 'lunge'];
+  const sourceFamily = familyWords.find((w) => lower.includes(w)) || '';
+
+  const pool = [...customExercisesList, ...ALL_EXERCISES].filter((ex) => {
+    if (ex.name.toLowerCase() === lower) return false;
+    if (getMovementPattern(ex.name, ex.category) !== targetPattern) return false;
+    if (targetMuscles.length > 0 && Array.isArray(ex.primaryMuscles) && ex.primaryMuscles.length > 0) {
+      const hasOverlap = ex.primaryMuscles.some((m) => targetMuscles.includes(m));
+      if (!hasOverlap) return false;
+    }
+    return true;
+  });
+
+  const scoreCandidate = (ex) => {
+    const n = ex.name.toLowerCase();
+    let score = 0;
+    if (targetMuscles.length > 0 && ex.primaryMuscles?.[0] === targetMuscles[0]) score += 30;
+    if (sourceFamily && n.includes(sourceFamily)) score += 25;
+    if (/\b(dumbbell|incline|machine|smith|cable|barbell|ez-bar)\b/.test(n)) score += 15;
+    if (/\b(band|chains?|board|floor|pin|neck|isometric|reverse-band)\b/.test(n)) score -= 20;
+    score += Math.max(0, 10 - ex.name.length / 4);
+    return score;
+  };
+
+  pool.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
   return pool.slice(0, limit);
 }

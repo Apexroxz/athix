@@ -2,6 +2,15 @@
  * Pure gym-utility helpers: Barbell Plate Calculator, Smart Warm-Up Generator & Haptics.
  */
 
+export function getNextUnfinishedSetIndex(sets = [], afterIndex = -1) {
+  if (!Array.isArray(sets) || sets.length === 0) return -1;
+  if (afterIndex >= 0) {
+    const after = sets.findIndex((s, i) => i > afterIndex && !s.done);
+    if (after >= 0) return after;
+  }
+  return sets.findIndex((s) => !s.done);
+}
+
 export function triggerHaptic(kind = 'light') {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {

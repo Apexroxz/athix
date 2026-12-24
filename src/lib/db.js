@@ -350,29 +350,57 @@ export async function importAllDataJson(jsonString, { mode = 'replace' } = {}) {
   return { addedPrograms: parsed.programs.length, addedSessions: parsed.sessions.length };
 }
 
-export async function exportSessionsCsv(weightUnit = 'kg') {
-  const sessions = await db.sessions.orderBy('localDate').toArray();
+export function buildSessionsCsv(sessions = [], weightUnit = 'kg') {
   const rows = [
     ['Date', 'Day Title', 'Modality', 'Status', 'Movement / Block', 'Details', 'Volume (kg)', 'Distance (km)', 'Duration (min)', 'Notes'],
   ];
   for (const s of sessions) {
     for (const item of s.items || []) {
-      const details = item.sets?.length
-        ? item.sets.map((st) => `${weightUnit === 'lbs' ? (st.weightKg * 2.20462).toFixed(1) + 'lb' : st.weightKg + 'kg'}x${st.reps}`).join(' | ')
-        : item.scoreDisplay || `${item.roundsCompleted || ''} rounds` || `${item.distanceKm || ''}km`;
+      const mod = item.itemModality || s.modality;
+      const hasRecordedTime =
+        (typeof item.durationInput === 'string' && item.durationInput.trim().length > 0) ||
+        (Number(item.durationSec) > 0) ||
+        (Number(item.durationMin) > 0 && item.durationRecorded !== false);
+      const timeLabel = item.durationInput?.trim()
+        ? item.durationInput.trim()
+        : hasRecordedTime
+        ? `${Number(item.durationMin).toFixed(1).replace(/\.0$/, '')}m`
+        : '';
+
+      let details = '';
+      if (item.sets?.length) {
+        details = item.sets
+          .map((st) => `${weightUnit === 'lbs' ? (st.weightKg * 2.20462).toFixed(1) + 'lb' : st.weightKg + 'kg'}x${st.reps}`)
+          .join(' | ');
+      } else if (mod === 'running' || mod === 'cardio' || item.distanceKm != null) {
+        const distPart = item.distanceKm != null ? `${item.distanceKm}km` : '';
+        details = [distPart, timeLabel].filter(Boolean).join(' @ ');
+      } else if (item.scoreDisplay) {
+        details = item.scoreDisplay;
+      } else if (item.roundsCompleted) {
+        details = `${item.roundsCompleted} rounds`;
+      } else if (timeLabel) {
+        details = timeLabel;
+      }
+
       rows.push([
         s.localDate,
         s.dayTitle,
-        item.itemModality || s.modality,
+        mod,
         s.status,
         item.name,
         details,
         item.volumeKg ?? '',
         item.distanceKm ?? '',
-        item.durationMin ?? '',
+        hasRecordedTime ? item.durationMin ?? '' : '',
         (s.notes || '').replace(/"/g, '""'),
       ]);
     }
   }
   return rows.map((r) => r.map((cell) => `"${String(cell)}"`).join(',')).join('\n');
+}
+
+export async function exportSessionsCsv(weightUnit = 'kg') {
+  const sessions = await db.sessions.orderBy('localDate').toArray();
+  return buildSessionsCsv(sessions, weightUnit);
 }

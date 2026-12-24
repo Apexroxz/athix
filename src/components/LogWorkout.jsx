@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets, triggerHaptic } from '../lib/gymUtilities.js';
+import { generateWarmupSets, getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
 import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '../lib/analytics.js';
@@ -349,6 +349,8 @@ export default function LogWorkout({
   const sessionMenuRef = useRef(null);
   const keypadDialogRef = useRef(null);
   const partialSaveDialogRef = useRef(null);
+  const forTimeDialogRef = useRef(null);
+  const [forTimePrompt, setForTimePrompt] = useState(null);
   const todayDeckRef = useRef(null);
   const [todayCardIdx, setTodayCardIdx] = useState(0);
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
@@ -648,6 +650,13 @@ export default function LogWorkout({
     if (partialSavePrompt !== null && !dlg.open) dlg.showModal();
     if (partialSavePrompt === null && dlg.open) dlg.close();
   }, [partialSavePrompt]);
+
+  useEffect(() => {
+    const dlg = forTimeDialogRef.current;
+    if (!dlg) return;
+    if (forTimePrompt !== null && !dlg.open) dlg.showModal();
+    if (forTimePrompt === null && dlg.open) dlg.close();
+  }, [forTimePrompt]);
 
   const sortedPrevCompleted = useMemo(() => getSortedCompletedSessions(allSessions), [allSessions]);
   const recentPickerLifts = useMemo(() => {
@@ -1551,7 +1560,7 @@ export default function LogWorkout({
                 const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, done: true } : s));
                 updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
                 startRestTimer(restPresetSec);
-                const nextUndone = nextSets.findIndex((s, si) => si > safeSetIdx && !s.done);
+                const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
                 if (nextUndone >= 0) {
                   setActiveSetIndex(nextUndone);
                 } else if (focusedIndex + 1 < items.length) {
@@ -1583,7 +1592,8 @@ export default function LogWorkout({
                   const last = setsArr[setsArr.length - 1] || { weightKg: 0, reps: 8 };
                   const nextSets = [...setsArr, { weightKg: last.weightKg || 0, reps: last.reps || 8, done: false, isWarmup: false }];
                   updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
-                  setActiveSetIndex(nextSets.length - 1);
+                  const firstUndone = getNextUnfinishedSetIndex(nextSets);
+                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : nextSets.length - 1);
                 }}
               >
                 Add set
@@ -2128,6 +2138,15 @@ export default function LogWorkout({
                         aria-label={`Mark ${item.name} done`}
                         onClick={() => {
                           const nextDone = !item.completed;
+                          if (
+                            nextDone &&
+                            mod === 'crossfit' &&
+                            (item.wodFormat || 'For Time') === 'For Time' &&
+                            !String(item.scoreInput || '').trim()
+                          ) {
+                            setForTimePrompt({ idx, name: item.name, timeStr: '' });
+                            return;
+                          }
                           if (nextDone && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
                             navigator.vibrate(25);
                           }
@@ -2475,6 +2494,71 @@ export default function LogWorkout({
           </button>
         </div>
       </div>
+
+      <dialog
+        ref={forTimeDialogRef}
+        className="app-dialog"
+        aria-labelledby="for-time-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setForTimePrompt(null);
+        }}
+      >
+        {forTimePrompt && (
+          <div>
+            <div className="dialog-header">
+              <h2 id="for-time-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+                {forTimePrompt.name} — Time?
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close time prompt"
+                onClick={() => setForTimePrompt(null)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <label htmlFor="for-time-input" className="field-label">
+              Completion time (optional, e.g. 7:42)
+            </label>
+            <input
+              id="for-time-input"
+              type="text"
+              className="clean-input"
+              placeholder="7:42"
+              value={forTimePrompt.timeStr}
+              onChange={(e) => setForTimePrompt((p) => (p ? { ...p, timeStr: e.target.value } : null))}
+              style={{ marginBlockEnd: '1rem' }}
+            />
+            <div className="action-grid-2">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const targetIdx = forTimePrompt.idx;
+                  setForTimePrompt(null);
+                  updateItem(targetIdx, { completed: true, touched: true }, true);
+                }}
+              >
+                Skip time
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const targetIdx = forTimePrompt.idx;
+                  const val = forTimePrompt.timeStr.trim();
+                  setForTimePrompt(null);
+                  updateItem(targetIdx, { ...(val ? { scoreInput: val } : {}), completed: true, touched: true }, true);
+                }}
+              >
+                Save &amp; Done
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
 
       <dialog
         ref={partialSaveDialogRef}

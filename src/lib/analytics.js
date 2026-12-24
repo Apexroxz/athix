@@ -1160,11 +1160,14 @@ export function computeSessionEffortScore(session) {
     const mod = item.itemModality || session.modality || 'weightlifting';
     const rpeMult = item.rpe ? 0.65 + Number(item.rpe) * 0.06 : 1;
     if (['running', 'cardio'].includes(mod)) {
-      points += ((item.distanceKm || 0) * 6 + (item.durationMin || 0) * 0.9) * rpeMult;
+      const activeMin = item.durationMin || (item.distanceKm ? item.distanceKm * 6 : 0);
+      points += (activeMin * 1.35 + (item.distanceKm || 0) * 1.8) * rpeMult;
     } else if (mod === 'boxing' || mod === 'hiit') {
-      points += ((item.roundsCompleted || 0) * 4.5 + (item.durationMin || 0) * 0.7) * rpeMult;
+      const rounds = item.roundsCompleted || 0;
+      const activeMin = item.durationMin || rounds * 3;
+      points += (activeMin * 1.15 + rounds * 1.2) * rpeMult;
     } else if (mod === 'crossfit') {
-      points += 28 * rpeMult;
+      points += ((item.durationMin ? item.durationMin * 1.35 : 28)) * rpeMult;
     } else if (mod === 'mobility') {
       points += (item.durationMin || 10) * 0.5;
     } else {
