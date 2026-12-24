@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Doughnut } from 'react-chartjs-2';
-import { CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
+import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile } from '../lib/db.js';
@@ -24,6 +24,9 @@ export default function RecapView({
   const [offset, setOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(null);
   const [openPhotoSessions, setOpenPhotoSessions] = useState({});
+  const [showMuscleMap, setShowMuscleMap] = useState(false);
+  const [showTrophies, setShowTrophies] = useState(false);
+  const [showPrVault, setShowPrVault] = useState(false);
   const daySheetRef = useRef(null);
 
   useEffect(() => {
@@ -393,36 +396,64 @@ export default function RecapView({
             const present = new Set(recap.muscleBalance.map((b) => b.label));
             const missing = coreGroups.filter((g) => !present.has(g));
             return (
-              <>
-                <div className="muscle-bar-list">
-                  {recap.muscleBalance.map((b) => (
-                    <div key={b.label} className="muscle-bar-row">
-                      <span className="small muted">{b.label}</span>
-                      <div className="muscle-bar-track" aria-hidden="true">
-                        <div
-                          className="muscle-bar-fill"
-                          style={{ width: `${Math.round((b.count / maxCount) * 100)}%` }}
-                        />
-                      </div>
-                      <span className="small num" style={{ textAlign: 'right' }}>{b.count}</span>
+              <div style={{ marginBlockStart: '0.85rem', borderBlockStart: '1px solid var(--border-strong)', paddingBlockStart: '0.5rem' }}>
+                <button
+                  type="button"
+                  aria-expanded={showMuscleMap}
+                  onClick={() => setShowMuscleMap((v) => !v)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    background: 'transparent',
+                    border: 0,
+                    padding: '0.35rem 0',
+                    color: 'inherit',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '0.94rem',
+                  }}
+                >
+                  <span>Muscle Map</span>
+                  <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    {recap.muscleBalance.length} groups
+                    {showMuscleMap ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
+                  </span>
+                </button>
+                {showMuscleMap && (
+                  <>
+                    <div className="muscle-bar-list">
+                      {recap.muscleBalance.map((b) => (
+                        <div key={b.label} className="muscle-bar-row">
+                          <span className="small muted">{b.label}</span>
+                          <div className="muscle-bar-track" aria-hidden="true">
+                            <div
+                              className="muscle-bar-fill"
+                              style={{ width: `${Math.round((b.count / maxCount) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="small num" style={{ textAlign: 'right' }}>{b.count}</span>
+                        </div>
+                      ))}
+                      {recap.curr.sessionsCount >= 2 && missing.length > 0 && (
+                        <p className="small muted" style={{ margin: '0.25rem 0 0' }}>
+                          Coach note: {missing.join(' & ')} untouched this {periodType}.
+                        </p>
+                      )}
                     </div>
-                  ))}
-                  {recap.curr.sessionsCount >= 2 && missing.length > 0 && (
-                    <p className="small muted" style={{ margin: '0.25rem 0 0' }}>
-                      Coach note: {missing.join(' & ')} untouched this {periodType}.
-                    </p>
-                  )}
-                </div>
-                <MuscleHeatMap
-                  muscleBalance={recap.muscleBalance}
-                  muscleSetLandmarks={recap.muscleSetLandmarks}
-                />
-                {recap.muscleSetLandmarks?.length > 0 && (
-                  <p className="small muted" style={{ marginBlockStart: '0.5rem', textAlign: 'center' }}>
-                    Sets: {recap.muscleSetLandmarks.map((m) => `${m.label} ${m.sets}`).join(' · ')}
-                  </p>
+                    <MuscleHeatMap
+                      muscleBalance={recap.muscleBalance}
+                      muscleSetLandmarks={recap.muscleSetLandmarks}
+                    />
+                    {recap.muscleSetLandmarks?.length > 0 && (
+                      <p className="small muted" style={{ marginBlockStart: '0.5rem', textAlign: 'center' }}>
+                        Sets: {recap.muscleSetLandmarks.map((m) => `${m.label} ${m.sets}`).join(' · ')}
+                      </p>
+                    )}
+                  </>
                 )}
-              </>
+              </div>
             );
           })()}
 
@@ -463,44 +494,94 @@ export default function RecapView({
       </div>
 
       {milestones.length > 0 && (
-        <div className="bento-card" style={{ marginBlockStart: '0.85rem' }}>
-          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.55rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <Trophy size={16} weight="duotone" color="var(--signal)" aria-hidden="true" />
-            Trophy Case
-          </h3>
-          <div className="trophy-grid">
-            {milestones.map((m) => (
-              <div key={m.id} className={`trophy-pill ${m.earned ? 'earned' : ''}`}>
-                <span style={{ fontWeight: 700 }}>{m.label}</span>
-                <span className="num small muted">{m.detail}</span>
-              </div>
-            ))}
-          </div>
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
+          <button
+            type="button"
+            aria-expanded={showTrophies}
+            onClick={() => setShowTrophies((v) => !v)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'transparent',
+              border: 0,
+              padding: '0.2rem 0',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: '0.98rem',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Trophy size={16} weight="duotone" color="var(--signal)" aria-hidden="true" />
+              Trophy Case
+            </span>
+            <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              {milestones.filter((m) => m.earned).length}/{milestones.length} earned
+              {showTrophies ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
+            </span>
+          </button>
+          {showTrophies && (
+            <div className="trophy-grid" style={{ marginBlockStart: '0.65rem' }}>
+              {milestones.map((m) => (
+                <div key={m.id} className={`trophy-pill ${m.earned ? 'earned' : ''}`}>
+                  <span style={{ fontWeight: 700 }}>{m.label}</span>
+                  <span className="num small muted">{m.detail}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {prVault.length > 0 && (
-        <div className="bento-card" style={{ marginBlockStart: '0.85rem' }}>
-          <h3 style={{ fontSize: '0.98rem', marginBlockEnd: '0.55rem' }}>All-Time PR Vault</h3>
-          <div className="pr-vault-grid">
-            {prVault.map((pr, idx) => (
-              <div key={idx} className="pr-vault-item">
-                <div className="small" style={{ fontWeight: 700, lineHeight: 1.25 }}>
-                  {pr.name}
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
+          <button
+            type="button"
+            aria-expanded={showPrVault}
+            onClick={() => setShowPrVault((v) => !v)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'transparent',
+              border: 0,
+              padding: '0.2rem 0',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: '0.98rem',
+            }}
+          >
+            <span>PR Vault</span>
+            <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              {prVault.length} records
+              {showPrVault ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
+            </span>
+          </button>
+          {showPrVault && (
+            <div className="pr-vault-grid" style={{ marginBlockStart: '0.65rem' }}>
+              {prVault.map((pr, idx) => (
+                <div key={idx} className="pr-vault-item">
+                  <div className="small" style={{ fontWeight: 700, lineHeight: 1.25 }}>
+                    {pr.name}
+                  </div>
+                  <div className="num" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--signal)' }}>
+                    {pr.valueText}
+                    {athleteProfile?.bodyweightKg > 0 && pr.topWeightKg > 0 && (
+                      <span className="small muted" style={{ marginInlineStart: '0.35rem', fontWeight: 600 }}>
+                        ({(pr.topWeightKg / athleteProfile.bodyweightKg).toFixed(2)}× BW)
+                      </span>
+                    )}
+                  </div>
+                  <div className="small muted num">
+                    {pr.subText} · {pr.date}
+                  </div>
                 </div>
-                <div className="num" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--signal)' }}>
-                  {pr.valueText}
-                  {athleteProfile?.bodyweightKg > 0 && pr.topWeightKg > 0 && (
-                    <span className="small muted" style={{ marginInlineStart: '0.35rem', fontWeight: 600 }}>
-                      ({(pr.topWeightKg / athleteProfile.bodyweightKg).toFixed(2)}× BW)
-                    </span>
-                  )}
-                </div>
-                <div className="small muted num">
-                  {pr.subText} · {pr.date}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

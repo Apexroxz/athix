@@ -3,6 +3,7 @@ import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy } from '@phosphor-icons/react';
 import { buildSessionComparison, computeSessionEffortScore, getMovementTimeline } from '../lib/analytics.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
+import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import ShareCardButton from './ShareCardButton.jsx';
 
@@ -133,9 +134,9 @@ export default function CompareAndGraphs({
             label: '% Change vs. Previous',
             data: chartSourceRows.map((r) => r.pctDelta ?? 0),
             backgroundColor: chartSourceRows.map((r) =>
-              (r.pctDelta ?? 0) >= 0 ? 'rgba(22, 163, 74, 0.85)' : 'rgba(220, 38, 38, 0.82)'
+              (r.pctDelta ?? 0) >= 0 ? '#157A4B' : '#C9252D'
             ),
-            borderRadius: 2,
+            borderRadius: 6,
           },
         ],
       }
@@ -145,14 +146,14 @@ export default function CompareAndGraphs({
           {
             label: comparison.previousSession ? `Previous (${comparison.previousSession.localDate})` : 'Previous',
             data: chartSourceRows.map((r) => r.prevChartVal),
-            backgroundColor: 'rgba(156, 149, 137, 0.5)',
-            borderRadius: 2,
+            backgroundColor: 'rgba(84, 91, 110, 0.35)',
+            borderRadius: 6,
           },
           {
             label: `Latest (${latestSession.localDate})`,
             data: chartSourceRows.map((r) => r.latestChartVal),
-            backgroundColor: '#ff5a14',
-            borderRadius: 2,
+            backgroundColor: '#2F5BFF',
+            borderRadius: 6,
           },
         ],
       };
@@ -166,12 +167,12 @@ export default function CompareAndGraphs({
       {
         label: effectiveMovement,
         data: timeline.map((pt) => pt.value),
-        borderColor: '#ff5a14',
-        backgroundColor: 'rgba(255, 90, 20, 0.14)',
+        borderColor: '#2F5BFF',
+        backgroundColor: 'rgba(47, 91, 255, 0.14)',
         fill: true,
         tension: 0.25,
         pointRadius: 5,
-        pointBackgroundColor: '#ff5a14',
+        pointBackgroundColor: '#2F5BFF',
       },
     ],
   };
@@ -376,6 +377,26 @@ export default function CompareAndGraphs({
             (i === 0 || prevRow?.disciplineKey !== row.disciplineKey);
           const sparkPoints = getMovementTimeline(row.rawName || row.name, allSessions, weightUnit, distUnit);
 
+          const formatBestSet = (sessionObj) => {
+            const matchItem = (sessionObj?.items || []).find(
+              (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
+            );
+            const working = (matchItem?.sets || []).filter((s) => !s.isWarmup);
+            if (!working.length) return null;
+            const best = working.reduce((a, b) => {
+              const aw = Number(a.weightKg) || 0;
+              const bw = Number(b.weightKg) || 0;
+              if (bw !== aw) return bw > aw ? b : a;
+              return (Number(b.reps) || 0) > (Number(a.reps) || 0) ? b : a;
+            }, working[0]);
+            const w = convertWeightFromKg(Number(best.weightKg) || 0, weightUnit);
+            return w > 0 ? `${w} ${weightUnit} × ${best.reps || 0}` : `${best.reps || 0} reps`;
+          };
+
+          const prevBest = comparison.previousSession ? formatBestSet(comparison.previousSession) : null;
+          const currBest = formatBestSet(latestSession);
+          const isSameDelta = !row.isImproved && !row.isDeclined;
+
           return (
             <div key={i}>
               {showGroupHead && (
@@ -395,23 +416,41 @@ export default function CompareAndGraphs({
                       <span className={`delta ${row.isImproved ? 'good' : row.isDeclined ? 'bad' : 'neutral'}`}>
                         {row.isImproved && <ArrowUp size={13} aria-hidden="true" />}
                         {row.isDeclined && <ArrowDown size={13} aria-hidden="true" />}
-                        {!row.isImproved && !row.isDeclined && <Minus size={13} aria-hidden="true" />}
-                        {row.deltaText}
-                        {row.pctText ? ` (${row.pctText})` : ''}
+                        {isSameDelta ? (
+                          'Same'
+                        ) : (
+                          <>
+                            {row.deltaText}
+                            {row.pctText ? ` (${row.pctText})` : ''}
+                          </>
+                        )}
                       </span>
                     </div>
                   )}
                 </div>
 
                 <div className="compare-row-sub">
-                  {row.prevDate && (
-                    <span className="muted num">
-                      Prev: {row.prevText} ({row.prevDate})
+                  {currBest && prevBest ? (
+                    <span className="num">
+                      <span className="muted">{prevBest} → </span>
+                      <strong>{currBest}</strong>
                     </span>
+                  ) : currBest ? (
+                    <span className="num compare-latest">
+                      <strong>{currBest}</strong>
+                    </span>
+                  ) : (
+                    <>
+                      {row.prevDate && (
+                        <span className="muted num">
+                          {row.prevText} →{' '}
+                        </span>
+                      )}
+                      <span className="num compare-latest">
+                        <strong>{row.latestText}</strong>
+                      </span>
+                    </>
                   )}
-                  <span className="num compare-latest">
-                    {row.prevDate ? 'Now: ' : ''}<strong>{row.latestText}</strong>
-                  </span>
                 </div>
 
                 {row.contextNote && (
