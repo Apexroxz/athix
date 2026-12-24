@@ -1,4 +1,7 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getShortExerciseName } from './exerciseCatalog.js';
+
+const SessionNotification = registerPlugin('SessionNotification');
 
 const REST_NOTIF_ID = 1001;
 const UNFINISHED_NOTIF_ID = 1002;
@@ -166,5 +169,31 @@ export async function syncWeeklyWrapNotification(enabled) {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function showActiveSessionNotification({ title, body, startedAt }) {
+  try {
+    if (!Capacitor.isNativePlatform()) return;
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (!LocalNotifications) return;
+    const granted = await ensureNotificationPermission(LocalNotifications);
+    if (!granted) return;
+    await SessionNotification.show({
+      title: title || 'Workout in progress',
+      body: body || 'Tap to return to Athix',
+      startedAt: startedAt || Date.now(),
+    });
+  } catch {
+    // Ignore unsupported platform
+  }
+}
+
+export async function hideActiveSessionNotification() {
+  try {
+    if (!Capacitor.isNativePlatform()) return;
+    await SessionNotification.hide();
+  } catch {
+    // Ignore
   }
 }

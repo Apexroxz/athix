@@ -6,8 +6,10 @@ import { generateWarmupSets, getNextUnfinishedSetIndex, getSoundEnabled, trigger
 import {
   cancelRestNotification,
   cancelUnfinishedWorkoutReminder,
+  hideActiveSessionNotification,
   scheduleRestNotification,
   scheduleUnfinishedWorkoutReminder,
+  showActiveSessionNotification,
 } from '../lib/notifications.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
@@ -350,6 +352,7 @@ export default function LogWorkout({
   });
   const [restSecondsLeft, setRestSecondsLeft] = useState(0);
   const [sessionStartedAt, setSessionStartedAt] = useState(() => editingSession?.startedAt || Date.now());
+  const [sessionElapsedSec, setSessionElapsedSec] = useState(0);
   const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', round, totalRounds, workSec, restSec, phase, phaseEndsAt, secLeft } | { type: 'wod', startedAt, elapsedSec }
   const [showTimerPresets, setShowTimerPresets] = useState(false);
   const [restSoundEnabled, setRestSoundEnabled] = useState(true);
@@ -378,6 +381,31 @@ export default function LogWorkout({
       onActiveWorkoutChange?.(false);
     };
   }, [editingSession, freestyleMode, sessionStarted]);
+
+  useEffect(() => {
+    if (editingSession || !(sessionStarted || freestyleMode)) {
+      setSessionElapsedSec(0);
+      hideActiveSessionNotification();
+      return undefined;
+    }
+    const updateElapsed = () => {
+      setSessionElapsedSec(Math.max(0, Math.floor((Date.now() - (sessionStartedAt || Date.now())) / 1000)));
+    };
+    updateElapsed();
+    const id = setInterval(updateElapsed, 1000);
+    return () => clearInterval(id);
+  }, [editingSession, sessionStarted, freestyleMode, sessionStartedAt]);
+
+  useEffect(() => {
+    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0) return;
+    const doneCnt = items.filter((it) => isItemCompleted(it, displayModality)).length;
+    const nextIt = items.find((it) => !isItemCompleted(it, displayModality));
+    const title = freestyleMode ? 'Quick Workout' : (selectedDay?.title || 'Workout');
+    const body = nextIt
+      ? `${doneCnt}/${items.length} done · Next: ${getShortExerciseName(nextIt.name)}`
+      : `${doneCnt}/${items.length} done · Ready to save`;
+    showActiveSessionNotification({ title, body, startedAt: sessionStartedAt });
+  }, [editingSession, sessionStarted, freestyleMode, items, selectedDay?.title, sessionStartedAt]);
 
   useEffect(() => {
     if (quickStartNonce > 0) {
@@ -1343,6 +1371,7 @@ export default function LogWorkout({
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       await db.drafts.delete(draftKey);
       cancelUnfinishedWorkoutReminder();
+      hideActiveSessionNotification();
       onNotify(`Saved ${freestyleMode ? 'Quick Workout' : selectedDay.title}.`);
       setFreestyleMode(false);
       await onSessionSaved(savedId);
@@ -1430,7 +1459,8 @@ export default function LogWorkout({
           >
             {displayTitle}
           </h2>
-          <p className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <p className="small muted num" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {!editingSession ? `${formatSecondsToTime(sessionElapsedSec)} · ` : ''}
             {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}
             {isHybridSession ? ` · ${activeDisciplines.join(' · ')}` : ''}
             {status === 'deload' ? ' · Light Day' : ''}
