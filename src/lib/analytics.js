@@ -751,7 +751,7 @@ export function getMovementTimeline(movementName, allSessions, weightUnit = 'kg'
     .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
 
   for (const s of sorted) {
-    const match = (s.items || []).find((i) => !i.isWarmup && i.name?.toLowerCase() === lower);
+    const match = (s.items || []).find((i) => !i.isWarmup && !i.skipped && i.name?.toLowerCase() === lower);
     if (!match) continue;
     const mod = match.itemModality || s.modality;
     let value = 0;
@@ -1243,7 +1243,7 @@ export function computeSessionEffortScore(session) {
   if (!session) return 0;
   let points = 0;
   for (const item of session.items || []) {
-    if (item.isWarmup) continue;
+    if (item.isWarmup || item.skipped) continue;
     const mod = item.itemModality || session.modality || 'weightlifting';
     const rpeMult = item.rpe ? 0.65 + Number(item.rpe) * 0.06 : 1;
     if (['running', 'cardio'].includes(mod)) {

@@ -215,7 +215,16 @@ export default function ActionSheetDialog({
                   updateItem(sheetIdx, { skipped: nextSkipped, touched: true });
                   setHasDraftEdits(true);
                   setIndex(null);
-                  onNotify(nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`);
+                  onNotify(
+                    nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`,
+                    {
+                      label: 'Undo',
+                      onClick: () => {
+                        updateItem(sheetIdx, { skipped: !nextSkipped, touched: true });
+                        setHasDraftEdits(true);
+                      },
+                    }
+                  );
                 }}
               >
                 {sheetItem.skipped ? 'Unskip movement' : 'Skip movement'}

@@ -86,15 +86,31 @@ export default function ExerciseFocusCard({
       </div>
 
       {activeItem.skipped ? (
-        <div className="bento-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
-          <span className="muted">Skipped for this session</span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => updateItem(focusedIndex, { skipped: false, touched: true })}
-          >
-            Unskip
-          </button>
+        <div className="bento-card" style={{ display: 'grid', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+            <span className="muted">Skipped for this session</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => updateItem(focusedIndex, { skipped: false, touched: true })}
+            >
+              Unskip
+            </button>
+          </div>
+          {items.length > 1 && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ justifyContent: 'center', height: '48px' }}
+              onClick={() => {
+                const nextIdx = (focusedIndex + 1) % items.length;
+                setFocusedIndex(nextIdx);
+                setActiveSetIndex(0);
+              }}
+            >
+              Next exercise
+            </button>
+          )}
         </div>
       ) : (
         <>

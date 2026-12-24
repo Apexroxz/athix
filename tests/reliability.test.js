@@ -37,6 +37,14 @@ test('getMovementTimeline excludes partial, deload, and warmup logs', () => {
       status: 'completed',
       items: [{ name: 'Barbell Squat', itemModality: 'weightlifting', topWeightKg: 90, volumeKg: 1350 }],
     },
+    {
+      id: 5,
+      localDate: '2026-12-16',
+      timestamp: 5000,
+      dayTitle: 'Upper',
+      status: 'completed',
+      items: [{ name: 'Barbell Squat', itemModality: 'weightlifting', skipped: true, topWeightKg: 0, volumeKg: 0 }],
+    },
   ];
 
   const points = getMovementTimeline('Barbell Squat', sessions, 'kg', 'km');

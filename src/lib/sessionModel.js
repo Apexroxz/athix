@@ -53,11 +53,15 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
 
   if (LIFTING_MODS.includes(mod)) {
     const defaultWeightKg = item.targetWeightKg ?? prevMatch?.topWeightKg ?? 0;
-    const defaultSets = Array.from({ length: item.targetSets || 3 }, (_, idx) => {
-      const schemeReps = Array.isArray(item.targetRepScheme) ? item.targetRepScheme[idx] : undefined;
+    const schemeReps = Array.isArray(item.targetRepScheme) ? item.targetRepScheme : [];
+    // Only plan targets or last session's set count are used — never an invented set count.
+    const setCount = item.targetSets || schemeReps.length || prevMatch?.sets?.length || 1;
+    const defaultSets = Array.from({ length: setCount }, (_, idx) => {
+      const schemeRep = schemeReps[idx];
       return {
         weightKg: prevMatch?.sets?.[idx]?.weightKg ?? defaultWeightKg,
-        reps: prevMatch?.sets?.[idx]?.reps ?? schemeReps ?? item.targetReps ?? 8,
+        // Never guess reps: fall back to plan scheme/plan reps/history, otherwise leave blank.
+        reps: prevMatch?.sets?.[idx]?.reps ?? schemeRep ?? item.targetReps ?? null,
         isWarmup: Boolean(item.isWarmup || prevMatch?.sets?.[idx]?.isWarmup),
         done: false,
       };
@@ -77,9 +81,9 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
     return {
       ...item,
       itemModality: mod,
-      roundsCompleted: prevMatch?.roundsCompleted ?? item.rounds ?? 6,
-      durationMin: prevMatch?.durationMin ?? (item.rounds || 6) * (item.roundMin || 3),
-      rpe: prevMatch?.rpe ?? 7,
+      roundsCompleted: prevMatch?.roundsCompleted ?? item.rounds ?? null,
+      durationMin: prevMatch?.durationMin ?? ((item.rounds || 0) * (item.roundMin || 0) || null),
+      rpe: prevMatch?.rpe ?? null,
       touched: false,
       completed: false,
       prevMatch,
@@ -90,10 +94,10 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
     return {
       ...item,
       itemModality: mod,
-      distanceKm: mod === 'running' ? (item.targetDistanceKm ?? prevMatch?.distanceKm ?? 5) : (item.targetDistanceKm ?? null),
+      distanceKm: mod === 'running' ? (item.targetDistanceKm ?? prevMatch?.distanceKm ?? null) : (item.targetDistanceKm ?? null),
       durationInput: prevMatch?.durationSec
         ? formatSecondsToTime(prevMatch.durationSec)
-        : item.targetDurationInput || formatSecondsToTime(item.targetDurationSec ?? Math.round((item.targetDurationMin || 25) * 60)),
+        : item.targetDurationInput || (item.targetDurationSec ? formatSecondsToTime(item.targetDurationSec) : ''),
       touched: false,
       completed: false,
       prevMatch,
@@ -105,7 +109,7 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
       ...item,
       itemModality: mod,
       scoreInput: prevMatch?.scoreDisplay || '',
-      scaling: prevMatch?.scaling || 'Rx',
+      scaling: prevMatch?.scaling || '',
       touched: false,
       completed: false,
       prevMatch,
@@ -115,7 +119,7 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
   return {
     ...item,
     itemModality: mod,
-    durationMin: prevMatch?.durationMin ?? item.targetDurationMin ?? 15,
+    durationMin: prevMatch?.durationMin ?? item.targetDurationMin ?? null,
     touched: false,
     completed: false,
     prevMatch,

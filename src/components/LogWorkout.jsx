@@ -390,15 +390,19 @@ export default function LogWorkout({
     );
   }
 
-  if (!editingSession && !freestyleMode && !sessionStarted && activeProgram && days.length > 0) {
+  // Days with no movements are hidden from Today so the deck only shows real workouts.
+  const playableDays = days.filter((d) => (d.items || []).length > 0);
+  const todayDays = playableDays.length > 0 ? playableDays : days;
+
+  if (!editingSession && !freestyleMode && !sessionStarted && activeProgram && todayDays.length > 0) {
     const suggestedIdx = Math.max(
       0,
-      days.findIndex((d) => d.id === suggestedNext?.day?.id)
+      todayDays.findIndex((d) => d.id === suggestedNext?.day?.id)
     );
     const orderedDays =
       suggestedIdx > 0
-        ? [...days.slice(suggestedIdx), ...days.slice(0, suggestedIdx)]
-        : days;
+        ? [...todayDays.slice(suggestedIdx), ...todayDays.slice(0, suggestedIdx)]
+        : todayDays;
     const safeIdx = Math.min(todayCardIdx, orderedDays.length - 1);
 
     const scrollToCard = (idx) => {
@@ -1067,38 +1071,36 @@ export default function LogWorkout({
       </div>
 
       {items.length > 0 && (
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBlockEnd: '0.55rem' }}>
-          <div style={{ display: 'flex', gap: '0.35rem', overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'none' }}>
-            {items.map((it, eIdx) => {
-              const isCurr = !showAllExercises && focusedIndex === eIdx;
-              const shortName = getExerciseTabLabel(it.name);
-              return (
-                <button
-                  key={it.id || eIdx}
-                  type="button"
-                  className="btn btn-sm"
-                  style={{
-                    flex: '0 0 auto',
-                    minBlockSize: '48px',
-                    padding: '0.3rem 0.65rem',
-                    fontSize: '0.875rem',
-                    background: isCurr ? 'var(--signal)' : 'var(--surface)',
-                    color: isCurr ? '#ffffff' : 'var(--text)',
-                    whiteSpace: 'nowrap',
-                  }}
-                  onClick={() => {
-                    setShowAllExercises(false);
-                    setFocusedIndex(eIdx);
-                    const setsArr = it.sets || [];
-                    const firstUndone = setsArr.findIndex((s) => !s.done);
-                    setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
-                  }}
-                >
-                  {shortName}
-                </button>
-              );
-            })}
-          </div>
+        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap', marginBlockEnd: '0.55rem' }}>
+          {items.map((it, eIdx) => {
+            const isCurr = !showAllExercises && focusedIndex === eIdx;
+            const shortName = getExerciseTabLabel(it.name);
+            return (
+              <button
+                key={it.id || eIdx}
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  flex: '0 0 auto',
+                  minBlockSize: '48px',
+                  padding: '0.3rem 0.65rem',
+                  fontSize: '0.875rem',
+                  background: isCurr ? 'var(--signal)' : 'var(--surface)',
+                  color: isCurr ? '#ffffff' : 'var(--text)',
+                  whiteSpace: 'nowrap',
+                }}
+                onClick={() => {
+                  setShowAllExercises(false);
+                  setFocusedIndex(eIdx);
+                  const setsArr = it.sets || [];
+                  const firstUndone = setsArr.findIndex((s) => !s.done);
+                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
+                }}
+              >
+                {shortName}
+              </button>
+            );
+          })}
           <button
             type="button"
             className="btn btn-sm"
@@ -1277,13 +1279,18 @@ export default function LogWorkout({
             );
           }
 
+          // Hint only from plan targets or last session — never an invented weight/rep count.
+          const planHint = [
+            item.targetWeightKg != null ? `${convertWeightFromKg(item.targetWeightKg, weightUnit)}` : null,
+            item.targetReps != null ? `${item.targetReps}` : null,
+          ]
+            .filter((v) => v !== null)
+            .join('x');
           const defaultQuickPlaceholder = prev?.sets?.length
             ? prev.sets
-                .map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg, weightUnit)}x${s.reps}`))
+                .map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg || 0, weightUnit)}x${s.reps}`))
                 .join(', ')
-            : item.isBodyweight
-            ? '10 10 8'
-            : `${convertWeightFromKg(item.targetWeightKg || 60, weightUnit)} ${item.targetReps || 8} ${item.targetReps || 8}`;
+            : planHint;
 
           return (
             <Fragment key={item.id || idx}>

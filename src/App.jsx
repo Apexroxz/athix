@@ -43,7 +43,10 @@ export default function App() {
   const [userMemory, setUserMemory] = useState({ modalities: {}, aliases: {} });
   const [storagePersisted, setStoragePersisted] = useState(null);
   const [backupOpen, setBackupOpen] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
+  const [statusToast, setStatusToast] = useState(null);
+  const notify = useCallback((text, action = null) => {
+    setStatusToast(text ? { id: Date.now(), text, action } : null);
+  }, []);
   const [resetNonce, setResetNonce] = useState(0);
   const [athleteProfile, setAthleteProfile] = useState(null);
   const [inActiveWorkout, setInActiveWorkout] = useState(false);
@@ -192,11 +195,17 @@ export default function App() {
     };
   }, []);
 
+  // Transient toast: plain messages hide after 3s, messages offering Undo after 5s.
   useEffect(() => {
-    if (!statusMessage) return;
-    const t = setTimeout(() => setStatusMessage(''), 3500);
+    if (!statusToast) return undefined;
+    const t = setTimeout(() => setStatusToast(null), statusToast.action ? 5000 : 3000);
     return () => clearTimeout(t);
-  }, [statusMessage]);
+  }, [statusToast]);
+
+  // Messages never linger across screens.
+  useEffect(() => {
+    setStatusToast(null);
+  }, [activeTab]);
 
   useEffect(() => {
     const updateSW = registerSW({
@@ -336,10 +345,10 @@ export default function App() {
                 className="tab-btn"
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 onClick={() => {
-                  if (tab.id !== 'log' && editingSession) {
-                    setStatusMessage('Editing paused — tap Today to resume or Cancel Edit.');
-                  }
+                  const pausedMessage =
+                    tab.id !== 'log' && editingSession ? 'Editing paused — tap Today to resume or Cancel Edit.' : null;
                   setActiveTab(tab.id);
+                  if (pausedMessage) setTimeout(() => notify(pausedMessage), 0);
                 }}
               >
                 <Icon size={16} weight={selected ? 'duotone' : 'regular'} aria-hidden="true" />
@@ -369,8 +378,21 @@ export default function App() {
           </div>
         )}
 
-        <div role="status" aria-live="polite" className={statusMessage ? 'live-toast' : 'visually-hidden'}>
-          {statusMessage}
+        <div role="status" aria-live="polite" className={statusToast ? 'live-toast' : 'visually-hidden'}>
+          {statusToast?.text}
+          {statusToast?.action && (
+            <button
+              type="button"
+              className="text-link"
+              style={{ marginInlineStart: '0.6rem' }}
+              onClick={() => {
+                statusToast.action.onClick?.();
+                setStatusToast(null);
+              }}
+            >
+              {statusToast.action.label}
+            </button>
+          )}
         </div>
 
         {!ready ? (
@@ -384,7 +406,7 @@ export default function App() {
                   onComplete={async (profile, nextAction = 'plan-ready') => {
                     await loadWorkspace();
                     setAthleteProfile(profile);
-                    setStatusMessage(profile?.name ? `Welcome, ${profile.name}!` : 'Profile ready.');
+                    notify(profile?.name ? `Welcome, ${profile.name}!` : 'Profile ready.');
                     if (nextAction === 'paste') {
                       setPlanInitialMode('paste');
                       setActiveTab('studio');
@@ -418,7 +440,7 @@ export default function App() {
                   }}
                   onGoToStudio={() => setActiveTab('studio')}
                   onMemoryChanged={loadWorkspace}
-                  onNotify={setStatusMessage}
+                  onNotify={notify}
                 />
               ) : null}
             </div>
@@ -446,7 +468,7 @@ export default function App() {
                     }
                   }}
                   onMemoryChanged={loadWorkspace}
-                  onNotify={setStatusMessage}
+                  onNotify={notify}
                 />
               )}
             </div>
@@ -460,7 +482,7 @@ export default function App() {
                   weightUnit={weightUnit}
                   distUnit={distUnit}
                   onGoToLog={() => setActiveTab('log')}
-                  onNotify={setStatusMessage}
+                  onNotify={notify}
                   onEditSession={(session) => {
                     setEditingSession(session);
                     setActiveTab('log');
@@ -469,7 +491,7 @@ export default function App() {
                     await db.sessions.delete(sessionId);
                     await loadWorkspace();
                     setSelectedSessionId(null);
-                    setStatusMessage('Session deleted.');
+                    notify('Session deleted.');
                   }}
                 />
               )}
@@ -486,14 +508,14 @@ export default function App() {
                   lastBackupAt={lastBackupAt}
                   onBackupDone={async () => {
                     await loadWorkspace();
-                    setStatusMessage('Exported offline JSON backup.');
+                    notify('Exported offline JSON backup.');
                   }}
                   onOpenSession={(sid) => {
                     setSelectedSessionId(sid);
                     setActiveTab('compare');
                   }}
                   onGoToLog={() => setActiveTab('log')}
-                  onNotify={setStatusMessage}
+                  onNotify={notify}
                 />
               )}
             </div>
@@ -524,7 +546,7 @@ export default function App() {
                 setActiveTab('log');
               }
             }}
-            onNotify={setStatusMessage}
+            onNotify={notify}
           />
         </Suspense>
       )}
