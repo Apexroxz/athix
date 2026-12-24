@@ -61,7 +61,7 @@ const MODALITY_PATTERNS = [
   },
   {
     id: 'cardio',
-    regex: /\b(rowing|rower|concept2|row\s+\d+\s*(?:m|km|min|cal)|assault\s*bike|air\s*bike|skierg|cycling|spin|swim(?:ming)?|elliptical|jump\s*rope|zone\s*2|erg|treadmill|incline\s*walk|stairmaster|stair\s*climber|stationary\s*bike|cross\s*trainer|arc\s*trainer|brisk\s*walk)\b/i,
+    regex: /\b(rowing|rower|concept2|row\s+\d+\s*(?:m|km|min|cal)|assault\s*bike|air\s*bike|skierg|cycling|spin|swim(?:ming)?|elliptical|jump\s*rope|skipping|zone\s*2|erg|treadmill|incline\s*walk|stairmaster|stair\s*climber|stationary\s*bike|cross\s*trainer|arc\s*trainer|brisk\s*walk)\b/i,
     weight: 3.2,
   },
   {
@@ -632,7 +632,7 @@ export function parseWorkoutPlan(rawText, options = {}) {
             ? (['weightlifting', 'hypertrophy', 'calisthenics'].includes(lineModality) ? lineModality : 'weightlifting')
             : lineModality !== 'weightlifting' &&
               lineModality !== headerModality &&
-              /\b(run|km|bag|amrap|emom|rowing|rower|jump\s*rope|bike|treadmill|stairmaster|incline\s*walk|elliptical|mobility|yoga|stretch(?:ing)?|vinyasa|pilates)\b/i.test(line)
+              /\b(run|km|bag|amrap|emom|rowing|rower|jump\s*rope|skipping|bike|treadmill|stairmaster|incline\s*walk|elliptical|mobility|yoga|stretch(?:ing)?|vinyasa|pilates)\b/i.test(line)
             ? lineModality
             : headerModality;
           return {

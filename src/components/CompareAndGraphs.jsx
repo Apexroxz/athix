@@ -377,6 +377,10 @@ export default function CompareAndGraphs({
             (i === 0 || prevRow?.disciplineKey !== row.disciplineKey);
           const sparkPoints = getMovementTimeline(row.rawName || row.name, allSessions, weightUnit, distUnit);
 
+          const latestMatchItem = (latestSession?.items || []).find(
+            (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
+          );
+
           const formatBestSet = (sessionObj) => {
             const matchItem = (sessionObj?.items || []).find(
               (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
@@ -390,7 +394,16 @@ export default function CompareAndGraphs({
               return (Number(b.reps) || 0) > (Number(a.reps) || 0) ? b : a;
             }, working[0]);
             const w = convertWeightFromKg(Number(best.weightKg) || 0, weightUnit);
-            return w > 0 ? `${w} ${weightUnit} × ${best.reps || 0}` : `${best.reps || 0} reps`;
+            const repLabel = matchItem?.isTimedHold ? `${best.reps || 0}s hold` : `${best.reps || 0}`;
+            if (w > 0) {
+              const weightLabel = matchItem?.isAddedWeight ? `+${w} ${weightUnit}` : `${w} ${weightUnit}`;
+              const pctLabel = matchItem?.targetPercent != null ? ` @ ${matchItem.targetPercent}%` : '';
+              return `${weightLabel} × ${repLabel}${pctLabel}`;
+            }
+            if (matchItem?.targetPercent != null) {
+              return `${repLabel} @ ${matchItem.targetPercent}%`;
+            }
+            return matchItem?.isTimedHold ? repLabel : `${best.reps || 0} reps`;
           };
 
           const prevBest = comparison.previousSession ? formatBestSet(comparison.previousSession) : null;
@@ -408,6 +421,11 @@ export default function CompareAndGraphs({
                 <div className="compare-row-top">
                   <div className="compare-row-title">
                     <span className="compare-name">{getShortExerciseName(row.name)}</span>
+                    {latestMatchItem?.supersetGroup && (
+                      <span className="pill" style={{ fontSize: '0.68rem', padding: '0.1rem 0.4rem' }}>
+                        SS {latestMatchItem.supersetGroup}
+                      </span>
+                    )}
                     {row.isPr && <span className="pr-pill">PR</span>}
                   </div>
                   {comparison.previousSession && (
@@ -453,6 +471,11 @@ export default function CompareAndGraphs({
                   )}
                 </div>
 
+                {latestMatchItem?.movementsText && (
+                  <div className="small muted" style={{ marginBlockStart: '0.2rem' }}>
+                    {latestMatchItem.movementsText}
+                  </div>
+                )}
                 {row.contextNote && (
                   <div className="small muted" style={{ marginBlockStart: '0.2rem' }}>
                     {row.contextNote}

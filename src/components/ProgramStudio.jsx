@@ -300,7 +300,11 @@ export default function ProgramStudio({
       return item.targetDistanceKm ? `${item.targetDistanceKm} km` : `${item.targetDurationMin || 25} min`;
     }
     if (item.itemModality === 'mobility') return `${item.targetDurationMin || 15} min`;
-    const wt = item.targetWeightKg ? ` · ${convertWeightFromKg(item.targetWeightKg, weightUnit)}` : '';
+    const wtVal = item.targetWeightKg ? convertWeightFromKg(item.targetWeightKg, weightUnit) : null;
+    const wt = wtVal != null ? (item.isAddedWeight ? ` · +${wtVal}${weightUnit}` : ` · ${wtVal}`) : '';
+    if (item.targetRepScheme?.length) return `${item.targetRepScheme.join('/')}${wt}`;
+    if (item.isTimedHold) return `${item.targetSets || 3} × ${item.targetHoldSec || item.targetReps || 10}s`;
+    if (item.targetPercent) return `${item.targetSets || 3} × ${item.targetReps || 8} · ${item.targetPercent}%`;
     return `${item.targetSets || 3} × ${item.targetReps || 8}${wt}`;
   }
 
@@ -669,7 +673,19 @@ export default function ProgramStudio({
                                 }}
                               >
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '1.05rem', fontWeight: 500 }}>{item.name}</div>
+                                  <div style={{ fontSize: '1.05rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                    <span>{item.name}</span>
+                                    {item.supersetGroup && (
+                                      <span className="small" style={{ background: 'var(--signal-bg)', color: 'var(--signal)', padding: '0.08rem 0.4rem', borderRadius: '6px', fontWeight: 700 }}>
+                                        SS {item.supersetGroup}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {item.movementsText && (
+                                    <div className="small muted" style={{ marginBlockStart: '0.1rem' }}>
+                                      {item.movementsText}
+                                    </div>
+                                  )}
                                   {item.ambiguousReason && (
                                     <div className="small" style={{ color: '#b45309' }}>
                                       Check this: {item.ambiguousReason}

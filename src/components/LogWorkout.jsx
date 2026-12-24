@@ -70,12 +70,15 @@ function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
 
   if (LIFTING_MODS.includes(mod)) {
     const defaultWeightKg = item.targetWeightKg ?? prevMatch?.topWeightKg ?? 0;
-    const defaultSets = Array.from({ length: item.targetSets || 3 }, (_, idx) => ({
-      weightKg: prevMatch?.sets?.[idx]?.weightKg ?? defaultWeightKg,
-      reps: prevMatch?.sets?.[idx]?.reps ?? item.targetReps ?? 8,
-      isWarmup: Boolean(item.isWarmup || prevMatch?.sets?.[idx]?.isWarmup),
-      done: false,
-    }));
+    const defaultSets = Array.from({ length: item.targetSets || 3 }, (_, idx) => {
+      const schemeReps = Array.isArray(item.targetRepScheme) ? item.targetRepScheme[idx] : undefined;
+      return {
+        weightKg: prevMatch?.sets?.[idx]?.weightKg ?? defaultWeightKg,
+        reps: prevMatch?.sets?.[idx]?.reps ?? schemeReps ?? item.targetReps ?? 8,
+        isWarmup: Boolean(item.isWarmup || prevMatch?.sets?.[idx]?.isWarmup),
+        done: false,
+      };
+    });
     return {
       ...item,
       itemModality: mod,
@@ -1382,11 +1385,21 @@ export default function LogWorkout({
         return (
           <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
             <div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
-                {getShortExerciseName(activeItem.name)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
+                  {getShortExerciseName(activeItem.name)}
+                </div>
+                {activeItem.supersetGroup && (
+                  <span className="pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
+                    SS {activeItem.supersetGroup}
+                  </span>
+                )}
               </div>
               <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
-                Set {safeSetIdx + 1} of {setsArr.length} · {lastHint}
+                Set {safeSetIdx + 1} of {setsArr.length}
+                {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
+                {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
+                {` · ${lastHint}`}
               </div>
             </div>
 
@@ -1414,7 +1427,11 @@ export default function LogWorkout({
             {!activeItem.isBodyweight && (
               <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
                 <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
-                  Weight, {weightUnit} (tap number to type)
+                  {activeItem.isAddedWeight
+                    ? `Added weight, ${weightUnit} (tap number to type)`
+                    : activeItem.targetPercent != null
+                    ? `Weight, ${weightUnit} · Target ${activeItem.targetPercent}%`
+                    : `Weight, ${weightUnit} (tap number to type)`}
                 </div>
                 <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
                   <button
@@ -1455,7 +1472,7 @@ export default function LogWorkout({
                       cursor: 'pointer',
                     }}
                   >
-                    {dispWeight}
+                    {activeItem.isAddedWeight && dispWeight > 0 ? `+${dispWeight}` : dispWeight}
                   </button>
                   <button
                     type="button"
@@ -1484,7 +1501,7 @@ export default function LogWorkout({
 
             <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
               <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
-                Reps
+                {activeItem.isTimedHold ? 'Hold (seconds)' : 'Reps'}
               </div>
               <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
                 <button
@@ -1525,7 +1542,7 @@ export default function LogWorkout({
                     cursor: 'pointer',
                   }}
                 >
-                  {currSet.reps || 0}
+                  {activeItem.isTimedHold ? `${currSet.reps || 0}s` : currSet.reps || 0}
                 </button>
                 <button
                   type="button"
@@ -2043,6 +2060,11 @@ export default function LogWorkout({
 
                         {mod === 'crossfit' && (
                           <div>
+                            {item.movementsText && (
+                              <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+                                {item.movementsText}
+                              </div>
+                            )}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBlockEnd: '0.3rem' }}>
                               <label htmlFor={`cf-${idx}`} className="field-label" style={{ marginBlockEnd: 0 }}>
                                 Score ({item.wodFormat || 'WOD'})
