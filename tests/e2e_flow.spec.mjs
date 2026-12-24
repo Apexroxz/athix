@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 const URL = process.env.ATHIX_URL || 'http://127.0.0.1:4173/';
 
-test('paste plan, save, start workout, tap +, tap Done above bottom bar, save, and open Compare & Wrap with 0 console errors', async ({ page }) => {
+test('Plan, Today, Logger & Compare full interactive flow with 0 console errors', async ({ page }) => {
   const consoleErrors = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
@@ -24,41 +24,61 @@ test('paste plan, save, start workout, tap +, tap Done above bottom bar, save, a
     await page.getByRole('button', { name: /Save Profile|Start Training/i }).click();
   }
 
-  // Go to Plan -> Quick Paste -> Load Example -> Structure -> Save plan
+  // 1. Plan: Paste 2-day plan, auto-save (no Save plan button), edit in sheet, leave tab & come back
   await page.getByRole('tab', { name: 'Plan' }).click();
   await page.getByRole('button', { name: /Paste a plan|Quick Paste/i }).click();
   await page.getByRole('button', { name: 'Load Example' }).click();
   await page.getByRole('button', { name: /Structure into Builder/i }).click();
-  await page.getByRole('button', { name: 'Save plan' }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
 
-  // Switch to Today and start Day 1
+  // Tap an exercise to open bottom sheet, edit sets, Move down, close
+  await page.getByRole('button', { name: /Bench Press/i }).first().click();
+  await expect(page.getByRole('heading', { name: 'Edit Exercise' })).toBeVisible();
+  await page.getByLabel('Sets').fill('4');
+  await page.getByRole('button', { name: 'Move down' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // Delete an exercise then Undo
+  await page.getByRole('button', { name: /Incline/i }).first().click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: /Incline/i }).first()).toBeVisible();
+
+  // Leave Plan tab and come back — auto-saved edits persist
   await page.getByRole('tab', { name: 'Today' }).click();
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  // Save version works without crashing
+  await page.getByRole('button', { name: 'Save version' }).click();
+
+  // 2. Today front screen: Start button, Quick Workout, Pick another day, This week
+  await page.getByRole('tab', { name: 'Today' }).click();
+  await expect(page.getByText('Pick another day')).toBeVisible();
+  await expect(page.getByText('This week')).toBeVisible();
   await page.getByRole('button', { name: /^Start /i }).first().click();
 
-  // Check short exercise tab names (Bench, OHP, Incline)
-  await expect(page.getByRole('button', { name: 'Bench' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'OHP' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Incline' })).toBeVisible();
+  // 3. Logger: All exercises / One at a time, Options -> Skip, Add exercise + reload persistence
+  await page.getByRole('button', { name: 'All exercises' }).click();
+  await expect(page.getByRole('button', { name: 'One at a time' })).toBeVisible();
+  await page.getByRole('button', { name: 'One at a time' }).click();
 
-  // Verify Done button is fully visible above the bottom nav bar on 390x844
-  const doneBtn = page.getByRole('button', { name: /Done · start rest|Set logged · start rest/i });
-  const navTab = page.getByRole('tab', { name: 'Today' });
-  const doneBox = await doneBtn.boundingBox();
-  const navBox = await navTab.boundingBox();
-  expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(navBox.y);
+  // Skip an exercise via Options
+  await page.getByRole('button', { name: /^Options for /i }).click();
+  await page.getByRole('button', { name: 'Skip movement' }).click();
+  await expect(page.getByText('Skipped for this session')).toBeVisible();
 
-  // Tap + (Increase weight) and Done
-  await page.getByRole('button', { name: 'Increase weight' }).click();
-  await doneBtn.click();
-
-  // Save & Compare
+  // Log a set on next exercise and save
+  await page.getByRole('button', { name: 'Next' }).first().click();
+  await page.getByRole('button', { name: /Done · start rest/i }).click();
   await page.getByRole('button', { name: /Save & Compare/i }).click();
   const confirmPartial = page.getByRole('button', { name: /Save anyway|Save partial/i });
   if (await confirmPartial.isVisible()) await confirmPartial.click();
 
+  // 4. Compare shows Skipped (not 0 or decline)
   await expect(page.getByRole('tab', { name: 'Compare' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Wrap' }).click();
-  await expect(page.getByText(/On track/i)).toBeVisible();
+  await expect(page.getByText('Skipped').first()).toBeVisible();
 
   expect(consoleErrors, `Console/page errors: ${consoleErrors.join('; ')}`).toEqual([]);
 });

@@ -391,6 +391,7 @@ export default function CompareAndGraphs({
             const matchItem = (sessionObj?.items || []).find(
               (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
             );
+            if (matchItem?.skipped) return null;
             const working = (matchItem?.sets || []).filter((s) => !s.isWarmup);
             if (!working.length) return null;
             const best = working.reduce((a, b) => {
@@ -439,11 +440,13 @@ export default function CompareAndGraphs({
                   </div>
                   {comparison.previousSession && (
                     <div className="compare-row-metrics">
-                      <Sparkline points={sparkPoints} improved={row.isImproved} declined={row.isDeclined} />
+                      {!row.skipped && <Sparkline points={sparkPoints} improved={row.isImproved} declined={row.isDeclined} />}
                       <span className={`delta ${row.isImproved ? 'good' : row.isDeclined ? 'bad' : 'neutral'}`}>
                         {row.isImproved && <ArrowUp size={13} aria-hidden="true" />}
                         {row.isDeclined && <ArrowDown size={13} aria-hidden="true" />}
-                        {isSameDelta ? (
+                        {row.skipped ? (
+                          'Skipped'
+                        ) : isSameDelta ? (
                           'Same'
                         ) : (
                           <>
@@ -457,7 +460,9 @@ export default function CompareAndGraphs({
                 </div>
 
                 <div className="compare-row-sub">
-                  {currBest && prevBest ? (
+                  {row.skipped ? (
+                    <span className="muted">Skipped</span>
+                  ) : currBest && prevBest ? (
                     <span className="num">
                       <span className="muted">{prevBest} → </span>
                       <strong>{currBest}</strong>

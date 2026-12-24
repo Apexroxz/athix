@@ -12,6 +12,19 @@ import { getShortExerciseName } from './exerciseCatalog.js';
  * Computes normalized aggregate metrics for one logged item.
  */
 export function computeItemMetrics(item) {
+  if (item.skipped) {
+    return {
+      ...item,
+      skipped: true,
+      totalReps: 0,
+      volumeKg: 0,
+      topWeightKg: 0,
+      est1RMKg: 0,
+      durationMin: 0,
+      distanceKm: 0,
+      roundsCompleted: 0,
+    };
+  }
   const mod = item.itemModality || 'weightlifting';
 
   if (mod === 'weightlifting' || mod === 'hypertrophy' || mod === 'calisthenics') {
@@ -200,6 +213,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
 
     const matchFn = (p) =>
       !p.isWarmup &&
+      !p.skipped &&
       ((p.canonicalId && p.canonicalId === item.canonicalId) || p.name?.toLowerCase() === item.name?.toLowerCase());
     const prevMatches = (previousSession?.items || []).filter(matchFn);
     let prevItem = prevMatches[occIdx] || prevMatches[0] || null;
@@ -216,11 +230,32 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       }
     }
 
+    if (item.skipped) {
+      return {
+        name: item.name,
+        modality: mod,
+        prevDate,
+        prevText: prevItem ? 'Logged' : '—',
+        latestText: 'Skipped',
+        deltaText: 'Skipped',
+        pctDelta: null,
+        pctText: null,
+        isImproved: false,
+        isDeclined: false,
+        isPr: false,
+        skipped: true,
+        contextNote: item.note?.trim() || null,
+        prevChartVal: 0,
+        latestChartVal: 0,
+        chartUnit: '',
+      };
+    }
+
     // Collect all prior completed occurrences for All-Time PR detection
     const allPriorMatches = [];
     for (const ps of priorCompleted) {
       for (const p of ps.items || []) {
-        if ((p.canonicalId && p.canonicalId === item.canonicalId) || p.name?.toLowerCase() === item.name?.toLowerCase()) {
+        if (!p.skipped && ((p.canonicalId && p.canonicalId === item.canonicalId) || p.name?.toLowerCase() === item.name?.toLowerCase())) {
           allPriorMatches.push(p);
         }
       }
@@ -675,7 +710,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     const matchedCount = comparedRows.filter((r) => r.pctDelta === 0).length;
     const direction = isHybrid ? 'hybrid' : avgPct > 0 ? 'up' : avgPct < 0 ? 'down' : 'flat';
     const pctText = isHybrid ? `${disciplineRollups.length} sports` : `${avgPct > 0 ? '+' : ''}${avgPct}%`;
-    const newCount = rows.length - comparedRows.length;
+    const newCount = rows.filter((r) => !r.skipped).length - comparedRows.length;
     const baseHeadline = isHybrid
       ? `Hybrid session · ${disciplineRollups.length} disciplines`
       : direction === 'up'
@@ -943,7 +978,7 @@ export function computeMuscleBalance(sessions) {
   const buckets = { Push: 0, Pull: 0, Legs: 0, Core: 0, Conditioning: 0 };
   for (const s of sessions || []) {
     for (const item of s.items || []) {
-      if (item.isWarmup) continue;
+      if (item.isWarmup || item.skipped) continue;
       const mod = item.itemModality || s.modality;
       const name = String(item.name || '').toLowerCase();
       if (['running', 'cardio', 'boxing', 'hiit', 'crossfit'].includes(mod)) {
@@ -998,7 +1033,7 @@ export function computeMuscleSetLandmarks(sessions) {
 
   for (const s of sessions || []) {
     for (const item of s.items || []) {
-      if (item.isWarmup) continue;
+      if (item.isWarmup || item.skipped) continue;
       const mod = item.itemModality || s.modality;
       if (['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(mod)) continue;
       const name = String(item.name || '').toLowerCase();
@@ -1061,7 +1096,7 @@ export function computeAllTimePRs(allSessions, weightUnit = 'kg', distUnit = 'km
 
   for (const s of completed) {
     for (const item of s.items || []) {
-      if (item.isWarmup) continue;
+      if (item.isWarmup || item.skipped) continue;
       const mod = item.itemModality || s.modality;
       const key = item.canonicalId || item.name?.toLowerCase();
       if (!key) continue;

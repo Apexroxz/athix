@@ -395,6 +395,7 @@ export default function App() {
                 <ProgramStudio
                   programs={programs}
                   activeProgram={activeProgram}
+                  allSessions={sessions}
                   athleteProfile={athleteProfile}
                   userMemory={userMemory}
                   weightUnit={weightUnit}

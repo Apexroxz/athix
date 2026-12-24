@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus, Trash, PencilSimple, X, Sparkle } from '@phosphor-icons/react';
+import { Check, Plus, Trash, PencilSimple, X, Sparkle, ArrowUp, ArrowDown, ArrowsLeftRight } from '@phosphor-icons/react';
 import { parseWorkoutPlan } from '../lib/workoutParser.js';
-import { getShortExerciseName, resolveMovementName, searchExerciseCatalog } from '../lib/exerciseCatalog.js';
-import { MODALITY_LIST, convertWeightFromKg } from '../lib/modalities.js';
+import { getFocusStarterLifts, getShortExerciseName, resolveMovementName, searchExerciseCatalog } from '../lib/exerciseCatalog.js';
+import { MODALITY_LIST, convertDistanceFromKm, convertDistanceToKm, convertWeightFromKg, convertWeightToKg } from '../lib/modalities.js';
 import { STARTER_TEMPLATES } from '../lib/starterTemplates.js';
 import {
   activateProgram,
@@ -47,9 +47,11 @@ function serializeDaysToText(days = [], weightUnit = 'kg') {
 export default function ProgramStudio({
   programs,
   activeProgram,
+  allSessions = [],
   athleteProfile,
   userMemory,
   weightUnit,
+  distUnit = 'km',
   onWeightUnitChange,
   onProgramSaved,
   onMemoryChanged,
@@ -59,13 +61,21 @@ export default function ProgramStudio({
   const [days, setDays] = useState(() => activeProgram?.days || []);
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
   const [viewMode, setViewMode] = useState('builder'); // 'builder' | 'paste'
-  const [editingItemId, setEditingItemId] = useState(null);
-  const [pickerDayId, setPickerDayId] = useState(null);
+  const [sheetItemTarget, setSheetItemTarget] = useState(null); // { dayId, itemId }
+  const [pickerState, setPickerState] = useState(null); // null | { mode: 'add' | 'swap', dayId, itemId? }
   const [pickerQuery, setPickerQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
+  const [undoState, setUndoState] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveBadge, setSaveBadge] = useState(activeProgram ? 'Saved' : '');
   const pickerDialogRef = useRef(null);
   const deleteDialogRef = useRef(null);
+  const deleteDayDialogRef = useRef(null);
+  const itemSheetRef = useRef(null);
+  const longPressTimerRef = useRef(null);
+  const autoSaveTimerRef = useRef(null);
+  const skipNextAutoSaveRef = useRef(true);
   const [expandedDayIdx, setExpandedDayIdx] = useState(0);
   const [editingDayId, setEditingDayId] = useState(null);
 
@@ -77,14 +87,29 @@ export default function ProgramStudio({
   }, [confirmDeleteId]);
 
   useEffect(() => {
+    const dlg = deleteDayDialogRef.current;
+    if (!dlg) return;
+    if (confirmDeleteDayId !== null && !dlg.open) dlg.showModal();
+    if (confirmDeleteDayId === null && dlg.open) dlg.close();
+  }, [confirmDeleteDayId]);
+
+  useEffect(() => {
+    const dlg = itemSheetRef.current;
+    if (!dlg) return;
+    if (sheetItemTarget !== null && !dlg.open) dlg.showModal();
+    if (sheetItemTarget === null && dlg.open) dlg.close();
+  }, [sheetItemTarget]);
+
+  useEffect(() => {
+    skipNextAutoSaveRef.current = true;
     if (!activeProgram) {
       try {
         const savedDraft = JSON.parse(localStorage.getItem('athix-plan-draft') || 'null');
-        if (savedDraft && (Array.isArray(savedDraft.days) && savedDraft.days.length > 0 || savedDraft.rawText)) {
+        if (savedDraft && ((Array.isArray(savedDraft.days) && savedDraft.days.length > 0) || savedDraft.rawText)) {
           setProgramName(savedDraft.programName || 'My Training Plan');
           setDays(savedDraft.days || []);
           setRawText(savedDraft.rawText || '');
-          setEditingItemId(null);
+          setSheetItemTarget(null);
           return;
         }
       } catch {
@@ -93,13 +118,15 @@ export default function ProgramStudio({
       setProgramName('My Training Plan');
       setDays([]);
       setRawText('');
-      setEditingItemId(null);
+      setSheetItemTarget(null);
+      setSaveBadge('');
       return;
     }
     setProgramName(activeProgram.name || 'My Training Plan');
     setDays(activeProgram.days || []);
     setRawText(activeProgram.rawText || '');
-    setEditingItemId(null);
+    setSheetItemTarget(null);
+    setSaveBadge('Saved');
   }, [activeProgram?.id]);
 
   useEffect(() => {
@@ -115,14 +142,79 @@ export default function ProgramStudio({
     }
   }, [activeProgram, programName, days, rawText]);
 
+  // Auto-save every plan change to IndexedDB and show "Saved"
+  useEffect(() => {
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return undefined;
+    }
+    const nonEmptyDays = days.filter((d) => d.items && d.items.length > 0);
+    if (!nonEmptyDays.length || !programName.trim()) return undefined;
+    // Only auto-create when user has already populated builder days; if activeProgram exists, auto-update in place
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    setSaveBadge('Saving...');
+    autoSaveTimerRef.current = setTimeout(async () => {
+      try {
+        const payload = {
+          name: programName.trim() || 'My Training Plan',
+          rawText: serializeDaysToText(nonEmptyDays, weightUnit),
+          days: nonEmptyDays,
+          optimizerNotes: [],
+        };
+        if (activeProgram?.id) {
+          await updateProgramInPlace(activeProgram.id, payload);
+        } else {
+          await saveNewProgramVersion(payload);
+        }
+        try {
+          localStorage.removeItem('athix-plan-draft');
+        } catch {
+          // ignore
+        }
+        await onProgramSaved({ goToLog: false });
+        setSaveBadge('Saved');
+      } catch {
+        setSaveBadge('');
+      }
+    }, 300);
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [days, programName]);
+
   useEffect(() => {
     const dlg = pickerDialogRef.current;
     if (!dlg) return;
-    if (pickerDayId && !dlg.open) dlg.showModal();
-    if (!pickerDayId && dlg.open) dlg.close();
-  }, [pickerDayId]);
+    if (pickerState && !dlg.open) dlg.showModal();
+    if (!pickerState && dlg.open) dlg.close();
+  }, [pickerState]);
 
   const pickerResults = useMemo(() => searchExerciseCatalog(pickerQuery, 10), [pickerQuery]);
+
+  const recentExercises = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const sorted = [...(allSessions || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    for (const s of sorted) {
+      for (const it of s.items || []) {
+        const short = getShortExerciseName(it.name || '');
+        const key = short.toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push({ id: `recent-${key}`, name: it.name, shortName: short, category: it.itemModality || 'Strength' });
+        if (list.length >= 5) return list;
+      }
+    }
+    return list;
+  }, [allSessions]);
+
+  const commonExercises = useMemo(() => {
+    const starters = getFocusStarterLifts(athleteProfile) || [];
+    return starters.slice(0, 8).map((ex) => ({
+      ...ex,
+      shortName: getShortExerciseName(ex.name),
+    }));
+  }, [athleteProfile]);
 
   const pastePreview = useMemo(() => {
     if (viewMode !== 'paste' || !rawText.trim()) return null;
@@ -150,7 +242,7 @@ export default function ProgramStudio({
     setProgramName(tpl.name);
     setRawText(tpl.rawText);
     setDays(parsed.days || []);
-    setEditingItemId(null);
+    setSheetItemTarget(null);
     setViewMode('builder');
     onNotify(`Loaded ${tpl.label} template.`);
   }
@@ -171,7 +263,11 @@ export default function ProgramStudio({
   }
 
   function handleDeleteDay(dayId) {
+    const idx = days.findIndex((d) => d.id === dayId);
+    const targetDay = days[idx];
+    if (!targetDay) return;
     setDays((prev) => prev.filter((d) => d.id !== dayId));
+    setUndoState({ type: 'day', day: targetDay, index: idx, label: targetDay.title });
   }
 
   function handleUpdateItem(dayId, itemId, patch) {
@@ -184,16 +280,69 @@ export default function ProgramStudio({
     );
   }
 
+  function handleMoveItem(dayId, itemId, delta) {
+    setDays((prev) =>
+      prev.map((d) => {
+        if (d.id !== dayId) return d;
+        const idx = d.items.findIndex((it) => it.id === itemId);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= d.items.length) return d;
+        const copy = [...d.items];
+        [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+        return { ...d, items: copy };
+      })
+    );
+  }
+
   function handleDeleteItem(dayId, itemId) {
+    const targetDay = days.find((d) => d.id === dayId);
+    const idx = targetDay ? targetDay.items.findIndex((it) => it.id === itemId) : -1;
+    const targetItem = idx >= 0 ? targetDay.items[idx] : null;
     setDays((prev) =>
       prev.map((d) =>
         d.id === dayId ? { ...d, items: d.items.filter((it) => it.id !== itemId) } : d
       )
     );
+    if (targetItem) {
+      setUndoState({ type: 'item', dayId, item: targetItem, index: idx, label: getShortExerciseName(targetItem.name) });
+    }
   }
 
-  async function handleAddExerciseToDay(rawInput) {
-    if (!pickerDayId) return;
+  async function handleUndoDelete() {
+    if (!undoState) return;
+    const snap = undoState;
+    setUndoState(null);
+    if (snap.type === 'item') {
+      setDays((prev) =>
+        prev.map((d) => {
+          if (d.id !== snap.dayId) return d;
+          const copy = [...d.items];
+          copy.splice(Math.min(snap.index, copy.length), 0, snap.item);
+          return { ...d, items: copy };
+        })
+      );
+      onNotify(`Restored ${snap.label}.`);
+    } else if (snap.type === 'day') {
+      setDays((prev) => {
+        const copy = [...prev];
+        copy.splice(Math.min(snap.index, copy.length), 0, snap.day);
+        return copy;
+      });
+      onNotify(`Restored ${snap.label}.`);
+    } else if (snap.type === 'plan' && snap.program) {
+      await saveNewProgramVersion({
+        name: snap.program.name,
+        rawText: snap.program.rawText || '',
+        days: snap.program.days || [],
+        optimizerNotes: snap.program.optimizerNotes || [],
+      });
+      await onProgramSaved({ goToLog: false });
+      onNotify(`Restored ${snap.label}.`);
+    }
+  }
+
+  async function handlePickExercise(rawInput) {
+    if (!pickerState?.dayId) return;
     const trimmed = String(rawInput || '').trim();
     if (!trimmed) return;
     if (!/[a-zA-Z]/.test(trimmed)) {
@@ -201,25 +350,32 @@ export default function ProgramStudio({
       return;
     }
 
-    const targetDay = days.find((d) => d.id === pickerDayId);
+    const targetDay = days.find((d) => d.id === pickerState.dayId);
     const parsed = parseWorkoutPlan(trimmed, { defaultUnit: weightUnit, userMemory });
     const parsedItem = parsed.days?.[0]?.items?.[0];
     const resolved = resolveMovementName(parsedItem?.name || trimmed);
     const itemMod = parsedItem?.itemModality || targetDay?.modality || 'weightlifting';
 
-    const newItem = {
-      ...(parsedItem || {}),
-      id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: resolved.canonicalName,
-      canonicalId: resolved.canonicalId,
-      itemModality: itemMod,
-      targetSets: parsedItem?.targetSets || 3,
-      targetReps: parsedItem?.targetReps || 8,
-    };
-
-    setDays((prev) =>
-      prev.map((d) => (d.id === pickerDayId ? { ...d, items: [...d.items, newItem] } : d))
-    );
+    if (pickerState.mode === 'swap' && pickerState.itemId) {
+      handleUpdateItem(pickerState.dayId, pickerState.itemId, {
+        name: resolved.canonicalName,
+        canonicalId: resolved.canonicalId,
+        itemModality: itemMod,
+      });
+    } else {
+      const newItem = {
+        ...(parsedItem || {}),
+        id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: resolved.canonicalName,
+        canonicalId: resolved.canonicalId,
+        itemModality: itemMod,
+        targetSets: parsedItem?.targetSets || 3,
+        targetReps: parsedItem?.targetReps || 8,
+      };
+      setDays((prev) =>
+        prev.map((d) => (d.id === pickerState.dayId ? { ...d, items: [...d.items, newItem] } : d))
+      );
+    }
 
     if (!resolved.matchedFromDb) {
       rememberCustomExercises([
@@ -229,7 +385,7 @@ export default function ProgramStudio({
         .catch(() => {});
     }
 
-    setPickerDayId(null);
+    setPickerState(null);
     setPickerQuery('');
   }
 
@@ -249,7 +405,7 @@ export default function ProgramStudio({
       setProgramName(parsed.days[0]?.title || 'My Training Plan');
     }
     setViewMode('builder');
-    onNotify(`Structured ${parsed.days.length} day(s) — review or tap Save plan.`);
+    onNotify(`Structured ${parsed.days.length} day(s) — auto-saved.`);
   }
 
   async function handleSaveProgram(mode = 'update', { goToLog = true } = {}) {
@@ -323,22 +479,38 @@ export default function ProgramStudio({
           My plan
         </h2>
 
-        {onWeightUnitChange && (
-          <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.2rem', paddingInlineEnd: 0, WebkitMaskImage: 'none', maskImage: 'none' }}>
-            {['kg', 'lbs'].map((u) => (
-              <button
-                key={u}
-                type="button"
-                className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
-                style={{ minBlockSize: '36px', padding: '0.2rem 0.65rem' }}
-                onClick={() => onWeightUnitChange(u)}
-              >
-                {u}
-              </button>
-            ))}
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {saveBadge && (
+            <span className="small muted" role="status" style={{ fontWeight: 600 }}>
+              {saveBadge}
+            </span>
+          )}
+          {onWeightUnitChange && (
+            <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.2rem', paddingInlineEnd: 0, WebkitMaskImage: 'none', maskImage: 'none' }}>
+              {['kg', 'lbs'].map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
+                  style={{ minBlockSize: '48px', padding: '0.2rem 0.65rem' }}
+                  onClick={() => onWeightUnitChange(u)}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
+
+      {undoState && (
+        <div className="notice-line" role="status" style={{ marginBlockEnd: '0.85rem' }}>
+          <span>Deleted {undoState.label}.</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={handleUndoDelete}>
+            Undo
+          </button>
+        </div>
+      )}
 
       {viewMode === 'paste' ? (
         <div>
@@ -510,7 +682,7 @@ export default function ProgramStudio({
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => handleDeleteDay(day.id)}
+                        onClick={() => setConfirmDeleteDayId(day.id)}
                       >
                         <Trash size={14} weight="bold" aria-hidden="true" />
                         Delete day
@@ -521,181 +693,75 @@ export default function ProgramStudio({
                   {day.items.length > 0 && (
                     <div className="row-list" style={{ marginBlockEnd: '0.65rem' }}>
                       {day.items.map((item) => {
-                        const isEditing = editingItemId === item.id;
-                        const isLift = ['weightlifting', 'hypertrophy', 'calisthenics'].includes(item.itemModality);
                         return (
-                          <div key={item.id} className="row-item" style={{ paddingBlock: '0.55rem' }}>
-                            {isEditing ? (
-                              <div style={{ display: 'grid', gap: '0.45rem' }}>
-                                <input
-                                  type="text"
-                                  value={item.name}
-                                  aria-label="Edit movement name"
-                                  onChange={(e) => handleUpdateItem(day.id, item.id, { name: e.target.value })}
-                                />
-                                <div className="toolbar" style={{ gap: '0.4rem' }}>
-                                  {isLift && (
-                                    <>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.targetSets || 3}
-                                        aria-label="Target sets"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { targetSets: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">sets ×</span>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.targetReps || 8}
-                                        aria-label="Target reps"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { targetReps: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">reps</span>
-                                    </>
+                          <div key={item.id} className="row-item" style={{ paddingBlock: '0.45rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSheetItemTarget({ dayId: day.id, itemId: item.id })}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setSheetItemTarget({ dayId: day.id, itemId: item.id });
+                              }}
+                              onPointerDown={() => {
+                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = setTimeout(() => {
+                                  setSheetItemTarget({ dayId: day.id, itemId: item.id });
+                                }, 500);
+                              }}
+                              onPointerUp={() => {
+                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                              }}
+                              onPointerCancel={() => {
+                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                              }}
+                              style={{
+                                width: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.75rem',
+                                minHeight: '48px',
+                                background: 'transparent',
+                                border: 0,
+                                padding: '0.35rem 0',
+                                textAlign: 'left',
+                                color: 'inherit',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: '1.05rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                  <span>{getShortExerciseName(item.name)}</span>
+                                  {item.supersetGroup && (
+                                    <span className="small" style={{ background: 'var(--signal-bg)', color: 'var(--signal)', padding: '0.08rem 0.4rem', borderRadius: '6px', fontWeight: 700 }}>
+                                      {String(item.supersetGroup).replace(/^SS/i, 'SS ')}
+                                    </span>
                                   )}
-                                  {(item.itemModality === 'running' || item.itemModality === 'cardio') && (
-                                    <>
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.5"
-                                        value={item.targetDistanceKm ?? 5}
-                                        aria-label="Target distance (km)"
-                                        style={{ width: '68px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { targetDistanceKm: Number(e.target.value) || 0 })}
-                                      />
-                                      <span className="small muted">km ·</span>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.targetDurationMin ?? 25}
-                                        aria-label="Target duration (min)"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { targetDurationMin: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">min</span>
-                                    </>
-                                  )}
-                                  {(item.itemModality === 'boxing' || item.itemModality === 'hiit') && (
-                                    <>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.rounds || item.targetRounds || 6}
-                                        aria-label="Target rounds"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { rounds: Number(e.target.value) || 1, targetRounds: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">rds ×</span>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.roundMin || 3}
-                                        aria-label="Minutes per round"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { roundMin: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">min</span>
-                                    </>
-                                  )}
-                                  {item.itemModality === 'crossfit' && (
-                                    <>
-                                      <select
-                                        aria-label="WOD format"
-                                        value={item.wodFormat || 'For Time'}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { wodFormat: e.target.value })}
-                                        style={{ width: 'auto' }}
-                                      >
-                                        <option value="For Time">For Time</option>
-                                        <option value="AMRAP">AMRAP</option>
-                                        <option value="EMOM">EMOM</option>
-                                      </select>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.timeCapMin ?? ''}
-                                        placeholder="Optional"
-                                        aria-label="Time cap (min)"
-                                        style={{ width: '76px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { timeCapMin: e.target.value ? Number(e.target.value) : null })}
-                                      />
-                                      <span className="small muted">min cap</span>
-                                    </>
-                                  )}
-                                  {item.itemModality === 'mobility' && (
-                                    <>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.targetDurationMin || 15}
-                                        aria-label="Mobility duration (min)"
-                                        style={{ width: '64px' }}
-                                        onChange={(e) => handleUpdateItem(day.id, item.id, { targetDurationMin: Number(e.target.value) || 1 })}
-                                      />
-                                      <span className="small muted">min</span>
-                                    </>
-                                  )}
-                                  <button type="button" className="btn btn-sm" onClick={() => setEditingItemId(null)}>
-                                    Done
-                                  </button>
                                 </div>
+                                {item.movementsText && (
+                                  <div className="small muted" style={{ marginBlockStart: '0.1rem' }}>
+                                    {item.movementsText}
+                                  </div>
+                                )}
+                                {item.ambiguousReason && (
+                                  <div className="small" style={{ color: '#b45309' }}>
+                                    Check this: {item.ambiguousReason}
+                                  </div>
+                                )}
                               </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setEditingItemId(item.id)}
+                              <div
                                 style={{
-                                  width: '100%',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  gap: '0.75rem',
-                                  minHeight: '48px',
-                                  background: 'transparent',
-                                  border: 0,
-                                  padding: '0.35rem 0',
-                                  textAlign: 'left',
-                                  color: 'inherit',
-                                  cursor: 'pointer',
+                                  fontFamily: 'var(--font-display)',
+                                  fontSize: '1.25rem',
+                                  fontWeight: 700,
+                                  color: 'var(--muted)',
+                                  lineHeight: 1.05,
+                                  flexShrink: 0,
                                 }}
                               >
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '1.05rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                    <span>{getShortExerciseName(item.name)}</span>
-                                    {item.supersetGroup && (
-                                      <span className="small" style={{ background: 'var(--signal-bg)', color: 'var(--signal)', padding: '0.08rem 0.4rem', borderRadius: '6px', fontWeight: 700 }}>
-                                        {String(item.supersetGroup).replace(/^SS/i, 'SS ')}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {item.movementsText && (
-                                    <div className="small muted" style={{ marginBlockStart: '0.1rem' }}>
-                                      {item.movementsText}
-                                    </div>
-                                  )}
-                                  {item.ambiguousReason && (
-                                    <div className="small" style={{ color: '#b45309' }}>
-                                      Check this: {item.ambiguousReason}
-                                    </div>
-                                  )}
-                                </div>
-                                <div
-                                  style={{
-                                    fontFamily: 'var(--font-display)',
-                                    fontSize: '1.25rem',
-                                    fontWeight: 700,
-                                    color: 'var(--muted)',
-                                    lineHeight: 1.05,
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  {formatTargetSummary(item)}
-                                </div>
-                              </button>
-                            )}
+                                {formatTargetSummary(item)}
+                              </div>
+                            </button>
                           </div>
                         );
                       })}
@@ -709,7 +775,7 @@ export default function ProgramStudio({
                       style={{ background: 'var(--bg)' }}
                       onClick={() => {
                         setPickerQuery('');
-                        setPickerDayId(day.id);
+                        setPickerState({ mode: 'add', dayId: day.id });
                       }}
                     >
                       <Plus size={15} aria-hidden="true" />
@@ -728,20 +794,6 @@ export default function ProgramStudio({
                 </div>
                 );
               })}
-
-              <div className="action-stack" style={{ marginBlockStart: '0.25rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={saving || !programName.trim() || days.length === 0}
-                  onClick={() => {
-                    handleSaveProgram(activeProgram ? 'update' : 'new', { goToLog: false });
-                  }}
-                >
-                  <Check size={15} aria-hidden="true" />
-                  {saving ? 'Saving...' : 'Save plan'}
-                </button>
-              </div>
 
               <div className="action-grid-2" style={{ marginBlockStart: '0.25rem' }}>
                 <button
@@ -774,8 +826,7 @@ export default function ProgramStudio({
                     className="btn btn-ghost"
                     disabled={saving || !programName.trim() || days.length === 0}
                     onClick={() => {
-                      triggerHaptic('success');
-                      handleSaveProgram('new');
+                      handleSaveProgram('new', { goToLog: false });
                     }}
                   >
                     Save version
@@ -847,40 +898,323 @@ export default function ProgramStudio({
                 <h2 id="plan-delete-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
                   Delete {target ? `${target.name} v${target.version}` : 'Workout Plan'}?
                 </h2>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label="Cancel delete"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    <X size={16} aria-hidden="true" />
+                    <span>Close</span>
+                  </button>
+                </div>
+                <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
+                  This removes the plan from Plan and Today. Your logged workout history in Compare and Wrap stays safe.
+                </p>
+                <div className="toolbar" style={{ justifyContent: 'flex-end', gap: '0.5rem' }}>
+                  <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteId(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={async () => {
+                      if (!target) {
+                        setConfirmDeleteId(null);
+                        return;
+                      }
+                      const snapshot = { ...target };
+                      setConfirmDeleteId(null);
+                      await deleteProgramVersion(target.id);
+                      await onProgramSaved();
+                      setUndoState({ type: 'plan', program: snapshot, label: `${snapshot.name} v${snapshot.version}` });
+                    }}
+                  >
+                    Delete Plan
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+        </dialog>
+
+      <dialog
+        ref={deleteDayDialogRef}
+        className="app-dialog"
+        aria-labelledby="day-delete-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setConfirmDeleteDayId(null);
+        }}
+      >
+        {(() => {
+          const targetDay = days.find((d) => d.id === confirmDeleteDayId);
+          return (
+            <>
+              <div className="dialog-header">
+                <h2 id="day-delete-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+                  Delete {targetDay?.title || 'Day'}?
+                </h2>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  aria-label="Cancel delete"
-                  onClick={() => setConfirmDeleteId(null)}
+                  aria-label="Cancel delete day"
+                  onClick={() => setConfirmDeleteDayId(null)}
                 >
                   <X size={16} aria-hidden="true" />
+                  <span>Close</span>
                 </button>
               </div>
               <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
-                This removes the plan from Plan and Today. Your logged workout history in Compare and Wrap stays safe.
+                You can undo right after deleting.
               </p>
               <div className="toolbar" style={{ justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteId(null)}>
+                <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteDayId(null)}>
                   Cancel
                 </button>
                 <button
                   type="button"
                   className="btn btn-danger"
-                  onClick={async () => {
-                    if (!target) {
-                      setConfirmDeleteId(null);
-                      return;
-                    }
-                    setConfirmDeleteId(null);
-                    await deleteProgramVersion(target.id);
-                    await onProgramSaved();
-                    onNotify(`Deleted ${target.name} v${target.version}.`);
+                  onClick={() => {
+                    const id = confirmDeleteDayId;
+                    setConfirmDeleteDayId(null);
+                    if (id) handleDeleteDay(id);
                   }}
                 >
-                  Delete Plan
+                  Delete Day
                 </button>
               </div>
             </>
+          );
+        })()}
+      </dialog>
+
+      <dialog
+        ref={itemSheetRef}
+        className="app-dialog"
+        aria-labelledby="plan-item-sheet-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setSheetItemTarget(null);
+        }}
+      >
+        {sheetItemTarget && (() => {
+          const day = days.find((d) => d.id === sheetItemTarget.dayId);
+          const itemIdx = day ? day.items.findIndex((it) => it.id === sheetItemTarget.itemId) : -1;
+          const item = itemIdx >= 0 ? day.items[itemIdx] : null;
+          if (!day || !item) return null;
+          const isLift = ['weightlifting', 'hypertrophy', 'calisthenics'].includes(item.itemModality);
+          const isCardio = item.itemModality === 'running' || item.itemModality === 'cardio';
+          const isBoxing = item.itemModality === 'boxing' || item.itemModality === 'hiit';
+          const isCrossFit = item.itemModality === 'crossfit';
+          const isMobility = item.itemModality === 'mobility';
+          return (
+            <div style={{ display: 'grid', gap: '0.75rem' }}>
+              <div className="dialog-header">
+                <h2 id="plan-item-sheet-title" className="sheet-title" style={{ fontSize: '1.1rem' }}>
+                  Edit Exercise
+                </h2>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSheetItemTarget(null)}>
+                  <X size={16} aria-hidden="true" />
+                  <span>Close</span>
+                </button>
+              </div>
+
+              <div>
+                <label htmlFor="sheet-ex-name" className="field-label">Exercise name</label>
+                <input
+                  id="sheet-ex-name"
+                  type="text"
+                  value={item.name}
+                  onChange={(e) => handleUpdateItem(day.id, item.id, { name: e.target.value })}
+                />
+              </div>
+
+              {isLift && (
+                <div className="grid-2" style={{ gap: '0.5rem' }}>
+                  <div>
+                    <label htmlFor="sheet-ex-sets" className="field-label">Sets</label>
+                    <input
+                      id="sheet-ex-sets"
+                      type="number"
+                      min="1"
+                      value={item.targetSets || 3}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { targetSets: Number(e.target.value) || 1 })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sheet-ex-reps" className="field-label">Reps</label>
+                    <input
+                      id="sheet-ex-reps"
+                      type="number"
+                      min="1"
+                      value={typeof item.targetReps === 'number' ? item.targetReps : 8}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { targetReps: Number(e.target.value) || 1 })}
+                    />
+                  </div>
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label htmlFor="sheet-ex-weight" className="field-label">Weight ({weightUnit})</label>
+                    <input
+                      id="sheet-ex-weight"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={item.targetWeightKg ? convertWeightFromKg(item.targetWeightKg, weightUnit) : ''}
+                      placeholder="Optional"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        handleUpdateItem(day.id, item.id, {
+                          targetWeightKg: val === '' ? null : convertWeightToKg(Number(val) || 0, weightUnit),
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isCardio && (
+                <div className="grid-2" style={{ gap: '0.5rem' }}>
+                  <div>
+                    <label htmlFor="sheet-ex-time" className="field-label">Time (min)</label>
+                    <input
+                      id="sheet-ex-time"
+                      type="number"
+                      min="1"
+                      value={item.targetDurationMin ?? 25}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { targetDurationMin: Number(e.target.value) || 1 })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sheet-ex-dist" className="field-label">Distance ({distUnit})</label>
+                    <input
+                      id="sheet-ex-dist"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={item.targetDistanceKm ? convertDistanceFromKm(item.targetDistanceKm, distUnit) : 0}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { targetDistanceKm: convertDistanceToKm(Number(e.target.value) || 0, distUnit) })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isBoxing && (
+                <div className="grid-2" style={{ gap: '0.5rem' }}>
+                  <div>
+                    <label htmlFor="sheet-ex-rounds" className="field-label">Rounds</label>
+                    <input
+                      id="sheet-ex-rounds"
+                      type="number"
+                      min="1"
+                      value={item.rounds || item.targetRounds || 6}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { rounds: Number(e.target.value) || 1, targetRounds: Number(e.target.value) || 1 })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sheet-ex-roundmin" className="field-label">Min / round</label>
+                    <input
+                      id="sheet-ex-roundmin"
+                      type="number"
+                      min="1"
+                      value={item.roundMin || 3}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { roundMin: Number(e.target.value) || 1 })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isCrossFit && (
+                <div className="grid-2" style={{ gap: '0.5rem' }}>
+                  <div>
+                    <label htmlFor="sheet-ex-wod" className="field-label">Format</label>
+                    <select
+                      id="sheet-ex-wod"
+                      value={item.wodFormat || 'For Time'}
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { wodFormat: e.target.value })}
+                    >
+                      <option value="For Time">For Time</option>
+                      <option value="AMRAP">AMRAP</option>
+                      <option value="EMOM">EMOM</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="sheet-ex-cap" className="field-label">Time cap (min)</label>
+                    <input
+                      id="sheet-ex-cap"
+                      type="number"
+                      min="1"
+                      value={item.timeCapMin ?? ''}
+                      placeholder="Optional"
+                      onChange={(e) => handleUpdateItem(day.id, item.id, { timeCapMin: e.target.value ? Number(e.target.value) : null })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isMobility && (
+                <div>
+                  <label htmlFor="sheet-ex-mob" className="field-label">Time (min)</label>
+                  <input
+                    id="sheet-ex-mob"
+                    type="number"
+                    min="1"
+                    value={item.targetDurationMin || 15}
+                    onChange={(e) => handleUpdateItem(day.id, item.id, { targetDurationMin: Number(e.target.value) || 1 })}
+                  />
+                </div>
+              )}
+
+              <div className="btn-grid-2">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={itemIdx <= 0}
+                  onClick={() => handleMoveItem(day.id, item.id, -1)}
+                >
+                  <ArrowUp size={15} aria-hidden="true" />
+                  Move up
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={itemIdx >= day.items.length - 1}
+                  onClick={() => handleMoveItem(day.id, item.id, 1)}
+                >
+                  <ArrowDown size={15} aria-hidden="true" />
+                  Move down
+                </button>
+              </div>
+
+              <div className="btn-grid-2">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setSheetItemTarget(null);
+                    setPickerQuery('');
+                    setPickerState({ mode: 'swap', dayId: day.id, itemId: item.id });
+                  }}
+                >
+                  <ArrowsLeftRight size={15} aria-hidden="true" />
+                  Swap
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => {
+                    setSheetItemTarget(null);
+                    handleDeleteItem(day.id, item.id);
+                  }}
+                >
+                  <Trash size={15} aria-hidden="true" />
+                  Delete
+                </button>
+              </div>
+
+              <button type="button" className="btn btn-primary" onClick={() => setSheetItemTarget(null)}>
+                Done
+              </button>
+            </div>
           );
         })()}
       </dialog>
@@ -891,22 +1225,93 @@ export default function ProgramStudio({
         aria-labelledby="plan-picker-title"
         onCancel={(e) => {
           e.preventDefault();
-          setPickerDayId(null);
+          setPickerState(null);
         }}
       >
         <div className="dialog-header">
           <h2 id="plan-picker-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
-            Add Exercise to Day
+            {pickerState?.mode === 'swap' ? 'Swap Exercise' : 'Add Exercise to Day'}
           </h2>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             aria-label="Close exercise picker"
-            onClick={() => setPickerDayId(null)}
+            onClick={() => setPickerState(null)}
           >
             <X size={18} aria-hidden="true" />
+            <span>Close</span>
           </button>
         </div>
+
+        <div className="row-list" style={{ maxBlockSize: '340px', overflowY: 'auto', marginBlockEnd: '0.75rem' }}>
+          {!pickerQuery.trim() && recentExercises.length > 0 && (
+            <>
+              <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>Recent</div>
+              {recentExercises.map((ex) => (
+                <div key={ex.id} className="row-item" style={{ paddingBlock: '0.35rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'space-between' }}
+                    onClick={() => handlePickExercise(ex.name)}
+                  >
+                    <span>{ex.shortName}</span>
+                    <span className="small muted">{ex.category}</span>
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+
+          {!pickerQuery.trim() && (
+            <>
+              <div className="field-label" style={{ marginBlockStart: '0.5rem', marginBlockEnd: '0.25rem' }}>Common lifts</div>
+              {commonExercises.map((ex) => (
+                <div key={ex.id} className="row-item" style={{ paddingBlock: '0.35rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'space-between' }}
+                    onClick={() => handlePickExercise(ex.name)}
+                  >
+                    <span>{ex.shortName}</span>
+                    <span className="small muted">{ex.category}</span>
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+
+          {pickerQuery.trim() && (
+            <>
+              <div className="row-item" style={{ paddingBlock: '0.55rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => handlePickExercise(pickerQuery)}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Add &ldquo;{pickerQuery.trim()}&rdquo;
+                </button>
+              </div>
+              {pickerResults.map((ex) => (
+                <div key={ex.id} className="row-item" style={{ paddingBlock: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'space-between' }}
+                    onClick={() => handlePickExercise(ex.name)}
+                  >
+                    <span>{getShortExerciseName(ex.name)}</span>
+                    <span className="small muted">{ex.category}</span>
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+
         <label htmlFor="plan-picker-search" className="field-label">
           Search catalog or type movement (e.g. Bench Press 3x8)
         </label>
@@ -916,37 +1321,7 @@ export default function ProgramStudio({
           value={pickerQuery}
           onChange={(e) => setPickerQuery(e.target.value)}
           placeholder="Search Squat, 5K Run, Heavy Bag..."
-          autoFocus
         />
-
-        <div className="row-list" style={{ marginBlockStart: '0.75rem', maxBlockSize: '280px', overflowY: 'auto' }}>
-          {pickerQuery.trim() && (
-            <div className="row-item" style={{ paddingBlock: '0.55rem' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ width: '100%', justifyContent: 'flex-start' }}
-                onClick={() => handleAddExerciseToDay(pickerQuery)}
-              >
-                <Plus size={14} aria-hidden="true" />
-                Add &ldquo;{pickerQuery.trim()}&rdquo;
-              </button>
-            </div>
-          )}
-          {pickerResults.map((ex) => (
-            <div key={ex.id} className="row-item" style={{ paddingBlock: '0.5rem' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ width: '100%', justifyContent: 'space-between' }}
-                onClick={() => handleAddExerciseToDay(ex.name)}
-              >
-                <span>{ex.name}</span>
-                <span className="small muted">{ex.category}</span>
-              </button>
-            </div>
-          ))}
-        </div>
       </dialog>
     </section>
   );

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
-import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
+import { CalendarDialog, ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
 import { generateWarmupSets, getNextUnfinishedSetIndex, getSoundEnabled, triggerHaptic } from '../lib/gymUtilities.js';
 import {
@@ -49,6 +49,7 @@ function isLiftingItem(item, fallbackModality) {
 }
 
 function isItemCompleted(item, fallbackModality) {
+  if (item?.skipped) return true;
   if (isLiftingItem(item, fallbackModality)) {
     return Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every((s) => s.done);
   }
@@ -318,6 +319,7 @@ export default function LogWorkout({
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [activeSetIndex, setActiveSetIndex] = useState(0);
   const [showAllExercises, setShowAllExercises] = useState(false);
+  const [hasDraftEdits, setHasDraftEdits] = useState(false);
   const [items, setItems] = useState([]);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
@@ -530,7 +532,9 @@ export default function LogWorkout({
       ];
       for (const k of keysToCheck) {
         const d = await db.drafts.get(k).catch(() => null);
-        const hasTouched = d?.data?.items?.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+        const hasTouched =
+          Boolean(d?.data?.hasEdits) ||
+          d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
         if (!cancelled && hasTouched) {
           if (k.startsWith('draft-freestyle-')) {
             setFreestyleMode(true);
@@ -558,7 +562,7 @@ export default function LogWorkout({
       if (!skipDraftSaveRef.current) {
         db.drafts.put({
           key: draftKey,
-          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt },
+          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt, hasEdits: hasDraftEdits },
           updatedAt: Date.now(),
         });
       }
@@ -575,7 +579,7 @@ export default function LogWorkout({
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flushDraft);
     };
-  }, [draftKey, items, notes, photos, status, effortZone, selectedDay, freestyleMode, editingSession]);
+  }, [draftKey, items, notes, photos, status, effortZone, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
 
   useEffect(() => {
     const dlg = swapDialogRef.current;
@@ -743,48 +747,80 @@ export default function LogWorkout({
       }
     };
 
+    const nextDay = orderedDays[0];
+    const otherDays = orderedDays.slice(1);
+    const nextDayMods = Array.from(
+      new Set((nextDay.items || []).map((it) => getDisciplineMeta(it.itemModality || nextDay.modality).label))
+    );
+    const now = new Date();
+    const dow = (now.getDay() + 6) % 7;
+    const weekStart = new Date(now);
+    weekStart.setDate(now.getDate() - dow);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 6);
+    const weekStartStr = toLocalDateString(weekStart);
+    const weekEndStr = toLocalDateString(weekEnd);
+    const lastWorkout = sortedPrevCompleted[0] || null;
+
     return (
-      <section aria-labelledby="start-session-heading">
-        <div
-          ref={todayDeckRef}
-          className="swipe-deck"
-          aria-label="Swipe workout days"
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            const w = el.clientWidth || 1;
-            const idx = Math.round(el.scrollLeft / w);
-            if (idx !== todayCardIdx && idx >= 0 && idx < orderedDays.length) {
-              setTodayCardIdx(idx);
-            }
-          }}
-        >
-          {orderedDays.map((day, idx) => (
-            <div key={day.id} className="bento-card swipe-card">
-              <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <span>
-                  {idx === 0
-                    ? suggestedNext?.lastDayTitle
-                      ? `Up next · Last: ${suggestedNext.lastDayTitle}`
-                      : `Up next · ${activeProgram.name}`
-                    : activeProgram.name}
-                </span>
-                {orderedDays.length > 1 && (
-                  <span>
-                    {idx + 1} / {orderedDays.length}
-                  </span>
-                )}
-              </div>
-              <h2 id={idx === 0 ? 'start-session-heading' : undefined} className="sheet-title" style={{ marginBlockEnd: '0.35rem' }}>
-                {day.title}
-              </h2>
-              <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
-                {(day.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
-                {(day.items || []).length > 4 ? ` +${day.items.length - 4} more` : ''}
-              </p>
-              <div className="action-stack">
+      <section aria-labelledby="start-session-heading" style={{ display: 'grid', gap: '1rem' }}>
+        <div className="bento-card">
+          <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <span>
+              {suggestedNext?.lastDayTitle
+                ? `Next up · Last: ${suggestedNext.lastDayTitle}`
+                : `Next up · ${activeProgram.name}`}
+            </span>
+            {nextDayMods.length > 1 && <span>{nextDayMods.join(' · ')}</span>}
+          </div>
+          <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem' }}>
+            {nextDay.title}
+          </h2>
+          <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
+            {(nextDay.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
+            {(nextDay.items || []).length > 4 ? ` +${nextDay.items.length - 4} more` : ''}
+          </p>
+          <div className="action-stack">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setSelectedDayId(nextDay.id);
+                setFreestyleMode(false);
+                setSessionStartedAt(Date.now());
+                setSessionStarted(true);
+              }}
+            >
+              <Play size={15} weight="fill" aria-hidden="true" />
+              Start {nextDay.title}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setFreestyleMode(true);
+                setSessionStartedAt(Date.now());
+                setSessionStarted(true);
+                setExercisePicker({ mode: 'add' });
+                setSwapQuery('');
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Quick Workout
+            </button>
+          </div>
+        </div>
+
+        {otherDays.length > 0 && (
+          <div className="bento-card" style={{ padding: '0.85rem' }}>
+            <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>Pick another day</div>
+            <div style={{ display: 'grid', gap: '0.45rem' }}>
+              {otherDays.map((day) => (
                 <button
+                  key={day.id}
                   type="button"
-                  className="btn btn-primary"
+                  className="btn"
+                  style={{ justifyContent: 'space-between', background: 'var(--bg)' }}
                   onClick={() => {
                     setSelectedDayId(day.id);
                     setFreestyleMode(false);
@@ -792,43 +828,40 @@ export default function LogWorkout({
                     setSessionStarted(true);
                   }}
                 >
-                  <Play size={15} weight="fill" aria-hidden="true" />
-                  Start {day.title}
+                  <span>{day.title}</span>
+                  <span className="small muted">
+                    {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setFreestyleMode(true);
-                    setSessionStartedAt(Date.now());
-                    setSessionStarted(true);
-                    setExercisePicker({ mode: 'add' });
-                    setSwapQuery('');
-                  }}
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  Quick Workout
-                </button>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-
-        {orderedDays.length > 1 && (
-          <div className="swipe-dots" role="tablist" aria-label="Workout day cards">
-            {orderedDays.map((d, idx) => (
-              <button
-                key={d.id}
-                type="button"
-                role="tab"
-                aria-selected={safeIdx === idx}
-                aria-label={`Show ${d.title}`}
-                className={`swipe-dot ${safeIdx === idx ? 'active' : ''}`}
-                onClick={() => scrollToCard(idx)}
-              />
-            ))}
           </div>
         )}
+
+        <div className="bento-card" style={{ padding: '0.85rem' }}>
+          <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>This week</div>
+          <ConsistencyStrip
+            startStr={weekStartStr}
+            endStr={weekEndStr}
+            allSessions={allSessions}
+            selectedDate={null}
+          />
+          {lastWorkout && (
+            <div style={{ marginBlockStart: '0.75rem', paddingBlockStart: '0.65rem', borderBlockStart: '1px solid var(--border)' }}>
+              <div className="field-label" style={{ marginBlockEnd: '0.2rem' }}>Last workout</div>
+              <div style={{ fontWeight: 700 }}>{lastWorkout.dayTitle} · {formatFriendlyDate(lastWorkout.localDate)}</div>
+              <div className="small muted">
+                {(lastWorkout.items || []).slice(0, 3).map((it) => getShortExerciseName(it.name)).join(' · ')}
+                {lastWorkout.metrics?.totalVolumeKg > 0
+                  ? ` · ${convertWeightFromKg(lastWorkout.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}`
+                  : ''}
+                {lastWorkout.metrics?.totalDistanceKm > 0
+                  ? ` · ${convertDistanceFromKm(lastWorkout.metrics.totalDistanceKm, distUnit)} ${distUnit}`
+                  : ''}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
     );
   }
@@ -973,12 +1006,12 @@ export default function LogWorkout({
         targetSets: parsedItem?.targetSets || existing?.targetSets || 3,
         targetReps: parsedItem?.targetReps || existing?.targetReps || 8,
       };
-      const swappedLogged = buildInitialLoggedItem(
-        templateItem,
-        fallbackMod,
-        sortedPrevCompleted
-      );
+      const swappedLogged = {
+        ...buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted),
+        touched: true,
+      };
       setItems((prev) => prev.map((it, i) => (i === targetIdx ? swappedLogged : it)));
+      setHasDraftEdits(true);
       setExpandedSetRows((p) => ({ ...p, [targetIdx]: false }));
 
       // Adaptive learning: remember user mapping when swapping a custom phrase to a DB movement
@@ -1023,9 +1056,13 @@ export default function LogWorkout({
         targetSets: parsedItem?.targetSets || 3,
         targetReps: parsedItem?.targetReps || 8,
       };
-      const newLogged = buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted);
+      const newLogged = {
+        ...buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted),
+        touched: true,
+      };
       const newIndex = items.length;
       setItems([...items, newLogged]);
+      setHasDraftEdits(true);
       setFocusedIndex(newIndex);
       setReopenedDoneRows((p) => ({ ...p, [newIndex]: true }));
 
@@ -1057,7 +1094,7 @@ export default function LogWorkout({
   }
 
   async function handleSaveSession(forcePartial = false) {
-    const anyTouched = items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+    const anyTouched = items.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
     if (!editingSession && !anyTouched) {
       onNotify('Tap ✓ on a set or block (or enter numbers) before saving.');
       return;
@@ -1066,6 +1103,7 @@ export default function LogWorkout({
     if (!editingSession && !forcePartial) {
       let unfinishedCount = 0;
       for (const it of items) {
+        if (it.skipped) continue;
         if (isLiftingItem(it, displayModality)) {
           unfinishedCount += (it.sets || []).filter((s) => !s.isWarmup && !s.done).length;
         } else if (!it.completed) {
@@ -1083,7 +1121,7 @@ export default function LogWorkout({
     try {
       const activeItems = editingSession
         ? items
-        : items.filter((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done));
+        : items.filter((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
 
       const preparedItems = activeItems.map((item) => {
         if (isLiftingItem(item, displayModality)) {
@@ -1264,6 +1302,7 @@ export default function LogWorkout({
           </h2>
           <p className="small muted">
             {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}
+            {isHybridSession ? ` · ${activeDisciplines.join(' · ')}` : ''}
             {status === 'deload' ? ' · Light Day' : ''}
           </p>
         </div>
@@ -1328,7 +1367,7 @@ export default function LogWorkout({
             }}
             onClick={() => setShowAllExercises((v) => !v)}
           >
-            {showAllExercises ? 'Focus' : 'More'}
+            {showAllExercises ? 'One at a time' : 'All exercises'}
           </button>
         </div>
       )}
@@ -1361,23 +1400,53 @@ export default function LogWorkout({
         return (
           <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
-                  {getShortExerciseName(activeItem.name)}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
+                    {getShortExerciseName(activeItem.name)}
+                  </div>
+                  {activeItem.supersetGroup && (
+                    <span className="pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
+                      SS {activeItem.supersetGroup}
+                    </span>
+                  )}
                 </div>
-                {activeItem.supersetGroup && (
-                  <span className="pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
-                    SS {activeItem.supersetGroup}
-                  </span>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label={`Options for ${getShortExerciseName(activeItem.name)}`}
+                  onClick={() => setActionSheetIndex(focusedIndex)}
+                >
+                  Options
+                </button>
               </div>
               <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
-                Set {safeSetIdx + 1} of {setsArr.length}
-                {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
-                {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
-                {` · ${lastHint}`}
+                {activeItem.skipped ? (
+                  'Skipped'
+                ) : (
+                  <>
+                    Set {safeSetIdx + 1} of {setsArr.length}
+                    {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
+                    {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
+                    {` · ${lastHint}`}
+                  </>
+                )}
               </div>
             </div>
+
+            {activeItem.skipped ? (
+              <div className="bento-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                <span className="muted">Skipped for this session</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => updateItem(focusedIndex, { skipped: false, touched: true })}
+                >
+                  Unskip
+                </button>
+              </div>
+            ) : (
+              <>
 
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} role="group" aria-label="Set progress">
               {setsArr.map((s, si) => (
@@ -1605,6 +1674,8 @@ export default function LogWorkout({
                 Next
               </button>
             </div>
+              </>
+            )}
           </div>
         );
       })() : null}
@@ -1798,10 +1869,10 @@ export default function LogWorkout({
                 <div className="done-line">
                   <div>
                     <div className="done-title">
-                      <Check size={16} style={{ color: 'var(--good)' }} aria-hidden="true" />
-                      <span>{item.name}</span>
+                      <Check size={16} style={{ color: item.skipped ? 'var(--muted)' : 'var(--good)' }} aria-hidden="true" />
+                      <span>{getShortExerciseName(item.name)}</span>
                     </div>
-                    <div className="done-meta num">{currentSummary || 'Completed'}</div>
+                    <div className="done-meta num">{item.skipped ? 'Skipped' : (currentSummary || 'Completed')}</div>
                   </div>
                   <button
                     type="button"
@@ -3112,6 +3183,20 @@ export default function LogWorkout({
                   className="btn"
                   style={{ justifyContent: 'flex-start' }}
                   onClick={() => {
+                    const nextSkipped = !sheetItem.skipped;
+                    updateItem(sheetIdx, { skipped: nextSkipped, touched: true });
+                    setHasDraftEdits(true);
+                    setActionSheetIndex(null);
+                    onNotify(nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`);
+                  }}
+                >
+                  {sheetItem.skipped ? 'Unskip movement' : 'Skip movement'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
                     setExercisePicker({ mode: 'swap', index: sheetIdx });
                     setSwapQuery('');
                     setActionSheetIndex(null);
@@ -3125,8 +3210,9 @@ export default function LogWorkout({
                     className="btn btn-danger"
                     style={{ justifyContent: 'flex-start' }}
                     onClick={() => {
-                      const removedName = sheetItem.name;
+                      const removedName = getShortExerciseName(sheetItem.name);
                       setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
+                      setHasDraftEdits(true);
                       setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
                       setActionSheetIndex(null);
                       onNotify(`Removed ${removedName} from today.`);
