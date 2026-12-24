@@ -15,6 +15,7 @@
   --good: #157a4b;
   --good-bg: rgba(21, 122, 75, 0.12);
   --warn: #f5c518;
+  --warn-text: #9a6700;
   --warn-bg: rgba(245, 197, 24, 0.18);
   --bad: #c9252d;
   --bad-bg: rgba(201, 37, 45, 0.12);
@@ -50,6 +51,7 @@
   --good: #34d399;
   --good-bg: rgba(52, 211, 153, 0.15);
   --warn: #f5c518;
+  --warn-text: #f5c518;
   --warn-bg: rgba(245, 197, 24, 0.18);
   --bad: #fb7185;
   --bad-bg: rgba(251, 113, 133, 0.16);
@@ -1806,7 +1808,12 @@ body {
 }
 
 .seg-btn.active {
-  background: #0e1424;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+:root[data-theme='dark'] .seg-btn.active {
+  background: #2f5bff;
   color: #ffffff;
 }
 
@@ -1870,6 +1877,11 @@ body {
 
 .tab-btn[aria-selected='true'] {
   background: #0e1424;
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .tab-btn[aria-selected='true'] {
+  background: #2f5bff;
   color: #ffffff;
 }
 
@@ -2026,9 +2038,16 @@ textarea {
   font-size: 0.875rem;
 }
 
+.week-dots {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+}
+
 .dot-btn {
   min-block-size: 48px;
-  min-inline-size: 44px;
+  min-inline-size: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2037,6 +2056,54 @@ textarea {
 
 .app-shell {
   padding-block-end: calc(116px + env(safe-area-inset-bottom, 0px));
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+html,
+body,
+#root,
+main,
+section {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.bento-card,
+.row-item,
+.sheet-header,
+.toolbar,
+.day-strip {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.day-strip {
+  flex-wrap: wrap;
+}
+
+.btn-danger {
+  background: #c9252d !important;
+  color: #ffffff !important;
+}
+
+.btn-danger:hover {
+  background: #a81e25 !important;
+}
+
+.btn-danger-ghost {
+  background: rgba(201, 37, 45, 0.12) !important;
+  color: #c9252d !important;
+}
+
+:root[data-theme='dark'] .btn-danger-ghost {
+  background: rgba(251, 113, 133, 0.16) !important;
+  color: #fb7185 !important;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .file-btn-label {

@@ -302,12 +302,14 @@ export default function LogWorkout({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [expandedSetRows, setExpandedSetRows] = useState({});
   const [openNoteRows, setOpenNoteRows] = useState({});
+  const [noteSheetIndex, setNoteSheetIndex] = useState(null);
   const [actionSheetIndex, setActionSheetIndex] = useState(null);
   const [partialSavePrompt, setPartialSavePrompt] = useState(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [keypadTarget, setKeypadTarget] = useState(null);
   const [plateCalcWeight, setPlateCalcWeight] = useState(null);
   const actionSheetRef = useRef(null);
+  const noteSheetRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const keypadDialogRef = useRef(null);
   const partialSaveDialogRef = useRef(null);
@@ -320,14 +322,30 @@ export default function LogWorkout({
   const [activeSetIndex, setActiveSetIndex] = useState(0);
   const [showAllExercises, setShowAllExercises] = useState(false);
   const [hasDraftEdits, setHasDraftEdits] = useState(false);
+  const [resumeDraftInfo, setResumeDraftInfo] = useState(null);
+  const [selectedWeekDate, setSelectedWeekDate] = useState(null);
   const [items, setItems] = useState([]);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Timestamp-based Rest timer (immune to background throttling) & Screen Wake Lock
-  const [restPresetSec, setRestPresetSec] = useState(90);
-  const [restEndsAt, setRestEndsAt] = useState(null);
+  // Timestamp-based Rest timer (persisted across tab switches) & Screen Wake Lock
+  const [restPresetSec, setRestPresetSec] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('athix_rest_preset_sec'));
+      return Number.isFinite(saved) && saved > 0 ? saved : 90;
+    } catch {
+      return 90;
+    }
+  });
+  const [restEndsAt, setRestEndsAt] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('athix_rest_ends_at'));
+      return Number.isFinite(saved) && saved > Date.now() ? saved : null;
+    } catch {
+      return null;
+    }
+  });
   const [restSecondsLeft, setRestSecondsLeft] = useState(0);
   const [sessionStartedAt, setSessionStartedAt] = useState(() => editingSession?.startedAt || Date.now());
   const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', round, totalRounds, workSec, restSec, phase, phaseEndsAt, secLeft } | { type: 'wod', startedAt, elapsedSec }
@@ -355,6 +373,11 @@ export default function LogWorkout({
     if (!seconds || seconds <= 0) {
       setRestEndsAt(null);
       setRestSecondsLeft(0);
+      try {
+        localStorage.removeItem('athix_rest_ends_at');
+      } catch {
+        // ignore
+      }
       cancelRestNotification();
       return;
     }
@@ -367,7 +390,14 @@ export default function LogWorkout({
       }
       scheduleRestNotification(seconds, nextInfo?.exerciseName || '', nextInfo?.setNumber || 1);
     }
-    setRestEndsAt(Date.now() + seconds * 1000);
+    const endsAt = Date.now() + seconds * 1000;
+    try {
+      localStorage.setItem('athix_rest_ends_at', String(endsAt));
+      localStorage.setItem('athix_rest_preset_sec', String(restPresetSec));
+    } catch {
+      // ignore
+    }
+    setRestEndsAt(endsAt);
     setRestSecondsLeft(seconds);
   }
 
@@ -522,6 +552,13 @@ export default function LogWorkout({
   }, [draftKey, selectedDay, freestyleMode, editingSession]);
 
   useEffect(() => {
+    const dlg = noteSheetRef.current;
+    if (!dlg) return;
+    if (noteSheetIndex !== null && !dlg.open) dlg.showModal();
+    if (noteSheetIndex === null && dlg.open) dlg.close();
+  }, [noteSheetIndex]);
+
+  useEffect(() => {
     let cancelled = false;
     if (editingSession || sessionStarted || freestyleMode) return undefined;
     (async () => {
@@ -536,25 +573,29 @@ export default function LogWorkout({
           Boolean(d?.data?.hasEdits) ||
           d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
         if (!cancelled && hasTouched) {
-          if (k.startsWith('draft-freestyle-')) {
-            setFreestyleMode(true);
-            setSessionStarted(true);
-          } else if (activeProgram) {
-            const matchedDay = (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k);
-            if (matchedDay) {
-              setSelectedDayId(matchedDay.id);
-              setFreestyleMode(false);
-              setSessionStarted(true);
-            }
-          }
+          const isFreestyle = k.startsWith('draft-freestyle-');
+          const matchedDay = !isFreestyle && activeProgram
+            ? (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k)
+            : null;
+          const draftItems = d?.data?.items || [];
+          const doneCnt = draftItems.filter((it) => isItemCompleted(it, matchedDay?.modality || 'weightlifting')).length;
+          setResumeDraftInfo({
+            key: k,
+            isFreestyle,
+            dayId: matchedDay?.id || null,
+            title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || 'Workout'),
+            doneCount: doneCnt,
+            totalCount: draftItems.length,
+          });
           return;
         }
       }
+      if (!cancelled) setResumeDraftInfo(null);
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeProgram?.id]);
+  }, [activeProgram?.id, sessionStarted, freestyleMode, editingSession]);
 
   useEffect(() => {
     if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
@@ -761,19 +802,66 @@ export default function LogWorkout({
     const weekStartStr = toLocalDateString(weekStart);
     const weekEndStr = toLocalDateString(weekEnd);
     const lastWorkout = sortedPrevCompleted[0] || null;
+    const selectedDaySessions = selectedWeekDate
+      ? (allSessions || []).filter((s) => s.localDate === selectedWeekDate)
+      : [];
+    const showLastPrefix =
+      suggestedNext?.lastDayTitle &&
+      (orderedDays.length > 1 || suggestedNext.lastDayTitle !== nextDay.title);
 
     return (
-      <section aria-labelledby="start-session-heading" style={{ display: 'grid', gap: '1rem' }}>
+      <section aria-labelledby="start-session-heading" style={{ display: 'grid', gap: '1rem', maxWidth: '100%' }}>
+        {resumeDraftInfo && (
+          <div className="bento-card" style={{ border: '2px solid var(--signal)', padding: '0.9rem' }} role="status">
+            <div className="field-label" style={{ color: 'var(--signal)', marginBlockEnd: '0.2rem' }}>
+              In-progress workout
+            </div>
+            <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{resumeDraftInfo.title}</div>
+            <div className="small muted" style={{ marginBlockEnd: '0.65rem' }}>
+              {resumeDraftInfo.doneCount} / {resumeDraftInfo.totalCount} movements done
+            </div>
+            <div className="btn-grid-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (resumeDraftInfo.isFreestyle) {
+                    setFreestyleMode(true);
+                  } else if (resumeDraftInfo.dayId) {
+                    setSelectedDayId(resumeDraftInfo.dayId);
+                    setFreestyleMode(false);
+                  }
+                  setSessionStarted(true);
+                }}
+              >
+                Resume
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-ghost"
+                onClick={async () => {
+                  await db.drafts.delete(resumeDraftInfo.key).catch(() => {});
+                  cancelUnfinishedWorkoutReminder();
+                  setResumeDraftInfo(null);
+                  onNotify('Discarded draft.');
+                }}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="bento-card">
-          <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+          <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
-              {suggestedNext?.lastDayTitle
+              {showLastPrefix
                 ? `Next up · Last: ${suggestedNext.lastDayTitle}`
                 : `Next up · ${activeProgram.name}`}
             </span>
             {nextDayMods.length > 1 && <span>{nextDayMods.join(' · ')}</span>}
           </div>
-          <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem' }}>
+          <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem', overflowWrap: 'anywhere' }}>
             {nextDay.title}
           </h2>
           <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
@@ -784,6 +872,7 @@ export default function LogWorkout({
             <button
               type="button"
               className="btn btn-primary"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               onClick={() => {
                 setSelectedDayId(nextDay.id);
                 setFreestyleMode(false);
@@ -792,7 +881,9 @@ export default function LogWorkout({
               }}
             >
               <Play size={15} weight="fill" aria-hidden="true" />
-              Start {nextDay.title}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {nextDay.title.length > 26 ? 'Start Workout' : `Start ${nextDay.title}`}
+              </span>
             </button>
             <button
               type="button"
@@ -820,7 +911,7 @@ export default function LogWorkout({
                   key={day.id}
                   type="button"
                   className="btn"
-                  style={{ justifyContent: 'space-between', background: 'var(--bg)' }}
+                  style={{ justifyContent: 'space-between', background: 'var(--bg)', gap: '0.5rem' }}
                   onClick={() => {
                     setSelectedDayId(day.id);
                     setFreestyleMode(false);
@@ -828,8 +919,8 @@ export default function LogWorkout({
                     setSessionStarted(true);
                   }}
                 >
-                  <span>{day.title}</span>
-                  <span className="small muted">
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{day.title}</span>
+                  <span className="small muted" style={{ flexShrink: 0 }}>
                     {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'}
                   </span>
                 </button>
@@ -844,8 +935,23 @@ export default function LogWorkout({
             startStr={weekStartStr}
             endStr={weekEndStr}
             allSessions={allSessions}
-            selectedDate={null}
+            selectedDate={selectedWeekDate}
+            onSelectDate={setSelectedWeekDate}
           />
+          {selectedWeekDate && (
+            <div style={{ marginBlockStart: '0.65rem', padding: '0.6rem 0.75rem', borderRadius: '14px', background: 'var(--surface-subtle)' }}>
+              <div className="small" style={{ fontWeight: 700 }}>{formatFriendlyDate(selectedWeekDate)}</div>
+              {selectedDaySessions.length > 0 ? (
+                selectedDaySessions.map((s) => (
+                  <div key={s.id} className="small muted">
+                    {s.dayTitle} · {(s.items || []).slice(0, 3).map((it) => getShortExerciseName(it.name)).join(', ')}
+                  </div>
+                ))
+              ) : (
+                <div className="small muted">Rest day — no workout logged.</div>
+              )}
+            </div>
+          )}
           {lastWorkout && (
             <div style={{ marginBlockStart: '0.75rem', paddingBlockStart: '0.65rem', borderBlockStart: '1px solid var(--border)' }}>
               <div className="field-label" style={{ marginBlockEnd: '0.2rem' }}>Last workout</div>
@@ -1245,7 +1351,7 @@ export default function LogWorkout({
   }
 
   return (
-    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '4.5rem' : undefined }}>
+    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '9.5rem' : '2rem' }}>
       {clockMode && (
         <div className="pinned-rest-bar" role="status" aria-live="polite">
           <span className="num" style={{ fontWeight: 700 }}>
@@ -1286,8 +1392,8 @@ export default function LogWorkout({
         </div>
       )}
 
-      <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center' }}>
-        <div>
+      <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center', gap: '0.5rem', flexWrap: 'nowrap' }}>
+        <div style={{ minWidth: 0, flex: '1 1 auto' }}>
           <h2
             id="today-heading"
             style={{
@@ -1296,74 +1402,91 @@ export default function LogWorkout({
               fontWeight: 700,
               lineHeight: 1.05,
               letterSpacing: '-0.02em',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
             {displayTitle}
           </h2>
-          <p className="small muted">
+          <p className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}
             {isHybridSession ? ` · ${activeDisciplines.join(' · ')}` : ''}
             {status === 'deload' ? ' · Light Day' : ''}
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label="Session tools, rest timer, and options"
-          style={{ background: 'var(--surface)', whiteSpace: 'nowrap' }}
-          onClick={() => setSessionMenuOpen(true)}
-        >
-          <DotsThree size={18} weight="bold" aria-hidden="true" />
-          <span>Options</span>
-        </button>
+        <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+          {!editingSession && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={() => {
+                setSessionStarted(false);
+                setFreestyleMode(false);
+              }}
+            >
+              ← Today
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Session tools, rest timer, and options"
+            style={{ background: 'var(--surface)', whiteSpace: 'nowrap' }}
+            onClick={() => setSessionMenuOpen(true)}
+          >
+            <SlidersHorizontal size={16} weight="bold" aria-hidden="true" />
+            <span>Session</span>
+          </button>
+        </div>
       </div>
 
       {items.length > 0 && (
         <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBlockEnd: '0.55rem' }}>
-          {items.slice(0, 3).map((it, eIdx) => {
-            const isCurr = !showAllExercises && focusedIndex === eIdx;
-            const shortName = getExerciseTabLabel(it.name);
-            return (
-              <button
-                key={it.id || eIdx}
-                type="button"
-                className="btn btn-sm"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minBlockSize: '48px',
-                  padding: '0.3rem 0.4rem',
-                  fontSize: '0.875rem',
-                  background: isCurr ? 'var(--ink)' : 'var(--surface)',
-                  color: isCurr ? '#ffffff' : 'var(--text)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                onClick={() => {
-                  setShowAllExercises(false);
-                  setFocusedIndex(eIdx);
-                  const setsArr = it.sets || [];
-                  const firstUndone = setsArr.findIndex((s) => !s.done);
-                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
-                }}
-              >
-                {shortName}
-              </button>
-            );
-          })}
+          <div style={{ display: 'flex', gap: '0.35rem', overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'none' }}>
+            {items.map((it, eIdx) => {
+              const isCurr = !showAllExercises && focusedIndex === eIdx;
+              const shortName = getExerciseTabLabel(it.name);
+              return (
+                <button
+                  key={it.id || eIdx}
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    flex: '0 0 auto',
+                    minBlockSize: '48px',
+                    padding: '0.3rem 0.65rem',
+                    fontSize: '0.875rem',
+                    background: isCurr ? 'var(--signal)' : 'var(--surface)',
+                    color: isCurr ? '#ffffff' : 'var(--text)',
+                    whiteSpace: 'nowrap',
+                  }}
+                  onClick={() => {
+                    setShowAllExercises(false);
+                    setFocusedIndex(eIdx);
+                    const setsArr = it.sets || [];
+                    const firstUndone = setsArr.findIndex((s) => !s.done);
+                    setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
+                  }}
+                >
+                  {shortName}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             className="btn btn-sm"
             style={{
-              flex: 1,
-              minWidth: 0,
-              minBlockSize: '42px',
-              padding: '0.3rem 0.4rem',
-              fontSize: '0.82rem',
-              background: showAllExercises || focusedIndex >= 3 ? 'var(--ink)' : 'var(--surface)',
-              color: showAllExercises || focusedIndex >= 3 ? '#ffffff' : 'var(--text)',
+              flexShrink: 0,
+              minBlockSize: '48px',
+              padding: '0.3rem 0.65rem',
+              fontSize: '0.875rem',
+              background: showAllExercises ? 'var(--signal)' : 'var(--surface)',
+              color: showAllExercises ? '#ffffff' : 'var(--text)',
+              whiteSpace: 'nowrap',
             }}
             onClick={() => setShowAllExercises((v) => !v)}
           >
@@ -1615,7 +1738,14 @@ export default function LogWorkout({
               style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
               onClick={() => {
                 triggerHaptic('setDone');
-                const nextSets = setsArr.map((s, si) => (si === safeSetIdx ? { ...s, done: true } : s));
+                const loggedSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8 };
+                const nextSets = setsArr.map((s, si) => {
+                  if (si === safeSetIdx) return { ...s, done: true };
+                  if (si > safeSetIdx && !s.done && !s.edited && (s.weightKg || 0) === 0) {
+                    return { ...s, weightKg: loggedSet.weightKg || 0, reps: loggedSet.reps || s.reps };
+                  }
+                  return s;
+                });
                 updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
                 const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
                 const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
@@ -1679,31 +1809,6 @@ export default function LogWorkout({
           </div>
         );
       })() : null}
-
-      {!editingSession && days.length > 1 && (
-        <div className="day-strip" role="group" aria-label="Switch workout day" style={{ marginBlockEnd: '0.75rem' }}>
-          {days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`seg-btn ${!freestyleMode && d.id === selectedDay?.id ? 'active' : ''}`}
-              onClick={() => {
-                setFreestyleMode(false);
-                setSelectedDayId(d.id);
-              }}
-            >
-              {d.title}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`seg-btn ${freestyleMode ? 'active' : ''}`}
-            onClick={() => setFreestyleMode(true)}
-          >
-            Quick
-          </button>
-        </div>
-      )}
 
       {showPhotos && photos.length > 0 && (
         <div className="session-photo-grid" aria-label="Attached session photos">
@@ -1788,6 +1893,11 @@ export default function LogWorkout({
               placeholder="Sleep, soreness, or workout context..."
             />
           </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <button type="button" className="btn btn-sm" onClick={() => setShowOptions(false)}>
+              Done with Notes &amp; Zone
+            </button>
+          </div>
         </div>
       )}
 
@@ -1811,6 +1921,7 @@ export default function LogWorkout({
 
           <div className="row-list">
         {items.map((item, idx) => {
+          if (!showAllExercises && idx !== focusedIndex) return null;
           const mod = item.itemModality || displayModality;
           const currDisc = getDisciplineMeta(mod);
           const prevDisc = idx > 0 ? getDisciplineMeta(items[idx - 1].itemModality || displayModality) : null;
@@ -2954,9 +3065,13 @@ export default function LogWorkout({
                   const targetItem = items[tIdx];
                   if (targetItem) {
                     triggerHaptic('setDone');
-                    const nextSets = (targetItem.sets || []).map((st, k) =>
-                      k === tSetIdx ? { ...st, weightKg: kg, reps: r, done: true, edited: true } : st
-                    );
+                    const nextSets = (targetItem.sets || []).map((st, k) => {
+                      if (k === tSetIdx) return { ...st, weightKg: kg, reps: r, done: true, edited: true };
+                      if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
+                        return { ...st, weightKg: kg, reps: r };
+                      }
+                      return st;
+                    });
                     updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true }, true);
                     const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
                     const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
@@ -3039,7 +3154,7 @@ export default function LogWorkout({
                   className="btn"
                   style={{ justifyContent: 'flex-start' }}
                   onClick={() => {
-                    setOpenNoteRows((p) => ({ ...p, [sheetIdx]: !p[sheetIdx] }));
+                    setNoteSheetIndex(sheetIdx);
                     setActionSheetIndex(null);
                   }}
                 >
@@ -3207,7 +3322,7 @@ export default function LogWorkout({
                 {items.length > 1 && (
                   <button
                     type="button"
-                    className="btn btn-danger"
+                    className="btn btn-danger-ghost"
                     style={{ justifyContent: 'flex-start' }}
                     onClick={() => {
                       const removedName = getShortExerciseName(sheetItem.name);
@@ -3223,6 +3338,62 @@ export default function LogWorkout({
                   </button>
                 )}
               </div>
+            </div>
+          );
+        })()}
+      </dialog>
+
+      <dialog
+        ref={noteSheetRef}
+        className="app-dialog"
+        aria-labelledby="note-sheet-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setNoteSheetIndex(null);
+        }}
+      >
+        {noteSheetIndex !== null && items[noteSheetIndex] && (() => {
+          const nIdx = noteSheetIndex;
+          const nItem = items[nIdx];
+          return (
+            <div style={{ display: 'grid', gap: '0.75rem' }}>
+              <div className="dialog-header">
+                <h2 id="note-sheet-title" className="sheet-title" style={{ fontSize: '1.05rem' }}>
+                  {getShortExerciseName(nItem.name)} — Note &amp; Effort
+                </h2>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNoteSheetIndex(null)}>
+                  <X size={16} aria-hidden="true" />
+                  <span>Close</span>
+                </button>
+              </div>
+              <div>
+                <label htmlFor="ex-note-input" className="field-label">Note</label>
+                <input
+                  id="ex-note-input"
+                  type="text"
+                  value={nItem.note || ''}
+                  placeholder="Cue, pain check, or tempo..."
+                  onChange={(e) => updateItem(nIdx, { note: e.target.value, touched: true })}
+                />
+              </div>
+              <div>
+                <div className="field-label">Effort / Tag</div>
+                <div className="day-strip" style={{ marginBlockEnd: 0 }}>
+                  {['', 'Easy', 'Solid', 'RPE 9', 'PR attempt'].map((tag) => (
+                    <button
+                      key={tag || 'none'}
+                      type="button"
+                      className={`seg-btn ${(nItem.setTag || '') === tag ? 'active' : ''}`}
+                      onClick={() => updateItem(nIdx, { setTag: tag, touched: true })}
+                    >
+                      {tag || 'None'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => setNoteSheetIndex(null)}>
+                Done
+              </button>
             </div>
           );
         })()}

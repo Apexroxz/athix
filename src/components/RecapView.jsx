@@ -397,7 +397,7 @@ export default function RecapView({
                 </li>
               ))}
               {(recap.plateaus || []).map((pl, idx) => (
-                <li key={`pl-${idx}`} className="small" style={{ color: 'var(--warn)' }}>
+                <li key={`pl-${idx}`} className="small" style={{ color: 'var(--warn-text)' }}>
                   {pl}
                 </li>
               ))}

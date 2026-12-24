@@ -461,7 +461,7 @@ export default function CompareAndGraphs({
 
                 <div className="compare-row-sub">
                   {row.skipped ? (
-                    <span className="muted">Skipped</span>
+                    !comparison.previousSession ? <span className="muted">Skipped</span> : null
                   ) : currBest && prevBest ? (
                     <span className="num">
                       <span className="muted">{prevBest} → </span>

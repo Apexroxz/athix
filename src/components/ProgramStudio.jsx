@@ -153,12 +153,12 @@ export default function ProgramStudio({
     // Only auto-create when user has already populated builder days; if activeProgram exists, auto-update in place
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setSaveBadge('Saving...');
-    autoSaveTimerRef.current = setTimeout(async () => {
+    const saveNow = async () => {
       try {
         const payload = {
           name: programName.trim() || 'My Training Plan',
           rawText: serializeDaysToText(nonEmptyDays, weightUnit),
-          days: nonEmptyDays,
+          days,
           optimizerNotes: [],
         };
         if (activeProgram?.id) {
@@ -176,9 +176,14 @@ export default function ProgramStudio({
       } catch {
         setSaveBadge('');
       }
-    }, 300);
+    };
+    autoSaveTimerRef.current = setTimeout(saveNow, 150);
     return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+        saveNow();
+      }
     };
   }, [days, programName]);
 
@@ -209,12 +214,16 @@ export default function ProgramStudio({
   }, [allSessions]);
 
   const commonExercises = useMemo(() => {
+    const recentKeys = new Set(recentExercises.map((r) => r.shortName.toLowerCase()));
     const starters = getFocusStarterLifts(athleteProfile) || [];
-    return starters.slice(0, 8).map((ex) => ({
-      ...ex,
-      shortName: getShortExerciseName(ex.name),
-    }));
-  }, [athleteProfile]);
+    return starters
+      .map((ex) => ({
+        ...ex,
+        shortName: getShortExerciseName(ex.name),
+      }))
+      .filter((ex) => !recentKeys.has(ex.shortName.toLowerCase()))
+      .slice(0, 8);
+  }, [athleteProfile, recentExercises]);
 
   const pastePreview = useMemo(() => {
     if (viewMode !== 'paste' || !rawText.trim()) return null;
@@ -681,7 +690,7 @@ export default function ProgramStudio({
                       </select>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm"
+                        className="btn btn-danger-ghost btn-sm"
                         onClick={() => setConfirmDeleteDayId(day.id)}
                       >
                         <Trash size={14} weight="bold" aria-hidden="true" />
@@ -787,7 +796,7 @@ export default function ProgramStudio({
                       style={{ background: 'var(--bg)' }}
                       onClick={() => setEditingDayId(isEditingDay ? null : day.id)}
                     >
-                      <PencilSimple size={15} aria-hidden="true" />
+                      {isEditingDay ? <Check size={15} aria-hidden="true" /> : <PencilSimple size={15} aria-hidden="true" />}
                       {isEditingDay ? 'Done day' : 'Edit day'}
                     </button>
                   </div>
@@ -820,10 +829,11 @@ export default function ProgramStudio({
                 </button>
               </div>
               {activeProgram && (
-                <div className="action-grid-2">
+                <div className="action-grid-2" style={{ marginBlockStart: '0.25rem' }}>
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn"
+                    style={{ background: 'var(--surface)' }}
                     disabled={saving || !programName.trim() || days.length === 0}
                     onClick={() => {
                       handleSaveProgram('new', { goToLog: false });
@@ -833,8 +843,7 @@ export default function ProgramStudio({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost"
-                    style={{ color: 'var(--bad)' }}
+                    className="btn btn-danger-ghost"
                     onClick={() => setConfirmDeleteId(activeProgram.id)}
                   >
                     Delete plan
