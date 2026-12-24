@@ -46,7 +46,7 @@ const CASES = [
   { line: 'barbell row 4x6-8 75kg', name: 'Bent Over Barbell Row', sets: 4, reps: 6, repsMax: 8, kg: 75 },
   { line: 'leg press 3x12-15 160kg', name: 'Leg Press', sets: 3, reps: 12, repsMax: 15, kg: 160 },
   { line: 'ohp 4x5-8 50kg', name: 'Standing Military Press', sets: 4, reps: 5, repsMax: 8, kg: 50 },
-  { line: 'dips 3x max', name: 'Dips - Chest Version', sets: 3, reps: 10 },
+  { line: 'dips 3x max', name: 'Dips - Chest Version', sets: 3, reps: 'max' },
   { line: 'pushups 3x20', name: 'Pushups', sets: 3, reps: 20 },
 
   // Running & cardio times/distances/paces

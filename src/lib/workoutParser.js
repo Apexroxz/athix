@@ -81,7 +81,7 @@ const MODALITY_PATTERNS = [
   },
   {
     id: 'weightlifting',
-    regex: /\b(\d+\s*x\s*\d+|\d+\s*[x×]\b|\d+\s*sets?\s*x\s*\d+|kg|lbs?|rpe|1rm|squat|bench|deadlift|rdl|ohp|press|barbell|dumbbell|curl|row|pulldown|pull\s*down|shrugs|pec\s*dec|leg\s*extension|leg\s*curl|calf)\b/i,
+    regex: /\b(\d+\s*x\s*(?:\d+|max|amrap|failure)|\d+\s*[x×]\b|\d+(?:\s*\/\s*\d+){1,6}|\d+\s*sets?\s*x\s*\d+|kg|lbs?|%|rpe|1rm|squat|bench|deadlift|rdl|ohp|press|barbell|dumbbell|curl|row|pulldown|pull\s*down|shrugs|pec\s*dec|leg\s*extension|leg\s*curl|calf)\b/i,
     weight: 1.5,
   },
 ];
@@ -132,15 +132,21 @@ function isDayHeader(line) {
   return classifyLineRole(line).label === 'header';
 }
 
+let _ssSeq = 0;
 function expandCommaSeparatedExercises(line) {
   // Never split CrossFit WOD lines ("AMRAP 12: 10 thrusters, 15 wall balls")
   if (/\b(amrap|emom|for\s*time|rft|tabata|chipper|wod)\b/i.test(line)) {
     return [line];
   }
+  const ssMatch = line.match(/^(.+?)\s+superset(?:\s+with)?\s+(.+)$/i);
+  if (ssMatch) {
+    const ssTag = `SS${(++_ssSeq % 26) + 1}`;
+    return [`${ssMatch[1].trim()} [ss:${ssTag}]`, `${ssMatch[2].trim()} [ss:${ssTag}]`];
+  }
   const parts = line.split(',').map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2) return [line];
   const exerciseLikeCount = parts.filter(
-    (p) => /\d+\s*(?:sets?\s*)?[x×]\s*\d+/i.test(p) || /\d+\s*sets?\s*of\s*\d+/i.test(p)
+    (p) => /\d+\s*(?:sets?\s*)?[x×]\s*(?:\d+|max|amrap)/i.test(p) || /\d+\s*sets?\s*of\s*\d+/i.test(p)
   ).length;
   return exerciseLikeCount >= 2 ? parts : [line];
 }
@@ -187,21 +193,43 @@ function isLikelyGibberish(line, resolved) {
   return false;
 }
 
-function parseSetRepWeight(line, defaultUnit = 'kg') {
+function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
+  const ssTagMatch = String(rawInput || '').match(/\s*\[ss:([^\]]+)\]\s*/i);
+  const supersetGroup = ssTagMatch ? ssTagMatch[1] : null;
+  const line = String(rawInput || '').replace(/\s*\[ss:[^\]]+\]\s*/gi, ' ').trim();
+
   const ambiguous = [];
   let targetSets = 3;
   let targetReps = 10;
   let targetRepsMax = null;
+  let targetRepScheme = null;
+  let targetHoldSec = null;
+  let targetPercent = null;
   let targetWeightKg = null;
+  let isAddedWeight = false;
   let detectedUnit = defaultUnit;
   let isPerSide = /\b(each(?:\s*(?:arm|hand|side|leg))?|per\s*hand|per\s*side|per\s*leg|each\s*arm|each\s*leg|single[\s-]*(?:arm|leg)|one[\s-]*(?:arm|leg)|unilateral|bulgarian\s*split|split\s*squat)\b/i.test(line);
 
-  // Match "4x8 @ 80kg", "3x10-12", "3 sets of 8", "3-4 sets of 8-12", "3x max"
+  // Match "5x10s" holds, "5/3/1", "4x8 @ 80kg", "3x10-12", "3 sets of 8", "4xmax", "3xAMRAP"
+  const holdMatch = line.match(/(\d+)\s*[x×]\s*(\d+)\s*(?:s|sec|secs|seconds?)\b/i);
+  const slashSchemeMatch = line.match(/\b(\d+(?:\s*\/\s*\d+){1,6})\b/);
   const sxrMatch = line.match(/(\d+)\s*(?:sets?)?\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)/i);
   const setsOfMatch = line.match(/(\d+)(?:\s*-\s*\d+)?\s*sets?\s*of\s*(\d+(?:\s*-\s*\d+)?)/i);
-  const setsMaxMatch = line.match(/(\d+)\s*(?:sets?\s*)?[x×]\s*(?:max|amrap|failure)\b/i);
+  const setsMaxMatch = line.match(/(\d+)\s*(?:sets?\s*)?[x×]\s*(max|amrap|failure)\b/i);
   const setsTrailingXMatch = line.match(/(\d+)\s*[x×]\b/i);
-  if (sxrMatch) {
+
+  if (holdMatch) {
+    targetSets = Number(holdMatch[1]);
+    targetHoldSec = Number(holdMatch[2]);
+    targetReps = targetHoldSec;
+  } else if (slashSchemeMatch) {
+    targetRepScheme = slashSchemeMatch[1].split('/').map((p) => Number(p.trim()));
+    targetSets = targetRepScheme.length;
+    targetReps = targetRepScheme[0];
+  } else if (setsMaxMatch) {
+    targetSets = Number(setsMaxMatch[1]);
+    targetReps = /amrap/i.test(setsMaxMatch[2]) ? 'AMRAP' : 'max';
+  } else if (sxrMatch) {
     targetSets = Number(sxrMatch[1]);
     const parts = sxrMatch[2].split('-').map((p) => Number(p.trim()));
     targetReps = parts[0];
@@ -211,9 +239,6 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     const parts = setsOfMatch[2].split('-').map((p) => Number(p.trim()));
     targetReps = parts[0];
     if (parts[1] && parts[1] > parts[0]) targetRepsMax = parts[1];
-  } else if (setsMaxMatch) {
-    targetSets = Number(setsMaxMatch[1]);
-    targetReps = 10;
   } else if (setsTrailingXMatch) {
     targetSets = Number(setsTrailingXMatch[1]);
     targetReps = 10;
@@ -224,8 +249,18 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     if (repsOnly) targetReps = Number(repsOnly[1]);
   }
 
+  const pctMatch = line.match(/(?:@|at)?\s*(\d+(?:\.\d+)?)\s*%/i);
+  const addedWeightMatch = line.match(/\+\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
   const weightMatch = line.match(/(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
-  if (weightMatch) {
+  if (pctMatch) {
+    targetPercent = Number(pctMatch[1]);
+    targetWeightKg = null;
+  } else if (addedWeightMatch) {
+    const val = Number(addedWeightMatch[1]);
+    detectedUnit = /lb|pound/i.test(addedWeightMatch[2]) ? 'lbs' : 'kg';
+    targetWeightKg = detectedUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
+    isAddedWeight = true;
+  } else if (weightMatch) {
     const val = Number(weightMatch[1]);
     detectedUnit = /lb|pound/i.test(weightMatch[2]) ? 'lbs' : 'kg';
     targetWeightKg = detectedUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
@@ -241,10 +276,19 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     }
   }
 
+  if (targetRepScheme && targetWeightKg != null) {
+    const dispW = detectedUnit === 'lbs' ? weightMatch?.[1] || targetWeightKg : targetWeightKg;
+    ambiguous.unshift(`Is ${dispW}${detectedUnit} the working weight or training max?`);
+  }
+
   // Strip metrics and trailing notes to isolate movement name
   const namePart = line
+    .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*%/gi, '')
+    .replace(/\+\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
     .replace(/(?:@|at)?\s*\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?)\b/gi, '')
     .replace(/@\s*\d+(?:\.\d+)?\b/g, '')
+    .replace(/\b\d+(?:\s*\/\s*\d+){1,6}\b/g, '')
+    .replace(/\b\d+\s*[x×]\s*\d+\s*(?:s|sec|secs|seconds?)\b/gi, '')
     .replace(/(\d+\s*(?:sets?\s*)?[x×]\s*\d+(?:\s*-\s*\d+)?|\d+\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?)\s+\d+(?:\.\d+)?(?=\s*(?:each|per\s*side|per\s*hand)?\s*$)/gi, '$1')
     .replace(/\b\d+(?:\s*-\s*\d+)?\s*sets?\s*of\s*\d+(?:\s*-\s*\d+)?(?:\s*reps?)?\b/gi, '')
     .replace(/\b\d+\s*(?:sets?)?\s*[x×]\s*(?:\d+(?:\s*-\s*\d+)?|max(?:\s*weight)?|amrap|failure)?(?:\s*reps?)?/gi, '')
@@ -261,10 +305,13 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
 
   const resolved = resolveMovementName(namePart || line);
   const isBodyweight =
-    resolved.equipment === 'body only' ||
-    /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|plank|burpees|bodyweight)\b/i.test(namePart);
+    !isAddedWeight &&
+    (resolved.equipment === 'body only' ||
+      /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|plank|burpees|bodyweight)\b/i.test(namePart));
 
-  const isTimedHold = /\b(plank|wall\s*sit|l-sit|handstand\s*hold|hollow\s*(?:body\s*)?hold|dead\s*hang|isometric|hold)\b/i.test(line);
+  const isTimedHold =
+    Boolean(holdMatch) ||
+    /\b(plank|wall\s*sit|l-sit|handstand\s*hold|hollow\s*(?:body\s*)?hold|dead\s*hang|front\s*lever|back\s*lever|isometric|hold)\b/i.test(line);
   const isWarmup = /\b(warm-?up|warmup|\bwu\b)\b/i.test(line);
 
   return {
@@ -274,7 +321,12 @@ function parseSetRepWeight(line, defaultUnit = 'kg') {
     targetSets,
     targetReps,
     targetRepsMax,
+    targetRepScheme,
+    targetHoldSec,
+    targetPercent,
     targetWeightKg,
+    isAddedWeight,
+    supersetGroup,
     isBodyweight,
     isTimedHold,
     isPerSide,
@@ -326,7 +378,9 @@ function parseCrossFitLine(line) {
   else if (/\bemom\b/i.test(line)) wodFormat = 'EMOM';
   else if (/\btabata\b/i.test(line)) wodFormat = 'Tabata';
 
-  const capMatch = line.match(/(\d+)\s*(?:min|m\b)/i);
+  const capMatch =
+    line.match(/\b(?:amrap|emom|tabata|for\s*time)\s+(\d+)\s*(?:min|m\b)?(?=\s*:)/i) ||
+    line.match(/(\d+)\s*(?:min|m\b)/i);
   const timeCapMin = capMatch ? Number(capMatch[1]) : null;
 
   const cleanTitle = line.split(':')[0].trim() || line;
@@ -571,8 +625,9 @@ export function parseWorkoutPlan(rawText, options = {}) {
           // while keeping barbell/dumbbell set-x-rep lines (like "Barbell Row 4x8 @ 60kg") as lifting.
           const lineModality = detectModalityFromText(line, userModalityMemory);
           const isSetRepLift =
-            /\d+\s*(?:sets?\s*)?[x×]\s*\d+|\d+\s*sets?\s*of\s*\d+/i.test(line) &&
-            !/(?:\d|\b)(?:min|mins|rounds?|sec|s\s*on|m\b|km\b|mi\b)/i.test(line);
+            (/\d+\s*(?:sets?\s*)?[x×]\s*(?:\d+|max|amrap|failure)|\d+\s*sets?\s*of\s*\d+|\d+(?:\s*\/\s*\d+){1,6}/i.test(line) &&
+              !/(?:\d|\b)(?:min|mins|rounds?|s\s*on|m\b|km\b|mi\b)/i.test(line) &&
+              !/\b(?:amrap|emom|for\s*time|wod)\b/i.test(line));
           const effectiveModality = isSetRepLift
             ? (['weightlifting', 'hypertrophy', 'calisthenics'].includes(lineModality) ? lineModality : 'weightlifting')
             : lineModality !== 'weightlifting' &&

@@ -112,8 +112,10 @@ export function classifyLineRole(line) {
   }
   // If line has explicit sets x reps, trailing "2x"/"3x", "sets of", weight, distance, duration, or rounds, it's an exercise
   if (
-    /\b\d+\s*(?:sets?\s*)?[x×](?:\s*\d+|\s*(?:max|amrap)\b|\s*$)/i.test(trimmed) ||
+    /\b\d+\s*(?:sets?\s*)?[x×]\s*(?:\d+\s*(?:s|sec|secs|seconds?)?|max|amrap|failure)\b/i.test(trimmed) ||
+    /\b\d+(?:\s*\/\s*\d+){1,6}\b/.test(trimmed) ||
     /\b\d+\s*sets?\b/i.test(trimmed) ||
+    /\b(?:emom|amrap)\s+\d+/i.test(trimmed) ||
     /\b\d+\s*sets?\s*of\s*\d+/i.test(trimmed) ||
     /\b\d+(?:\.\d+)?\s*(?:kg|kgs|lbs?|pounds?|km|k|mi|miles?|min|mins|minutes?|rounds?|sec)\b/i.test(trimmed) ||
     /\b\d{1,2}:\d{2}\b/.test(trimmed) ||
