@@ -72,8 +72,8 @@ export function triggerHaptic(kind = 'setDone') {
   }
 }
 
-export function calcPlatesPerSide(targetWeight, unit = 'kg') {
-  const barWeight = unit === 'lbs' ? 45 : 20;
+export function calcPlatesPerSide(targetWeight, unit = 'kg', customBarWeight = null) {
+  const barWeight = customBarWeight != null ? Number(customBarWeight) : unit === 'lbs' ? 45 : 20;
   const available = unit === 'lbs'
     ? [45, 35, 25, 10, 5, 2.5]
     : [25, 20, 15, 10, 5, 2.5, 1.25];

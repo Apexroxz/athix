@@ -52,6 +52,8 @@ export default function ProgramStudio({
   userMemory,
   weightUnit,
   distUnit = 'km',
+  initialMode = null,
+  onInitialModeConsumed,
   onWeightUnitChange,
   onProgramSaved,
   onMemoryChanged,
@@ -60,12 +62,13 @@ export default function ProgramStudio({
   const [programName, setProgramName] = useState(activeProgram?.name || 'My Training Plan');
   const [days, setDays] = useState(() => activeProgram?.days || []);
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
-  const [viewMode, setViewMode] = useState('builder'); // 'builder' | 'paste'
+  const [viewMode, setViewMode] = useState(initialMode === 'paste' ? 'paste' : 'builder'); // 'builder' | 'paste'
   const [sheetItemTarget, setSheetItemTarget] = useState(null); // { dayId, itemId }
   const [pickerState, setPickerState] = useState(null); // null | { mode: 'add' | 'swap', dayId, itemId? }
   const [pickerQuery, setPickerQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [confirmDeleteDayId, setConfirmDeleteDayId] = useState(null);
+  const [planOptionsOpen, setPlanOptionsOpen] = useState(false);
   const [undoState, setUndoState] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveBadge, setSaveBadge] = useState(activeProgram ? 'Saved' : '');
@@ -73,6 +76,7 @@ export default function ProgramStudio({
   const deleteDialogRef = useRef(null);
   const deleteDayDialogRef = useRef(null);
   const itemSheetRef = useRef(null);
+  const planOptionsRef = useRef(null);
   const longPressTimerRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
   const skipNextAutoSaveRef = useRef(true);
@@ -99,6 +103,20 @@ export default function ProgramStudio({
     if (sheetItemTarget !== null && !dlg.open) dlg.showModal();
     if (sheetItemTarget === null && dlg.open) dlg.close();
   }, [sheetItemTarget]);
+
+  useEffect(() => {
+    const dlg = planOptionsRef.current;
+    if (!dlg) return;
+    if (planOptionsOpen && !dlg.open) dlg.showModal();
+    if (!planOptionsOpen && dlg.open) dlg.close();
+  }, [planOptionsOpen]);
+
+  useEffect(() => {
+    if (initialMode === 'paste') {
+      setViewMode('paste');
+      onInitialModeConsumed?.();
+    }
+  }, [initialMode]);
 
   useEffect(() => {
     skipNextAutoSaveRef.current = true;
@@ -828,67 +846,106 @@ export default function ProgramStudio({
                   Add day
                 </button>
               </div>
-              {activeProgram && (
-                <div className="action-grid-2" style={{ marginBlockStart: '0.25rem' }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ background: 'var(--surface)' }}
-                    disabled={saving || !programName.trim() || days.length === 0}
-                    onClick={() => {
-                      handleSaveProgram('new', { goToLog: false });
-                    }}
-                  >
-                    Save version
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost"
-                    onClick={() => setConfirmDeleteId(activeProgram.id)}
-                  >
-                    Delete plan
-                  </button>
-                </div>
+              {(activeProgram || programs.length > 0) && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: '100%', background: 'var(--surface)' }}
+                  onClick={() => setPlanOptionsOpen(true)}
+                >
+                  Plan Options &amp; Versions
+                </button>
               )}
             </div>
           )}
         </div>
       )}
 
-      {programs.length > 0 && (
-        <div style={{ marginBlockStart: '2rem', paddingBlockStart: '1rem', borderBlockStart: '1px solid var(--border)' }}>
-          <div className="field-label" style={{ marginBlockEnd: '0.5rem' }}>
-            Plan Versions (History stays connected)
-          </div>
-          <div className="day-strip" style={{ marginBlockEnd: 0 }}>
-            {programs.map((p) => (
-              <div key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
-                <button
-                  type="button"
-                  className={`seg-btn ${p.isActive ? 'active' : ''}`}
-                  onClick={async () => {
-                    setConfirmDeleteId(null);
-                    await activateProgram(p.id);
-                    await onProgramSaved();
-                    onNotify(`Switched to ${p.name} v${p.version}.`);
-                  }}
-                >
-                  {p.name} v{p.version}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-label={`Delete ${p.name} v${p.version}`}
-                  onClick={() => setConfirmDeleteId(p.id)}
-                >
-                  <Trash size={14} weight="bold" aria-hidden="true" />
-                  <span>Delete</span>
-                </button>
-              </div>
-            ))}
-          </div>
+      <dialog
+        ref={planOptionsRef}
+        className="app-dialog"
+        aria-labelledby="plan-options-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setPlanOptionsOpen(false);
+        }}
+      >
+        <div className="dialog-header">
+          <h2 id="plan-options-title" className="sheet-title" style={{ fontSize: '1.08rem' }}>
+            Plan Options
+          </h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPlanOptionsOpen(false)}>
+            <X size={16} aria-hidden="true" />
+            <span>Close</span>
+          </button>
         </div>
-      )}
+        <div style={{ display: 'grid', gap: '0.65rem' }}>
+          {activeProgram && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={saving || !programName.trim() || days.length === 0}
+                onClick={() => {
+                  setPlanOptionsOpen(false);
+                  handleSaveProgram('new', { goToLog: false });
+                }}
+              >
+                Save new version
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-ghost"
+                onClick={() => {
+                  setPlanOptionsOpen(false);
+                  setConfirmDeleteId(activeProgram.id);
+                }}
+              >
+                Delete active plan
+              </button>
+            </>
+          )}
+          {programs.length > 0 && (
+            <div style={{ paddingBlockStart: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
+              <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>
+                Plan Versions (History stays connected)
+              </div>
+              <div style={{ display: 'grid', gap: '0.45rem' }}>
+                {programs.map((p) => (
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <button
+                      type="button"
+                      className={`seg-btn ${p.isActive ? 'active' : ''}`}
+                      style={{ flex: 1, justifyContent: 'flex-start' }}
+                      onClick={async () => {
+                        setConfirmDeleteId(null);
+                        setPlanOptionsOpen(false);
+                        await activateProgram(p.id);
+                        await onProgramSaved();
+                        onNotify(`Switched to ${p.name} v${p.version}.`);
+                      }}
+                    >
+                      {p.name} v{p.version}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-ghost btn-sm"
+                      aria-label={`Delete ${p.name} v${p.version}`}
+                      onClick={() => {
+                        setPlanOptionsOpen(false);
+                        setConfirmDeleteId(p.id);
+                      }}
+                    >
+                      <Trash size={14} weight="bold" aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </dialog>
 
       <dialog
         ref={deleteDialogRef}

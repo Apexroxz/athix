@@ -596,6 +596,14 @@ export default function CompareAndGraphs({
           )}
         </div>
       </div>
+
+      {onGoToLog && (
+        <div style={{ marginBlockStart: '1rem' }}>
+          <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={onGoToLog}>
+            Done · Back to Today
+          </button>
+        </div>
+      )}
     </section>
   );
 }

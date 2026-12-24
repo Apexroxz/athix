@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowRight } from '@phosphor-icons/react';
-import { setSetting } from '../lib/db.js';
+import { saveNewProgramVersion, setSetting } from '../lib/db.js';
 import { convertWeightToKg } from '../lib/modalities.js';
 import { triggerHaptic } from '../lib/gymUtilities.js';
+import { STARTER_TEMPLATES } from '../lib/starterTemplates.js';
+import { parseWorkoutPlan } from '../lib/workoutParser.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
 export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
+  const [step, setStep] = useState(1); // 1 = Profile, 2 = Starter setup
   const [name, setName] = useState('');
   const [bodyweight, setBodyweight] = useState('');
   const [age, setAge] = useState('');
@@ -26,43 +29,143 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
     ageNum <= 99 &&
     focuses.length > 0;
 
+  const recommendedTemplate = useMemo(() => {
+    const wantsHybrid = focuses.some((f) => ['Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'].includes(f));
+    if (wantsHybrid) {
+      return STARTER_TEMPLATES.find((t) => t.id === 'hybrid') || STARTER_TEMPLATES[0];
+    }
+    return STARTER_TEMPLATES.find((t) => t.id === 'ppl-3') || STARTER_TEMPLATES[0];
+  }, [focuses]);
+
   function toggleFocus(opt) {
     setFocuses((prev) => (prev.includes(opt) ? prev.filter((f) => f !== opt) : [...prev, opt]));
   }
 
-  async function saveProfile() {
+  function validateStep1() {
     if (!isFormValid) {
       if (!name.trim()) setErrorMsg('Please enter your name.');
-      else if (!Number.isFinite(bwNum) || bwNum < 25 || bwNum > 350) setErrorMsg(`Please enter a valid bodyweight (25–350 ${weightUnit}).`);
-      else if (!Number.isFinite(ageNum) || ageNum < 12 || ageNum > 99) setErrorMsg('Please enter a valid age (12–99).');
-      else setErrorMsg('Select at least one training focus.');
-      return;
+      else if (!Number.isFinite(bwNum) || bwNum < 25 || bwNum > 350) {
+        setErrorMsg(`Please enter a valid bodyweight (25–350 ${weightUnit}).`);
+      } else if (!Number.isFinite(ageNum) || ageNum < 12 || ageNum > 99) {
+        setErrorMsg('Please enter a valid age (12–99).');
+      } else {
+        setErrorMsg('Select at least one training focus.');
+      }
+      return false;
     }
     setErrorMsg('');
+    return true;
+  }
+
+  async function persistProfile() {
+    const bwKg = convertWeightToKg(bwNum, weightUnit);
+    const profile = {
+      name: name.trim(),
+      bodyweightKg: bwKg,
+      age: Math.round(ageNum),
+      focus: focuses[0],
+      focuses,
+      onboarded: true,
+    };
+    await setSetting('athleteProfile', profile);
+    return profile;
+  }
+
+  async function finishWithStarter(tpl) {
+    if (!validateStep1()) return;
     setSaving(true);
     try {
-      const bwKg = convertWeightToKg(bwNum, weightUnit);
-      const profile = {
-        name: name.trim(),
-        bodyweightKg: bwKg,
-        age: Math.round(ageNum),
-        focus: focuses[0],
-        focuses,
-        onboarded: true,
-      };
-      await setSetting('athleteProfile', profile);
+      const profile = await persistProfile();
+      const parsed = parseWorkoutPlan(tpl.rawText, { defaultUnit: weightUnit });
+      if (parsed.days?.length) {
+        await saveNewProgramVersion({
+          name: tpl.name,
+          rawText: tpl.rawText,
+          days: parsed.days,
+          optimizerNotes: [],
+        });
+      }
       triggerHaptic('success');
-      await onComplete(profile);
+      await onComplete(profile, 'plan-ready');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function finishWithAction(action) {
+    if (!validateStep1()) return;
+    setSaving(true);
+    try {
+      const profile = await persistProfile();
+      triggerHaptic('success');
+      await onComplete(profile, action);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (step === 2) {
+    return (
+      <section aria-labelledby="onboarding-heading">
+        <div className="bento-card hero-card">
+          <div className="telemetry-index" style={{ marginBlockEnd: '0.35rem' }}>
+            STEP 2 OF 2 · READY TO TRAIN
+          </div>
+          <h2 id="onboarding-heading" className="sheet-title" style={{ marginBlockEnd: '0.3rem' }}>
+            Pick your starting plan, {name.trim()}
+          </h2>
+          <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
+            Matched to your {focuses[0]} focus. You can edit or swap anything later.
+          </p>
+
+          <div style={{ display: 'grid', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={() => finishWithStarter(recommendedTemplate)}
+            >
+              <span>{saving ? 'Setting up...' : `Use ${recommendedTemplate.label} & Start`}</span>
+              <ArrowRight size={15} weight="bold" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={saving}
+              onClick={() => finishWithAction('paste')}
+            >
+              Paste my own plan
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={saving}
+              onClick={() => finishWithAction('quick')}
+            >
+              Start a Quick Workout
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={saving}
+              onClick={() => setStep(1)}
+            >
+              ← Back to profile
+            </button>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   return (
     <section aria-labelledby="onboarding-heading">
       <div className="bento-card">
         <div className="telemetry-index" style={{ marginBlockEnd: '0.35rem' }}>
-          ATHLETE PROFILE · REQUIRED
+          STEP 1 OF 2 · ATHLETE PROFILE
         </div>
         <h2 id="onboarding-heading" className="sheet-title" style={{ marginBlockEnd: '0.3rem' }}>
           Make Athix Yours
@@ -148,9 +251,11 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
               type="button"
               className="btn btn-primary"
               disabled={saving || !isFormValid}
-              onClick={saveProfile}
+              onClick={() => {
+                if (validateStep1()) setStep(2);
+              }}
             >
-              <span>{saving ? 'Saving...' : 'Start Training'}</span>
+              <span>Continue</span>
               <ArrowRight size={15} weight="bold" aria-hidden="true" />
             </button>
           </div>

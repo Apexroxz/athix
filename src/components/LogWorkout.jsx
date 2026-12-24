@@ -281,6 +281,8 @@ export default function LogWorkout({
   athleteProfile,
   weightUnit,
   distUnit,
+  quickStartNonce = 0,
+  onActiveWorkoutChange,
   onEditSession,
   onCancelEdit,
   onSessionSaved,
@@ -368,6 +370,24 @@ export default function LogWorkout({
   useEffect(() => {
     getSetting('restSound', true).then((val) => setRestSoundEnabled(val !== false)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const active = Boolean(editingSession || freestyleMode || sessionStarted);
+    onActiveWorkoutChange?.(active);
+    return () => {
+      onActiveWorkoutChange?.(false);
+    };
+  }, [editingSession, freestyleMode, sessionStarted]);
+
+  useEffect(() => {
+    if (quickStartNonce > 0) {
+      setFreestyleMode(true);
+      setSessionStartedAt(Date.now());
+      setSessionStarted(true);
+      setExercisePicker({ mode: 'add' });
+      setSwapQuery('');
+    }
+  }, [quickStartNonce]);
 
   function startRestTimer(seconds, nextInfo = null) {
     if (!seconds || seconds <= 0) {
@@ -852,7 +872,7 @@ export default function LogWorkout({
           </div>
         )}
 
-        <div className="bento-card">
+        <div className="bento-card hero-card">
           <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
               {showLastPrefix
@@ -868,66 +888,67 @@ export default function LogWorkout({
             {(nextDay.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
             {(nextDay.items || []).length > 4 ? ` +${nextDay.items.length - 4} more` : ''}
           </p>
-          <div className="action-stack">
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              onClick={() => {
-                setSelectedDayId(nextDay.id);
-                setFreestyleMode(false);
-                setSessionStartedAt(Date.now());
-                setSessionStarted(true);
-              }}
-            >
-              <Play size={15} weight="fill" aria-hidden="true" />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {nextDay.title.length > 26 ? 'Start Workout' : `Start ${nextDay.title}`}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setFreestyleMode(true);
-                setSessionStartedAt(Date.now());
-                setSessionStarted(true);
-                setExercisePicker({ mode: 'add' });
-                setSwapQuery('');
-              }}
-            >
-              <Plus size={15} aria-hidden="true" />
-              Quick Workout
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            onClick={() => {
+              setSelectedDayId(nextDay.id);
+              setFreestyleMode(false);
+              setSessionStartedAt(Date.now());
+              setSessionStarted(true);
+            }}
+          >
+            <Play size={15} weight="fill" aria-hidden="true" />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${nextDay.title}`}
+            </span>
+          </button>
         </div>
 
-        {otherDays.length > 0 && (
-          <div className="bento-card" style={{ padding: '0.85rem' }}>
-            <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>Pick another day</div>
-            <div style={{ display: 'grid', gap: '0.45rem' }}>
-              {otherDays.map((day) => (
-                <button
-                  key={day.id}
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'space-between', background: 'var(--bg)', gap: '0.5rem' }}
-                  onClick={() => {
-                    setSelectedDayId(day.id);
-                    setFreestyleMode(false);
-                    setSessionStartedAt(Date.now());
-                    setSessionStarted(true);
-                  }}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{day.title}</span>
-                  <span className="small muted" style={{ flexShrink: 0 }}>
-                    {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        <div className="bento-card" style={{ padding: '0.85rem' }}>
+          {otherDays.length > 0 && (
+            <>
+              <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>Pick another day</div>
+              <div style={{ display: 'grid', gap: '0.45rem', marginBlockEnd: '0.65rem' }}>
+                {otherDays.map((day) => (
+                  <button
+                    key={day.id}
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'space-between', background: 'var(--bg)', gap: '0.5rem' }}
+                    onClick={() => {
+                      setSelectedDayId(day.id);
+                      setFreestyleMode(false);
+                      setSessionStartedAt(Date.now());
+                      setSessionStarted(true);
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{day.title}</span>
+                    <span className="small muted" style={{ flexShrink: 0 }}>
+                      {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn"
+            style={{ width: '100%', background: 'var(--bg)' }}
+            onClick={() => {
+              setFreestyleMode(true);
+              setSessionStartedAt(Date.now());
+              setSessionStarted(true);
+              setExercisePicker({ mode: 'add' });
+              setSwapQuery('');
+            }}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Quick Workout
+          </button>
+        </div>
 
         <div className="bento-card" style={{ padding: '0.85rem' }}>
           <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>This week</div>
@@ -1844,63 +1865,6 @@ export default function LogWorkout({
         </div>
       )}
 
-      {showOptions && (
-        <div className="grid-2" style={{ marginBlockEnd: '1.1rem', gap: '0.85rem' }}>
-          <div>
-            <label htmlFor="session-status" className="field-label">
-              Session Status
-            </label>
-            <select id="session-status" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="completed">Completed (Baseline for comparison)</option>
-              <option value="partial">Partial (Excluded from baseline)</option>
-              <option value="deload">Deload (Excluded from baseline)</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="session-effort" className="field-label">
-              Effort / Zone
-            </label>
-            <select id="session-effort" value={effortZone} onChange={(e) => setEffortZone(e.target.value)}>
-              {(() => {
-                const maxHr = athleteProfile?.age >= 12 ? Math.round(208 - 0.7 * athleteProfile.age) : null;
-                return (
-                  <>
-                    <option value="">Normal</option>
-                    <option value="Zone 2 / Easy">
-                      {maxHr ? `Zone 2 / Easy (${Math.round(maxHr * 0.6)}–${Math.round(maxHr * 0.7)} bpm)` : 'Zone 2 / Easy'}
-                    </option>
-                    <option value="Moderate / Tempo">
-                      {maxHr ? `Moderate / Tempo (${Math.round(maxHr * 0.71)}–${Math.round(maxHr * 0.82)} bpm)` : 'Moderate / Tempo'}
-                    </option>
-                    <option value="Hard / Max Effort">
-                      {maxHr ? `Hard / Max (${Math.round(maxHr * 0.83)}–${maxHr} bpm)` : 'Hard / Max Effort'}
-                    </option>
-                    <option value="Skill / Technique">Skill / Technique</option>
-                  </>
-                );
-              })()}
-            </select>
-          </div>
-          <div style={{ gridColumn: '1 / -1' }}>
-            <label htmlFor="session-notes" className="field-label">
-              Session Note
-            </label>
-            <input
-              id="session-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Sleep, soreness, or workout context..."
-            />
-          </div>
-          <div style={{ gridColumn: '1 / -1' }}>
-            <button type="button" className="btn btn-sm" onClick={() => setShowOptions(false)}>
-              Done with Notes &amp; Zone
-            </button>
-          </div>
-        </div>
-      )}
-
       {(showAllExercises || !items[focusedIndex] || !LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality)) && (
         <>
           {items.length > 0 && (
@@ -2795,6 +2759,16 @@ export default function LogWorkout({
         open={plateCalcWeight !== null}
         initialWeight={plateCalcWeight || 0}
         weightUnit={weightUnit}
+        onApplyWeight={(dispVal) => {
+          const targetItem = items[focusedIndex];
+          if (!targetItem) return;
+          const kg = convertWeightToKg(dispVal, weightUnit);
+          const nextSets = (targetItem.sets || []).map((s, si) =>
+            !s.done && (si === activeSetIndex || (s.weightKg || 0) === 0) ? { ...s, weightKg: kg, edited: true } : s
+          );
+          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, targetItem.isBodyweight), touched: true });
+          onNotify(`Applied ${dispVal} ${weightUnit} to ${getShortExerciseName(targetItem.name)}.`);
+        }}
         onClose={() => setPlateCalcWeight(null)}
       />
 
@@ -2959,33 +2933,44 @@ export default function LogWorkout({
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                setSessionMenuOpen(false);
-                setShowOptions((v) => !v);
-              }}
+              onClick={() => setShowOptions((v) => !v)}
             >
               <SlidersHorizontal size={16} aria-hidden="true" />
               <span>{showOptions ? 'Hide Notes' : 'Notes & Zone'}</span>
             </button>
-            {!editingSession && (freestyleMode || !items.some((it) => it.touched || it.completed || (it.sets || []).some((s) => s.done))) && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={async () => {
-                  setSessionMenuOpen(false);
-                  if (freestyleMode && items.length > 0) {
-                    skipDraftSaveRef.current = true;
-                    await db.drafts.delete(draftKey).catch(() => {});
-                    setItems([]);
-                  }
-                  setFreestyleMode(false);
-                  setSessionStarted(false);
-                }}
-              >
-                <span>{freestyleMode && items.length > 0 ? 'Discard' : 'Back'}</span>
-              </button>
-            )}
           </div>
+          {showOptions && (
+            <div style={{ display: 'grid', gap: '0.6rem', paddingBlock: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
+              <div>
+                <label htmlFor="sheet-session-status" className="field-label">Session Status</label>
+                <select id="sheet-session-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="completed">Completed (Baseline for comparison)</option>
+                  <option value="partial">Partial (Excluded from baseline)</option>
+                  <option value="deload">Deload (Excluded from baseline)</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="sheet-session-effort" className="field-label">Effort / Zone</label>
+                <select id="sheet-session-effort" value={effortZone} onChange={(e) => setEffortZone(e.target.value)}>
+                  <option value="">Normal</option>
+                  <option value="Zone 2 / Easy">Zone 2 / Easy</option>
+                  <option value="Moderate / Tempo">Moderate / Tempo</option>
+                  <option value="Hard / Max Effort">Hard / Max Effort</option>
+                  <option value="Skill / Technique">Skill / Technique</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="sheet-session-notes" className="field-label">Session Note</label>
+                <input
+                  id="sheet-session-notes"
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Sleep, soreness, or workout context..."
+                />
+              </div>
+            </div>
+          )}
           {photos.length > 0 && (
             <button
               type="button"

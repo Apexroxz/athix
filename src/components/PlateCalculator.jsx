@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from '@phosphor-icons/react';
 import { calcPlatesPerSide } from '../lib/gymUtilities.js';
 
-export default function PlateCalculatorDialog({ open, initialWeight, weightUnit, onClose }) {
+export default function PlateCalculatorDialog({ open, initialWeight, weightUnit, onApplyWeight, onClose }) {
   const dlgRef = useRef(null);
   const [target, setTarget] = useState(initialWeight || (weightUnit === 'lbs' ? 135 : 60));
+  const [barWeight, setBarWeight] = useState(weightUnit === 'lbs' ? 45 : 20);
 
   useEffect(() => {
     if (open) {
       setTarget(initialWeight > 0 ? initialWeight : weightUnit === 'lbs' ? 135 : 60);
+      setBarWeight(weightUnit === 'lbs' ? 45 : 20);
     }
   }, [open, initialWeight, weightUnit]);
 
@@ -19,7 +21,8 @@ export default function PlateCalculatorDialog({ open, initialWeight, weightUnit,
     if (!open && dlg.open) dlg.close();
   }, [open]);
 
-  const result = calcPlatesPerSide(target, weightUnit);
+  const result = calcPlatesPerSide(target, weightUnit, barWeight);
+  const barChoices = weightUnit === 'lbs' ? [45, 35] : [20, 15];
 
   return (
     <dialog
@@ -36,8 +39,25 @@ export default function PlateCalculatorDialog({ open, initialWeight, weightUnit,
           Plate Calculator
         </h2>
         <button type="button" className="btn btn-ghost btn-sm" aria-label="Close plate calculator" onClick={onClose}>
-          <X size={18} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
+          <span>Close</span>
         </button>
+      </div>
+
+      <div style={{ marginBlockEnd: '0.75rem' }}>
+        <div className="field-label" style={{ marginBlockEnd: '0.3rem' }}>Bar Weight ({weightUnit})</div>
+        <div className="day-strip" style={{ marginBlockEnd: 0 }}>
+          {barChoices.map((bw) => (
+            <button
+              key={bw}
+              type="button"
+              className={`seg-btn ${barWeight === bw ? 'active' : ''}`}
+              onClick={() => setBarWeight(bw)}
+            >
+              {bw} {weightUnit}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div style={{ marginBlockEnd: '0.85rem' }}>
@@ -78,15 +98,29 @@ export default function PlateCalculatorDialog({ open, initialWeight, weightUnit,
         )}
       </div>
 
-      <p className="small num" style={{ marginBlockStart: '0.85rem', marginBlockEnd: 0 }}>
+      <p className="small num" style={{ marginBlockStart: '0.85rem', marginBlockEnd: onApplyWeight ? '0.85rem' : 0 }}>
         <strong>Per side:</strong>{' '}
         {result.plates.length > 0 ? result.plates.join(' + ') + ` ${weightUnit}` : '0'}
         {result.remainder > 0 && (
-          <span style={{ color: 'var(--warn)', marginInlineStart: '0.45rem' }}>
+          <span style={{ color: 'var(--warn-text)', marginInlineStart: '0.45rem' }}>
             (Remainder: {result.remainder} {weightUnit})
           </span>
         )}
       </p>
+
+      {onApplyWeight && (
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: '100%' }}
+          onClick={() => {
+            onApplyWeight(target);
+            onClose();
+          }}
+        >
+          Apply {target} {weightUnit}
+        </button>
+      )}
     </dialog>
   );
 }

@@ -47,6 +47,9 @@ export default function App() {
   const [statusMessage, setStatusMessage] = useState('');
   const [resetNonce, setResetNonce] = useState(0);
   const [athleteProfile, setAthleteProfile] = useState(null);
+  const [inActiveWorkout, setInActiveWorkout] = useState(false);
+  const [quickStartNonce, setQuickStartNonce] = useState(0);
+  const [planInitialMode, setPlanInitialMode] = useState(null);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
   const [needRefresh, setNeedRefresh] = useState(false);
   const [updateSwFn, setUpdateSwFn] = useState(null);
@@ -246,53 +249,57 @@ export default function App() {
   const onboardingPending =
     !athleteProfile?.onboarded || !athleteProfile?.name || !(athleteProfile?.bodyweightKg > 0);
 
+  const isFullScreenLogger = activeTab === 'log' && inActiveWorkout && !onboardingPending;
+
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="brand">
-          <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.5rem' }}>
-            <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true">
-              <rect width="100" height="100" rx="22" fill="#2F5BFF" />
-              <path d="M14 80 41 18h18l27 62H68L50 36 32 80Z" fill="#fff" />
-              <path d="M36 68 64 52v13L36 81Z" fill="#F5C518" />
-            </svg>
-            Athix
-          </h1>
-        </div>
-
-        {!onboardingPending && (
-          <div className="header-actions">
-            {isOffline && (
-              <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginInlineEnd: '0.35rem' }}>
-                <WifiSlash size={14} weight="bold" aria-hidden="true" />
-                Offline
-              </span>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={toggleTheme}
-              aria-label="Toggle light or dark theme"
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
-              <span>Theme</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setBackupOpen(true)}
-              aria-label="Settings and backups"
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              <GearSix size={16} weight="duotone" aria-hidden="true" />
-              <span>Settings</span>
-            </button>
+    <div className={`app-shell ${isFullScreenLogger ? 'in-active-workout' : ''}`}>
+      {!isFullScreenLogger && (
+        <header className="app-header">
+          <div className="brand">
+            <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.5rem' }}>
+              <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true">
+                <rect width="100" height="100" rx="22" fill="#2F5BFF" />
+                <path d="M14 80 41 18h18l27 62H68L50 36 32 80Z" fill="#fff" />
+                <path d="M36 68 64 52v13L36 81Z" fill="#F5C518" />
+              </svg>
+              Athix
+            </h1>
           </div>
-        )}
-      </header>
 
-      {!onboardingPending && (
+          {!onboardingPending && (
+            <div className="header-actions">
+              {isOffline && (
+                <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginInlineEnd: '0.35rem' }}>
+                  <WifiSlash size={14} weight="bold" aria-hidden="true" />
+                  Offline
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={toggleTheme}
+                aria-label="Toggle light or dark theme"
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
+                <span>Theme</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setBackupOpen(true)}
+                aria-label="Settings and backups"
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                <GearSix size={16} weight="duotone" aria-hidden="true" />
+                <span>Settings</span>
+              </button>
+            </div>
+          )}
+        </header>
+      )}
+
+      {!onboardingPending && !isFullScreenLogger && (
         <nav aria-label="Primary sections">
         <div role="tablist" aria-label="Athix views" className="tablist">
           {TABS.map((tab, idx) => {
@@ -357,9 +364,16 @@ export default function App() {
               {activeTab === 'log' && onboardingPending ? (
                 <AthleteOnboarding
                   weightUnit={weightUnit}
-                  onComplete={async (profile) => {
+                  onComplete={async (profile, nextAction = 'plan-ready') => {
+                    await loadWorkspace();
                     setAthleteProfile(profile);
                     setStatusMessage(profile?.name ? `Welcome, ${profile.name}!` : 'Profile ready.');
+                    if (nextAction === 'paste') {
+                      setPlanInitialMode('paste');
+                      setActiveTab('studio');
+                    } else if (nextAction === 'quick') {
+                      setQuickStartNonce((n) => n + 1);
+                    }
                   }}
                 />
               ) : activeTab === 'log' ? (
@@ -372,6 +386,8 @@ export default function App() {
                   athleteProfile={athleteProfile}
                   weightUnit={weightUnit}
                   distUnit={distUnit}
+                  quickStartNonce={quickStartNonce}
+                  onActiveWorkoutChange={setInActiveWorkout}
                   onEditSession={(session) => setEditingSession(session)}
                   onCancelEdit={() => {
                     setEditingSession(null);
@@ -399,6 +415,8 @@ export default function App() {
                   athleteProfile={athleteProfile}
                   userMemory={userMemory}
                   weightUnit={weightUnit}
+                  initialMode={planInitialMode}
+                  onInitialModeConsumed={() => setPlanInitialMode(null)}
                   onWeightUnitChange={async (nextUnit) => {
                     await setSetting('weightUnit', nextUnit);
                     setWeightUnit(nextUnit);

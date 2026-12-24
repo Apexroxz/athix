@@ -24,6 +24,15 @@ export default function RecapView({
   const [periodType, setPeriodType] = useState('week');
   const [offset, setOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(null);
+  const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const shareDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dlg = shareDialogRef.current;
+    if (!dlg || typeof dlg.showModal !== 'function') return;
+    if (shareSheetOpen && !dlg.open) dlg.showModal();
+    if (!shareSheetOpen && dlg.open) dlg.close();
+  }, [shareSheetOpen]);
   const [openPhotoSessions, setOpenPhotoSessions] = useState({});
   const [showMuscleMap, setShowMuscleMap] = useState(false);
   const [showTrophies, setShowTrophies] = useState(false);
@@ -144,17 +153,7 @@ export default function RecapView({
             aria-label="Share wrap card"
             title={recap.curr.sessionsCount > 0 ? 'Share wrap card' : 'Log a workout in this period to share'}
             disabled={recap.curr.sessionsCount === 0}
-            onClick={() =>
-              generateWrapPosterCard({
-                periodType,
-                recap,
-                weekStreak,
-                weightUnit,
-                distUnit,
-                athleteProfile,
-                onNotify,
-              })
-            }
+            onClick={() => setShareSheetOpen(true)}
           >
             <ShareNetwork size={16} weight="duotone" aria-hidden="true" />
             <span>Share</span>
@@ -635,6 +634,63 @@ export default function RecapView({
           </button>
         </div>
       )}
+
+      <dialog
+        ref={shareDialogRef}
+        className="app-dialog"
+        aria-label="Share wrap card"
+        onCancel={(e) => {
+          e.preventDefault();
+          setShareSheetOpen(false);
+        }}
+      >
+        <div className="dialog-header">
+          <h3 className="sheet-title" style={{ fontSize: '1.08rem' }}>Share {periodType === 'week' ? 'Weekly' : 'Monthly'} Wrap</h3>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareSheetOpen(false)}>
+            Close
+          </button>
+        </div>
+        <div style={{ display: 'grid', gap: '0.6rem' }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setShareSheetOpen(false);
+              generateWrapPosterCard({
+                periodType,
+                recap,
+                weekStreak,
+                weightUnit,
+                distUnit,
+                athleteProfile,
+                onNotify,
+                story: true,
+              });
+            }}
+          >
+            Story Card (1080×1920)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setShareSheetOpen(false);
+              generateWrapPosterCard({
+                periodType,
+                recap,
+                weekStreak,
+                weightUnit,
+                distUnit,
+                athleteProfile,
+                onNotify,
+                story: false,
+              });
+            }}
+          >
+            Square Card (1080×1080)
+          </button>
+        </div>
+      </dialog>
     </section>
   );
 }
