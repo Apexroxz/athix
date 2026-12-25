@@ -225,7 +225,7 @@ export default function RecapView({
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: periodType === 'week' ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
           <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
             {recap.curr.totalDurationMin >= 60

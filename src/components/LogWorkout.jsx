@@ -439,7 +439,7 @@ export default function LogWorkout({
         <div className="toolbar">
           <button
             type="button"
-            className="btn btn-primary"
+            className={resumeDraftInfo ? 'btn' : 'btn btn-primary'}
             onClick={() => {
               setFreestyleMode(true);
               setExercisePicker({ mode: 'add' });
@@ -571,7 +571,7 @@ export default function LogWorkout({
           </p>
           <button
             type="button"
-            className="btn btn-primary"
+            className={resumeDraftInfo ? 'btn' : 'btn btn-primary'}
             style={{ width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
             onClick={() => {
               setSelectedDayId(nextDay.id);
@@ -1780,7 +1780,7 @@ export default function LogWorkout({
                                     key={drill}
                                     type="button"
                                     className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
-                                    style={{ padding: '0.15rem 0.5rem', minBlockSize: '26px', fontSize: '0.72rem' }}
+                                    style={{ padding: '0.35rem 0.65rem', minBlockSize: '40px', fontSize: '0.8rem' }}
                                     onClick={() =>
                                       updateItem(idx, {
                                         drillType: item.drillType === drill ? '' : drill,

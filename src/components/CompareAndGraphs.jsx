@@ -88,10 +88,16 @@ export default function CompareAndGraphs({
   }, [sortedSessions]);
 
   const [selectedMovement, setSelectedMovement] = useState('');
+  const defaultTrendMovement = useMemo(() => {
+    const withHistory = allMovements.find(
+      (name) => getMovementTimeline(name, allSessions, weightUnit, distUnit).length >= 2
+    );
+    return withHistory || latestSession?.items?.[0]?.name || allMovements[0] || '';
+  }, [allMovements, allSessions, weightUnit, distUnit, latestSession]);
   const effectiveMovement =
     selectedMovement && allMovements.includes(selectedMovement)
       ? selectedMovement
-      : latestSession?.items?.[0]?.name || allMovements[0] || '';
+      : defaultTrendMovement;
 
   const timeline = useMemo(
     () => (effectiveMovement ? getMovementTimeline(effectiveMovement, allSessions, weightUnit, distUnit) : []),

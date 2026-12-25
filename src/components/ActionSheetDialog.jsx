@@ -119,13 +119,13 @@ export default function ActionSheetDialog({
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', paddingBlock: '0.25rem' }}>
                         <span className="small muted">Use % of your best ({convertWeightFromKg(base1RmKg, weightUnit)}{weightUnit}):</span>
-                        <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                           {[65, 75, 80, 85].map((pct) => (
                             <button
                               key={pct}
                               type="button"
                               className="btn btn-sm"
-                              style={{ padding: '0.15rem 0.45rem', minBlockSize: '28px', fontSize: '0.72rem' }}
+                              style={{ padding: '0.25rem 0.55rem', minInlineSize: '48px', minBlockSize: '44px', fontSize: '0.8rem' }}
                               onClick={() => {
                                 const rawDisp = convertWeightFromKg(base1RmKg * (pct / 100), weightUnit);
                                 const step = weightUnit === 'lbs' ? 5 : 2.5;

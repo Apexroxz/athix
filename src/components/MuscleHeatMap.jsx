@@ -160,12 +160,16 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
           None
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#fbbf24', flexShrink: 0 }} aria-hidden="true" />
-          Some
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#facc15', flexShrink: 0 }} aria-hidden="true" />
+          Low
+        </span>
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#f97316', flexShrink: 0 }} aria-hidden="true" />
+          Mod
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
           <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#dc2626', flexShrink: 0 }} aria-hidden="true" />
-          A lot
+          High
         </span>
       </div>
 

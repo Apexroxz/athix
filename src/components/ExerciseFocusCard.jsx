@@ -378,7 +378,7 @@ export default function ExerciseFocusCard({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              style={{ fontSize: '0.78rem', minHeight: '30px', padding: '0.15rem 0.5rem' }}
+              style={{ fontSize: '0.82rem', minHeight: '40px', padding: '0.25rem 0.65rem' }}
               onClick={() => startRestTimer(suggSec, { exerciseName: activeItem.name, setNumber: safeSetIdx + 1 })}
             >
               Suggested rest {formatSecondsToTime(suggSec)}
