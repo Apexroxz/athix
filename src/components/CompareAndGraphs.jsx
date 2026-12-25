@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../lib/chartSetup.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
-import { buildSessionComparison, computeSessionEffortScore, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
+import { buildSessionComparison, computeSessionEffortScore, computeWeekStreak, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
@@ -97,6 +97,8 @@ export default function CompareAndGraphs({
     () => (effectiveMovement ? getMovementTimeline(effectiveMovement, allSessions, weightUnit, distUnit) : []),
     [effectiveMovement, allSessions, weightUnit, distUnit]
   );
+
+  const weekStreak = useMemo(() => computeWeekStreak(allSessions), [allSessions]);
 
   const effortScore = useMemo(() => computeSessionEffortScore(latestSession), [latestSession]);
 
@@ -267,7 +269,15 @@ export default function CompareAndGraphs({
             ))}
           </select>
 
-          <ShareCardButton session={latestSession} overall={overall} rows={comparison.rows} athleteProfile={athleteProfile} onNotify={onNotify} />
+          <ShareCardButton
+            session={latestSession}
+            overall={overall}
+            rows={comparison.rows}
+            athleteProfile={athleteProfile}
+            allSessions={allSessions}
+            weekStreak={weekStreak}
+            onNotify={onNotify}
+          />
           <button
             type="button"
             className="btn btn-ghost btn-sm"

@@ -153,15 +153,30 @@ function defaultCardStyle() {
 function stylePalette(style) {
   if (style === 'light') {
     return {
-      bg: '#ffffff',
+      bg: '#eef0f5',
       ink: '#0e1424',
       muted: '#545b6e',
       divider: 'rgba(14, 20, 36, 0.14)',
       brand: '#2f5bff',
       good: '#157a4b',
-      pr: '#f5c518',
-      footer: '#8b93a8',
+      pr: '#2f5bff',
+      footer: '#667085',
       chipInactive: 'rgba(14, 20, 36, 0.08)',
+      barInactive: 'rgba(14, 20, 36, 0.16)',
+    };
+  }
+  if (style === 'blue') {
+    return {
+      bg: '#2f5bff',
+      ink: '#ffffff',
+      muted: '#dbe4ff',
+      divider: 'rgba(255, 255, 255, 0.24)',
+      brand: '#0e1424',
+      good: '#f5c518',
+      pr: '#f5c518',
+      footer: 'rgba(255, 255, 255, 0.72)',
+      chipInactive: 'rgba(255, 255, 255, 0.18)',
+      barInactive: 'rgba(255, 255, 255, 0.28)',
     };
   }
   return {
@@ -174,6 +189,7 @@ function stylePalette(style) {
     pr: '#f5c518',
     footer: '#8b93a8',
     chipInactive: 'rgba(255, 255, 255, 0.08)',
+    barInactive: 'rgba(255, 255, 255, 0.2)',
   };
 }
 
@@ -265,12 +281,34 @@ function fitFont(ctx, text, maxWidth, fontFamily, maxSize, minSize) {
   return size;
 }
 
-function drawCard(ctx, { width, height, size, style, session, overall, rows, athleteProfile }) {
+function detectCardOptions({ session, rows, allSessions, weekStreak }) {
+  const completed = (allSessions || []).filter((s) => s.status === 'completed');
+  const totalWorkouts = completed.length || (session ? 1 : 0);
+  const prRow = (rows || []).find((r) => r.isPr);
+  const isRoundMilestone = [10, 25, 50, 100].includes(totalWorkouts);
+  const hasFirstBwLift = Boolean(
+    (session?.items || []).some((it) => it.isBodyweight && !it.skipped) &&
+      completed.filter((s) => s.id !== session?.id).every((s) => !(s.items || []).some((it) => it.isBodyweight && !it.skipped))
+  );
+  const options = [];
+  if (prRow) options.push('pr');
+  if (weekStreak >= 1 || totalWorkouts >= 1) options.push('consistency');
+  if (isRoundMilestone || hasFirstBwLift || totalWorkouts >= 1) options.push('milestone');
+  const defaultType = prRow ? 'pr' : isRoundMilestone || hasFirstBwLift ? 'milestone' : 'consistency';
+  return { options: [...new Set(options)], defaultType, prRow, totalWorkouts, isRoundMilestone, hasFirstBwLift };
+}
+
+function drawCard(ctx, { width, height, size, style, cardType, showBwRatio, session, overall, rows, athleteProfile, allSessions, weekStreak }) {
   const p = stylePalette(style);
   const story = size === 'story';
-  const topPad = story ? 140 : 64;
+  const topPad = story ? 130 : 64;
   const fontDisplay = '"Barlow Condensed", system-ui, sans-serif';
   const fontSans = '"Barlow", system-ui, sans-serif';
+  const completed = (allSessions || []).filter((s) => s.status === 'completed');
+  const totalWorkouts = completed.length || 1;
+  const prRow = (rows || []).find((r) => r.isPr);
+  const totalVolume = sumRows(rows, 'volumeKg');
+  const bwKg = Number(session?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
 
   ctx.fillStyle = p.bg;
   ctx.fillRect(0, 0, width, height);
@@ -286,118 +324,204 @@ function drawCard(ctx, { width, height, size, style, session, overall, rows, ath
   ctx.fillStyle = '#f5c518';
   ctx.fillRect(85, topPad + 32, 26, 5);
 
-  // Athix branding line
   ctx.fillStyle = p.ink;
   ctx.font = '700 40px ' + fontDisplay;
   const brandLine = athleteProfile?.name ? `ATHIX · ${athleteProfile.name.toUpperCase().slice(0, 18)}` : 'ATHIX';
   ctx.fillText(brandLine, 140, topPad + 40);
 
-  // Session meta line
-  const durMin = Math.round(session?.metrics?.totalDurationMin || 0);
-  const isEstDur = Boolean(session?.metrics?.durationEstimated || (!session?.startedAt && !session?.finishedAt));
-  const metaLine = durMin > 0
-    ? `${session?.localDate} · ${durMin} min${isEstDur ? ' est.' : ''}`
-    : `${session?.localDate || ''}`;
-  ctx.fillStyle = p.muted;
-  ctx.font = '600 28px ' + fontSans;
-  ctx.fillText(metaLine, 72, topPad + 111);
+  if (cardType === 'pr' && prRow) {
+    const shortName = getShortExerciseName(prRow.name) || 'Lift';
+    ctx.fillStyle = p.pr;
+    ctx.font = '700 30px ' + fontSans;
+    ctx.fillText('NEW PERSONAL BEST', 72, topPad + 126);
 
-  // One big hero — PR > total lifted > distance > workout count
-  const hero = computeShareHero({ session, rows });
-  let heroText = hero.text.slice(0, 30);
-  let heroSize = story ? 104 : 88;
-  ctx.font = `700 ${heroSize}px ` + fontDisplay;
-  while (ctx.measureText(heroText).width > width - 144 && heroSize > 52) {
-    heroSize -= 4;
-    ctx.font = `700 ${heroSize}px ` + fontDisplay;
-  }
-  ctx.fillStyle = p[hero.color];
-  ctx.fillText(heroText, 72, topPad + (story ? 300 : 195));
-
-  // Sub-headline under the hero (never a negative/0% hero; small sub-line is informative)
-  let subLine = 'Workout logged offline';
-  if (overall?.direction === 'up') subLine = overall?.headline || 'Workout logged offline';
-  else if (overall?.direction === 'baseline') subLine = 'Matched previous';
-  ctx.fillStyle = p.muted;
-  ctx.font = '600 28px ' + fontSans;
-  ctx.fillText(subLine.slice(0, 44), 72, topPad + (story ? 410 : 285));
-
-  const dividerY = topPad + (story ? 470 : 335);
-  ctx.fillStyle = p.divider;
-  ctx.fillRect(72, dividerY, width - 144, 3);
-
-  // At most 3 stats below the hero
-  const stats = computeStats({ session, rows });
-  let y = dividerY + (story ? 110 : 85);
-  for (const [label, value] of stats) {
-    ctx.fillStyle = p.muted;
-    ctx.font = '600 26px ' + fontSans;
-    ctx.fillText(label, 72, y);
     ctx.fillStyle = p.ink;
-    ctx.font = '700 46px ' + fontDisplay;
-    ctx.textAlign = 'right';
-    ctx.fillText(value, width - 72, y + 6);
-    ctx.textAlign = 'left';
-    y += story ? 120 : 96;
+    ctx.font = `700 ${story ? 96 : 74}px ` + fontDisplay;
+    ctx.fillText(shortName.toUpperCase().slice(0, 22), 72, topPad + (story ? 235 : 196));
+
+    const matchItem = (session?.items || []).find((it) => (it.name || '').toLowerCase() === (prRow.rawName || prRow.name || '').toLowerCase());
+    const topSet = (matchItem?.sets || []).filter((s) => !s.isWarmup).sort((a, b) => (Number(b.weightKg) || 0) - (Number(a.weightKg) || 0))[0];
+    const heroVal = topSet
+      ? `${Math.max(0, Number(topSet.weightKg) || 0)} × ${topSet.reps ?? 0}`
+      : cleanDelta(prRow.deltaText) || 'NEW BEST';
+    ctx.fillStyle = p.pr;
+    ctx.font = `700 ${story ? 148 : 112}px ` + fontDisplay;
+    ctx.fillText(heroVal, 72, topPad + (story ? 390 : 300));
+
+    const deltaClean = cleanDelta(prRow.deltaText);
+    if (deltaClean && !deltaClean.startsWith('-') && deltaClean !== '0') {
+      ctx.fillStyle = p.muted;
+      ctx.font = '600 32px ' + fontSans;
+      ctx.fillText(`${deltaClean} best`, 72, topPad + (story ? 458 : 352));
+    }
+
+    // 6-session bars
+    const liftPts = [];
+    for (const s of [...completed].sort((a, b) => a.localDate.localeCompare(b.localDate))) {
+      const m = (s.items || []).find((it) => !it.skipped && (it.name || '').toLowerCase() === (prRow.rawName || prRow.name || '').toLowerCase());
+      if (m && (m.est1RMKg || m.topWeightKg)) liftPts.push(Number(m.est1RMKg || m.topWeightKg));
+    }
+    const recent6 = liftPts.slice(-6);
+    if (recent6.length >= 2) {
+      const barY = topPad + (story ? 530 : 400);
+      const barH = story ? 180 : 120;
+      const maxV = Math.max(...recent6, 1);
+      const bw = 96;
+      const gap = 22;
+      recent6.forEach((v, idx) => {
+        const h = Math.max(24, Math.round((v / maxV) * barH));
+        ctx.fillStyle = idx === recent6.length - 1 ? p.pr : p.barInactive;
+        ctx.beginPath();
+        ctx.roundRect(72 + idx * (bw + gap), barY + (barH - h), bw, h, 10);
+        ctx.fill();
+      });
+    }
+
+    const stats = [];
+    if (showBwRatio && bwKg > 0 && topSet && Number(topSet.weightKg) > 0) {
+      const ratio = (Number(topSet.weightKg) / bwKg).toFixed(2);
+      if (Number(ratio) > 0) stats.push(['BW RATIO', `${ratio}×`]);
+    }
+    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
+    if (weekStreak > 0) stats.push(['WEEK STREAK', `${weekStreak} wk`]);
+
+    let y = height - (story ? 430 : 280);
+    ctx.fillStyle = p.divider;
+    ctx.fillRect(72, y - 56, width - 144, 3);
+    for (const [label, val] of stats.slice(0, 3)) {
+      ctx.fillStyle = p.muted;
+      ctx.font = '600 24px ' + fontSans;
+      ctx.fillText(label, 72, y);
+      ctx.fillStyle = p.ink;
+      ctx.font = '700 48px ' + fontDisplay;
+      ctx.textAlign = 'right';
+      ctx.fillText(val, width - 72, y + 6);
+      ctx.textAlign = 'left';
+      y += story ? 105 : 74;
+    }
+  } else if (cardType === 'milestone') {
+    const isRound = [10, 25, 50, 100].includes(totalWorkouts);
+    const hasFirstBw = Boolean(
+      (session?.items || []).some((it) => it.isBodyweight && !it.skipped) &&
+        completed.filter((s) => s.id !== session?.id).every((s) => !(s.items || []).some((it) => it.isBodyweight && !it.skipped))
+    );
+    ctx.fillStyle = p.pr;
+    ctx.font = '700 30px ' + fontSans;
+    ctx.fillText('MILESTONE', 72, topPad + 130);
+    ctx.fillStyle = p.ink;
+    ctx.font = `700 ${story ? 140 : 108}px ` + fontDisplay;
+    ctx.fillText(isRound ? `WORKOUT ${totalWorkouts}` : hasFirstBw ? 'FIRST BW LIFT' : `WORKOUT ${totalWorkouts}`, 72, topPad + (story ? 310 : 255));
+    ctx.fillStyle = p.muted;
+    ctx.font = '600 32px ' + fontSans;
+    ctx.fillText(session?.localDate || '', 72, topPad + (story ? 385 : 320));
+    const stats = [];
+    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
+    if (weekStreak > 0) stats.push(['WEEK STREAK', `${weekStreak} wk`]);
+    const prCount = (rows || []).filter((r) => r.isPr).length;
+    if (prCount > 0) stats.push(['NEW BESTS', `${prCount}`]);
+    let y = height - (story ? 430 : 280);
+    ctx.fillStyle = p.divider;
+    ctx.fillRect(72, y - 56, width - 144, 3);
+    for (const [label, val] of stats.slice(0, 3)) {
+      ctx.fillStyle = p.muted;
+      ctx.font = '600 24px ' + fontSans;
+      ctx.fillText(label, 72, y);
+      ctx.fillStyle = p.ink;
+      ctx.font = '700 48px ' + fontDisplay;
+      ctx.textAlign = 'right';
+      ctx.fillText(val, width - 72, y + 6);
+      ctx.textAlign = 'left';
+      y += story ? 105 : 74;
+    }
+  } else {
+    // Consistency card: "I SHOWED UP"
+    ctx.fillStyle = p.pr;
+    ctx.font = '700 30px ' + fontSans;
+    ctx.fillText('I SHOWED UP', 72, topPad + 130);
+    const streakVal = Math.max(1, weekStreak || 1);
+    ctx.fillStyle = p.ink;
+    ctx.font = `700 ${story ? 160 : 120}px ` + fontDisplay;
+    ctx.fillText(`${streakVal} ${streakVal === 1 ? 'WEEK' : 'WEEKS'}`, 72, topPad + (story ? 310 : 250));
+    ctx.fillStyle = p.muted;
+    ctx.font = '600 32px ' + fontSans;
+    ctx.fillText('in a row', 72, topPad + (story ? 372 : 300));
+
+    // 4-week grid of training days
+    const trainedDates = new Set(completed.map((s) => s.localDate));
+    const anchor = session?.localDate ? new Date(`${session.localDate}T00:00:00`) : new Date();
+    const gridY = topPad + (story ? 450 : 350);
+    const cell = story ? 76 : 52;
+    const gap = 14;
+    const startDate = new Date(anchor);
+    startDate.setDate(anchor.getDate() - 27);
+    for (let i = 0; i < 28; i++) {
+      const d = new Date(startDate);
+      d.setDate(startDate.getDate() + i);
+      const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const col = i % 7;
+      const row = Math.floor(i / 7);
+      ctx.fillStyle = trainedDates.has(ds) ? p.pr : p.chipInactive;
+      ctx.beginPath();
+      ctx.roundRect(72 + col * (cell + gap), gridY + row * (cell + gap), cell, cell, 12);
+      ctx.fill();
+    }
+
+    const stats = [];
+    if (totalWorkouts > 0) stats.push(['WORKOUTS', `${totalWorkouts}`]);
+    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
+    const prCount = (rows || []).filter((r) => r.isPr).length;
+    if (prCount > 0) stats.push(['NEW BESTS', `${prCount}`]);
+    let y = height - (story ? 430 : 280);
+    ctx.fillStyle = p.divider;
+    ctx.fillRect(72, y - 56, width - 144, 3);
+    for (const [label, val] of stats.slice(0, 3)) {
+      ctx.fillStyle = p.muted;
+      ctx.font = '600 24px ' + fontSans;
+      ctx.fillText(label, 72, y);
+      ctx.fillStyle = p.ink;
+      ctx.font = '700 48px ' + fontDisplay;
+      ctx.textAlign = 'right';
+      ctx.fillText(val, width - 72, y + 6);
+      ctx.textAlign = 'left';
+      y += story ? 105 : 74;
+    }
   }
 
-  // Week strip anchored to the session date
-  y += 16;
-  ctx.fillStyle = p.muted;
-  ctx.font = '600 22px ' + fontSans;
-  ctx.fillText('WEEK', 72, y);
-  const day = session?.localDate ? new Date(`${session.localDate}T00:00:00`) : new Date();
-  const todayIdx = ((day.getDay() + 6) % 7);
-  const monday = new Date(day);
-  monday.setDate(day.getDate() - todayIdx);
-  const fmtDay = (d) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-  ctx.fillStyle = p.muted;
-  ctx.font = '600 18px ' + fontSans;
-  ctx.fillText(`${fmtDay(monday)} – ${fmtDay(new Date(monday.getTime() + 6 * 86400000))}`, 72, y + 26);
-  const chipSize = 38;
-  const chipGap = 10;
-  const chipY = y + 44;
-  for (let i = 0; i < 7; i++) {
-    const x = 72 + i * (chipSize + chipGap);
-    const active = i === todayIdx;
-    ctx.beginPath();
-    ctx.roundRect(x, chipY, chipSize, chipSize, 10);
-    ctx.fillStyle = active ? p.brand : p.chipInactive;
-    ctx.fill();
-    ctx.fillStyle = active ? '#ffffff' : p.muted;
-    ctx.font = '700 20px ' + fontDisplay;
-    ctx.textAlign = 'center';
-    ctx.fillText(WEEK_DAYS[i], x + chipSize / 2, chipY + chipSize / 2 + 7);
-    ctx.textAlign = 'left';
-  }
-
-  // Short exercise names from the comparison rows
+  // Short exercise names footer line
   const names = (rows || [])
     .filter((r) => !r.skipped)
     .map((r) => getShortExerciseName(r.name))
     .filter(Boolean);
-  let nameLine = names.slice(0, 6).join(' · ');
-  while (names.length > 1 && ctx.measureText(nameLine).width > width - 144) {
-    names.pop();
-    nameLine = names.join(' · ');
-  }
-  const nameSize = fitFont(ctx, nameLine, width - 144, fontSans, 22, 16);
+  let nameLine = names.slice(0, 5).join(' · ');
+  const nameSize = fitFont(ctx, nameLine, width - 144, fontSans, 24, 16);
   ctx.font = `600 ${nameSize}px ` + fontSans;
   ctx.fillStyle = p.muted;
-  ctx.fillText(nameLine, 72, chipY + chipSize + 50);
+  ctx.fillText(nameLine, 72, height - 118);
 
   // Athix footer branding
   ctx.fillStyle = p.footer;
   ctx.font = '600 22px ' + fontSans;
-  ctx.fillText('OFFLINE WORKOUT LOG · ATHIX', 72, height - 72);
+  ctx.fillText('OFFLINE WORKOUT LOG · ATHIX', 72, height - 68);
 }
 
-export default function ShareCardButton({ session, overall, rows, athleteProfile, onNotify }) {
+export default function ShareCardButton({
+  session,
+  overall,
+  rows,
+  athleteProfile,
+  allSessions = [],
+  weekStreak = 0,
+  onNotify,
+  label = 'Share this win',
+}) {
+  const cardMeta = detectCardOptions({ session, rows, allSessions, weekStreak });
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewStyle, setPreviewStyle] = useState(defaultCardStyle);
-  const [previewConfig, setPreviewConfig] = useState(null); // { size, style }
+  const [previewCardType, setPreviewCardType] = useState(cardMeta.defaultType);
+  const [showBwRatio, setShowBwRatio] = useState(true);
+  const [previewConfig, setPreviewConfig] = useState(null);
   const [previewSrc, setPreviewSrc] = useState(null);
   const [previewBlob, setPreviewBlob] = useState(null);
   const wrapRef = useRef(null);
@@ -427,13 +551,26 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
     if (!menuOpen && dlg.open) dlg.close();
   }, [menuOpen]);
 
-  async function renderCardBlob({ size, style }) {
+  async function renderCardBlob({ size, style, cardType = previewCardType, bwRatio = showBwRatio }) {
     const height = size === 'story' ? 1920 : 1080;
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    drawCard(ctx, { width: 1080, height, size, style, session, overall, rows, athleteProfile });
+    drawCard(ctx, {
+      width: 1080,
+      height,
+      size,
+      style,
+      cardType,
+      showBwRatio: bwRatio,
+      session,
+      overall,
+      rows,
+      athleteProfile,
+      allSessions,
+      weekStreak,
+    });
     return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   }
 
@@ -441,8 +578,10 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
     if (!session) return;
     setMenuOpen(false);
     setBusy(true);
+    const initialType = cardMeta.defaultType;
+    setPreviewCardType(initialType);
     try {
-      const blob = await renderCardBlob({ size, style: previewStyle });
+      const blob = await renderCardBlob({ size, style: previewStyle, cardType: initialType, bwRatio: showBwRatio });
       setPreviewConfig({ size, style: previewStyle });
       setPreviewBlob(blob);
       setPreviewSrc(URL.createObjectURL(blob));
@@ -462,18 +601,27 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
     setPreviewOpen(false);
   }
 
-  async function handleStyleChange(nextStyle) {
+  async function rerenderPreview(next = {}) {
     if (!previewConfig) return;
+    const nextStyle = next.style ?? previewStyle;
+    const nextType = next.cardType ?? previewCardType;
+    const nextRatio = next.bwRatio ?? showBwRatio;
     setPreviewStyle(nextStyle);
+    setPreviewCardType(nextType);
+    setShowBwRatio(nextRatio);
     setBusy(true);
     try {
-      const blob = await renderCardBlob({ size: previewConfig.size, style: nextStyle });
+      const blob = await renderCardBlob({ size: previewConfig.size, style: nextStyle, cardType: nextType, bwRatio: nextRatio });
       if (previewSrc) URL.revokeObjectURL(previewSrc);
       setPreviewBlob(blob);
       setPreviewSrc(URL.createObjectURL(blob));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleStyleChange(nextStyle) {
+    await rerenderPreview({ style: nextStyle });
   }
 
   async function handleSharePreview() {
@@ -534,7 +682,7 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
         title="Share summary card"
       >
         <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
-        <span>Share</span>
+        <span>{label}</span>
       </button>
       <dialog
         ref={wrapRef}
@@ -621,10 +769,40 @@ export default function ShareCardButton({ session, overall, rows, athleteProfile
                 >
                   Light
                 </button>
+                <button
+                  type="button"
+                  style={toggleBtn(previewStyle === 'blue')}
+                  onClick={() => handleStyleChange('blue')}
+                >
+                  Blue
+                </button>
               </div>
               <button type="button" onClick={closePreview} style={{ border: 'none', background: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '1.35rem', lineHeight: 1, padding: 0 }}>
                 ✕
               </button>
+            </div>
+            <div style={{ display: 'flex', gap: '0.4rem', width: '100%', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                {cardMeta.options.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={previewCardType === t ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                    onClick={() => rerenderPreview({ cardType: t })}
+                  >
+                    {t === 'pr' ? 'Personal Best' : t === 'milestone' ? 'Milestone' : 'Consistency'}
+                  </button>
+                ))}
+              </div>
+              {previewCardType === 'pr' && (
+                <button
+                  type="button"
+                  className={showBwRatio ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                  onClick={() => rerenderPreview({ bwRatio: !showBwRatio })}
+                >
+                  {showBwRatio ? 'BW ratio: On' : 'BW ratio: Off'}
+                </button>
+              )}
             </div>
             <img
               src={previewSrc}

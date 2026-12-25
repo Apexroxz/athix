@@ -75,13 +75,11 @@ export default function RecapView({
   const daysTrainedThisWeek = useMemo(() => new Set(sessionsThisWeek.map((s) => s.localDate)).size, [sessionsThisWeek]);
   const totalCompleted = useMemo(() => (allSessions || []).filter((s) => s.status === 'completed').length, [allSessions]);
   const nextMilestone = useMemo(() => {
-    const goal = Number(weeklyGoalDays) || 3;
-    const completedWeeks = Math.floor(totalCompleted / goal);
-    const remainder = totalCompleted % goal;
-    const remaining = remainder === 0 ? (completedWeeks > 0 ? 0 : goal) : goal - remainder;
-    const weekNumber = remainder === 0 && completedWeeks > 0 ? completedWeeks : completedWeeks + 1;
-    return { remaining, weekNumber };
-  }, [totalCompleted, weeklyGoalDays]);
+    const goal = Math.max(1, Number(weeklyGoalDays) || 3);
+    const remaining = Math.max(0, goal - daysTrainedThisWeek);
+    const targetWeek = remaining === 0 ? Math.max(1, weekStreak) : weekStreak + 1;
+    return { remaining, weekNumber: targetWeek, goalHit: remaining === 0 };
+  }, [daysTrainedThisWeek, weeklyGoalDays, weekStreak]);
   const prVault = useMemo(
     () => computeAllTimePRs(allSessions, weightUnit, distUnit),
     [allSessions, weightUnit, distUnit]
@@ -278,9 +276,9 @@ export default function RecapView({
       {periodType === 'week' && (
         <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
           <span style={{ color: 'var(--good)', fontWeight: 600 }}>
-            {nextMilestone.remaining > 0
-              ? `${nextMilestone.remaining} more workout${nextMilestone.remaining !== 1 ? 's' : ''} to Week ${nextMilestone.weekNumber}`
-              : `Week ${nextMilestone.weekNumber} complete — amazing work!`}
+            {nextMilestone.goalHit
+              ? `Week ${nextMilestone.weekNumber} goal hit — ${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row.`
+              : `${nextMilestone.remaining} more day${nextMilestone.remaining !== 1 ? 's' : ''} this week to hit Week ${nextMilestone.weekNumber}.`}
           </span>
         </div>
       )}
