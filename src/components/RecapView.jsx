@@ -259,7 +259,7 @@ export default function RecapView({
             <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05, color: 'var(--signal)' }}>
               {daysTrainedThisWeek} / {weeklyGoalDays}
             </div>
-            <div className="small muted">Days this week</div>
+            <div className="small muted">Days this week (excl. deload)</div>
             {daysTrainedThisWeek >= weeklyGoalDays ? (
               <div className="small muted" style={{ marginBlockStart: '0.2rem', color: 'var(--good)' }}>
                 Weekly goal hit — amazing work!

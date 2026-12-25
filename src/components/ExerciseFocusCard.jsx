@@ -1,7 +1,8 @@
 import { getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
-import { convertWeightFromKg, convertWeightToKg } from '../lib/modalities.js';
+import { convertWeightFromKg, convertWeightToKg, formatSecondsToTime } from '../lib/modalities.js';
 import { scheduleUnfinishedWorkoutReminder } from '../lib/notifications.js';
+import { computeRestSuggestionSec } from '../lib/sportsScience.js';
 
 export default function ExerciseFocusCard({
   activeItem,
@@ -87,6 +88,27 @@ export default function ExerciseFocusCard({
             </>
           )}
         </div>
+        {!activeItem.skipped && (currSet.setType && currSet.setType !== 'straight' || currSet.rir != null || currSet.rpe != null || currSet.holdSec > 0 || currSet.tempo) && (
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBlockStart: '0.25rem' }}>
+            {currSet.setType && currSet.setType !== 'straight' && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>
+                {currSet.setType === 'drop' ? 'Drop set' : currSet.setType === 'warmup' ? 'Warm-up' : currSet.setType.charAt(0).toUpperCase() + currSet.setType.slice(1)}
+              </span>
+            )}
+            {currSet.rir != null && currSet.rir !== '' && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>RIR {currSet.rir}</span>
+            )}
+            {currSet.rpe != null && currSet.rpe !== '' && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>RPE {currSet.rpe}</span>
+            )}
+            {currSet.holdSec > 0 && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>{currSet.holdSec}s hold</span>
+            )}
+            {currSet.tempo && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>{currSet.tempo}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {activeItem.skipped ? (
@@ -265,7 +287,20 @@ export default function ExerciseFocusCard({
           </button>
           <button
             type="button"
-            onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
+            onClick={() =>
+              setKeypadTarget({
+                idx: focusedIndex,
+                setIdx: safeSetIdx,
+                weightDisplay: String(dispWeight),
+                reps: String(currSet.reps ?? 0),
+                isBodyweight: Boolean(activeItem.isBodyweight),
+                rir: currSet.rir ?? null,
+                rpe: currSet.rpe ?? null,
+                setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
+                holdSec: currSet.holdSec ?? null,
+                tempo: currSet.tempo ?? '',
+              })
+            }
             style={{
               flex: 1,
               minWidth: 0,
@@ -304,6 +339,28 @@ export default function ExerciseFocusCard({
           </button>
         </div>
       </div>
+
+      {(() => {
+        const isComp = /\b(squat|deadlift|bench|press|row|pull-?up|chin-?up|dip|rdl)\b/i.test(String(activeItem.name || ''));
+        const suggSec = computeRestSuggestionSec({
+          modality: activeItem.itemModality || 'weightlifting',
+          targetReps: currSet.reps ?? activeItem.targetReps,
+          isCompound: isComp,
+        });
+        if (!suggSec || suggSec === restPresetSec) return null;
+        return (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ fontSize: '0.78rem', minHeight: '30px', padding: '0.15rem 0.5rem' }}
+              onClick={() => startRestTimer(suggSec, { exerciseName: activeItem.name, setNumber: safeSetIdx + 1 })}
+            >
+              Suggested rest {formatSecondsToTime(suggSec)}
+            </button>
+          </div>
+        );
+      })()}
 
       <button
         type="button"

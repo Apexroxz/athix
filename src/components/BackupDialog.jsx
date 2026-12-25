@@ -441,7 +441,7 @@ export default function BackupDialog({
         </button>
       </div>
 
-      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>4 · Notifications</div>
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>5 · Notifications</div>
       <div style={{ marginBlockEnd: '1rem' }}>
         <button
           type="button"
@@ -464,7 +464,7 @@ export default function BackupDialog({
         </button>
       </div>
 
-      <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>5 · Backup &amp; Data</div>
+      <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>6 · Backup &amp; Data</div>
       <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
         Saved locally on your device (
         {storagePersisted ? 'protected storage active' : 'add to Home Screen for best protection'}).{' '}
