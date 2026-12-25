@@ -24,11 +24,14 @@ export default function ExerciseFocusCard({
   editingSession,
   freestyleMode,
   selectedDayTitle,
+  finishWorkout,
 }) {
   const setsArr = activeItem.sets || [];
   const safeSetIdx = Math.min(activeSetIndex, Math.max(0, setsArr.length - 1));
   const currSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8, done: false };
   const dispWeight = convertWeightFromKg(currSet.weightKg || 0, weightUnit);
+  const isLastExercise = focusedIndex + 1 >= items.length;
+  const allSetsDone = setsArr.length > 0 && setsArr.every((s) => s.done);
   const prev = activeItem.prevMatch;
   const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
   const lastHint = lastSet
@@ -136,78 +139,86 @@ export default function ExerciseFocusCard({
         ))}
       </div>
 
-      {!activeItem.isBodyweight && (
-        <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
-          <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
-            {activeItem.isAddedWeight
+      <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
+        <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
+          {activeItem.isBodyweight
+            ? activeItem.isAssisted
+              ? `Assisted − ${weightUnit} (tap number to type)`
+              : activeItem.isAddedWeight
               ? `Added weight, ${weightUnit} (tap number to type)`
-              : activeItem.targetPercent != null
-              ? `Weight, ${weightUnit} · Target ${activeItem.targetPercent}%`
-              : `Weight, ${weightUnit} (tap number to type)`}
-          </div>
-          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              aria-label="Decrease weight"
-              onClick={() => {
-                adjustWeight(-weightStep);
-              }}
-              style={{
-                width: '54px',
-                height: '54px',
-                borderRadius: '14px',
-                border: 0,
-                background: 'var(--bg)',
-                color: 'var(--text)',
-                fontSize: '1.6rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                background: 'transparent',
-                border: 0,
-                textAlign: 'center',
-                fontFamily: 'var(--font-display)',
-                fontSize: '3.4rem',
-                fontWeight: 700,
-                lineHeight: 1,
-                color: 'var(--text)',
-                cursor: 'pointer',
-              }}
-            >
-              {activeItem.isAddedWeight && dispWeight > 0 ? `+${dispWeight}` : dispWeight}
-            </button>
-            <button
-              type="button"
-              aria-label="Increase weight"
-              onClick={() => {
-                adjustWeight(weightStep);
-              }}
-              style={{
-                width: '54px',
-                height: '54px',
-                borderRadius: '14px',
-                border: 0,
-                background: 'var(--bg)',
-                color: 'var(--text)',
-                fontSize: '1.6rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              +
-            </button>
-          </div>
+              : 'Bodyweight — optional added / assisted weight below'
+            : activeItem.targetPercent != null
+            ? `Weight, ${weightUnit} · Target ${activeItem.targetPercent}%`
+            : `Weight, ${weightUnit} (tap number to type)`}
         </div>
-      )}
+        <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
+          <button
+            type="button"
+            aria-label="Decrease weight"
+            onClick={() => {
+              adjustWeight(-weightStep);
+            }}
+            style={{
+              width: '54px',
+              height: '54px',
+              borderRadius: '14px',
+              border: 0,
+              background: 'var(--bg)',
+              color: 'var(--text)',
+              fontSize: '1.6rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight), isAddedWeight: Boolean(activeItem.isAddedWeight), isAssisted: Boolean(activeItem.isAssisted) })}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              background: 'transparent',
+              border: 0,
+              textAlign: 'center',
+              fontFamily: 'var(--font-display)',
+              fontSize: '3.4rem',
+              fontWeight: 700,
+              lineHeight: 1,
+              color: 'var(--text)',
+              cursor: 'pointer',
+            }}
+          >
+            {activeItem.isBodyweight && !activeItem.isAddedWeight && !activeItem.isAssisted
+              ? 'BW'
+              : activeItem.isAssisted && dispWeight < 0
+              ? `−${Math.abs(dispWeight)}`
+              : activeItem.isAddedWeight && dispWeight > 0
+              ? `+${dispWeight}`
+              : dispWeight}
+          </button>
+          <button
+            type="button"
+            aria-label="Increase weight"
+            onClick={() => {
+              adjustWeight(weightStep);
+            }}
+            style={{
+              width: '54px',
+              height: '54px',
+              borderRadius: '14px',
+              border: 0,
+              background: 'var(--bg)',
+              color: 'var(--text)',
+              fontSize: '1.6rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            +
+          </button>
+        </div>
+      </div>
 
       <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>
         <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
@@ -276,12 +287,26 @@ export default function ExerciseFocusCard({
         </div>
       </div>
 
+      const isDoneAction = !currSet.done;
+      const isFinishAction = !isDoneAction && allSetsDone && isLastExercise;
+      const isNextAction = !isDoneAction && allSetsDone && !isLastExercise;
+
       <button
         type="button"
         className={`btn ${completedCount < items.length ? 'btn-primary' : ''}`}
         style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
         onClick={() => {
           triggerHaptic('setDone');
+          if (isFinishAction) {
+            finishWorkout?.();
+            return;
+          }
+          if (isNextAction) {
+            setFocusedIndex(focusedIndex + 1);
+            setActiveSetIndex(0);
+            startRestTimer(restPresetSec, { exerciseName: items[focusedIndex + 1]?.name || activeItem.name, setNumber: 1 });
+            return;
+          }
           const loggedSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8 };
           const nextSets = setsArr.map((s, si) => {
             if (si === safeSetIdx) return { ...s, done: true };
@@ -306,7 +331,7 @@ export default function ExerciseFocusCard({
           }
         }}
       >
-        {currSet.done ? 'Set logged · start rest' : 'Done · start rest'}
+        {isFinishAction ? 'Finish workout' : isNextAction ? 'Next exercise' : 'Done set'}
       </button>
 
       <div style={{ display: 'flex', gap: '0.6rem' }}>

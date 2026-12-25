@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { X, Camera, Calendar, SpeakerHigh, SpeakerSlash, SlidersHorizontal } from '@phosphor-icons/react';
 
 function SessionMetaFields({ showOptions, status, setStatus, effortZone, setEffortZone, notes, setNotes }) {
@@ -72,7 +73,11 @@ export default function SessionToolsDialog({
   setNotes,
   showPhotos,
   setShowPhotos,
+  resetSession,
+  setResetConfirm,
+  resetConfirm,
 }) {
+  const [confirmReset, setConfirmReset] = useState(resetConfirm ?? false);
   return (
     <dialog
       ref={dialogRef}
@@ -258,6 +263,43 @@ export default function SessionToolsDialog({
           >
             {showPhotos ? 'Hide Photos' : `View Photos (${photos.length})`}
           </button>
+        )}
+
+        {!editingSession && (
+          <>
+            <button
+              type="button"
+              className="btn"
+              style={{ color: 'var(--text)', border: '1px solid var(--border)' }}
+              onClick={() => {
+                setConfirmReset(true);
+              }}
+            >
+              Reset Session
+            </button>
+            {confirmReset && (
+              <div style={{ padding: '0.5rem 0 0', borderBlockStart: '1px solid var(--border)', marginBlockStart: '0.5rem' }}>
+                <p className="small muted">This clears all sets, timers, and draft progress for this session. It cannot be undone.</p>
+                <div style={{ display: 'flex', gap: '0.6rem', marginBlockStart: '0.5rem' }}>
+                  <button type="button" className="btn" onClick={() => { setConfirmReset(false); }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      resetSession?.();
+                      setConfirmReset(false);
+                      setOpen(false);
+                      onNotify('Session reset.');
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </dialog>

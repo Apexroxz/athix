@@ -72,25 +72,62 @@ export default function KeypadDialog({
               />
             </div>
           </div>
+          {target.isBodyweight && (
+            <div style={{ display: 'flex', gap: '0.6rem', marginBlockEnd: '0.6rem' }}>
+              <button
+                type="button"
+                className={`btn btn-ghost btn-sm ${target.isAddedWeight ? 'btn-primary' : ''}`}
+                onClick={() => setTarget((p) => ({ ...p, isAssisted: false, isAddedWeight: true }))}
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                +Weight
+              </button>
+              <button
+                type="button"
+                className={`btn btn-ghost btn-sm ${target.isAssisted ? 'btn-primary' : ''}`}
+                onClick={() => setTarget((p) => ({ ...p, isAssisted: true, isAddedWeight: true }))}
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                Assisted (−)
+              </button>
+              <button
+                type="button"
+                className={`btn btn-ghost btn-sm ${!target.isAddedWeight && !target.isAssisted ? 'btn-primary' : ''}`}
+                onClick={() => setTarget((p) => ({ ...p, isAddedWeight: false, isAssisted: false }))}
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                Bodyweight
+              </button>
+            </div>
+          )}
           <div style={{ display: 'grid', gap: '0.6rem' }}>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = target;
-                const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
+                const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight, isAddedWeight, isAssisted } = target;
+                const weightKg = convertWeightToKg(
+                  isBodyweight
+                    ? isAddedWeight
+                      ? Number(weightDisplay) || 0
+                      : isAssisted
+                        ? -Number(weightDisplay) || 0
+                        : 0
+                      : Number(weightDisplay) || 0,
+                  weightUnit
+                );
                 const r = Math.max(0, Math.round(Number(reps) || 0));
                 const targetItem = items[tIdx];
                 if (targetItem) {
                   triggerHaptic('setDone');
                   const nextSets = (targetItem.sets || []).map((st, k) => {
-                    if (k === tSetIdx) return { ...st, weightKg: kg, reps: r, done: true, edited: true };
+                    if (k === tSetIdx) return { ...st, weightKg: weightKg, reps: r, done: true, edited: true };
                     if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
-                      return { ...st, weightKg: kg, reps: r };
+                      return { ...st, weightKg: weightKg, reps: r };
                     }
                     return st;
                   });
-                  updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true }, true);
+                  updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
                   const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
                   const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
                   const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
@@ -108,13 +145,22 @@ export default function KeypadDialog({
               type="button"
               className="btn"
               onClick={() => {
-                const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight } = target;
-                const kg = isBodyweight ? 0 : convertWeightToKg(Number(weightDisplay) || 0, weightUnit);
+                const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight, isAddedWeight, isAssisted } = target;
+                const weightKg = convertWeightToKg(
+                  isBodyweight
+                    ? isAddedWeight
+                      ? Number(weightDisplay) || 0
+                      : isAssisted
+                        ? -Number(weightDisplay) || 0
+                        : 0
+                      : Number(weightDisplay) || 0,
+                  weightUnit
+                );
                 const r = Math.max(0, Math.round(Number(reps) || 0));
                 const targetItem = items[tIdx];
                 if (targetItem) {
                   const nextSets = (targetItem.sets || []).map((st, k) =>
-                    k >= tSetIdx ? { ...st, weightKg: kg, reps: r, edited: true } : st
+                    k >= tSetIdx ? { ...st, weightKg: weightKg, reps: r, edited: true } : st
                   );
                   updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
                   onNotify('Applied to remaining sets.');

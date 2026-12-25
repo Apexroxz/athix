@@ -88,6 +88,17 @@ export default function LogWorkout({
   const [actionSheetIndex, setActionSheetIndex] = useState(null);
   const [partialSavePrompt, setPartialSavePrompt] = useState(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState(false);
+
+  const resetSession = useCallback(() => {
+    db.drafts.delete(draftKey);
+    cancelUnfinishedWorkoutReminder();
+    setItems(createInitialItemsForDay(selectedDay, allSessions));
+    setNotes('');
+    setSessionStartedAt(Date.now());
+    setFocusedIndex(0);
+    setReopenedDoneRows({});
+  }, [draftKey, selectedDay, allSessions, createInitialItemsForDay, setNotes, setSessionStartedAt, setFocusedIndex, setReopenedDoneRows, cancelUnfinishedWorkoutReminder, setItems]);
   const [keypadTarget, setKeypadTarget] = useState(null);
   const [plateCalcWeight, setPlateCalcWeight] = useState(null);
   const actionSheetRef = useRef(null);
@@ -1142,6 +1153,7 @@ export default function LogWorkout({
           editingSession={editingSession}
           freestyleMode={freestyleMode}
           selectedDayTitle={selectedDay?.title}
+          finishWorkout={() => handleSaveSession(false)}
         />
       )}
 
@@ -1936,24 +1948,7 @@ export default function LogWorkout({
             <button type="button" className="text-link" onClick={onCancelEdit}>
               Cancel
             </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={async () => {
-                await db.drafts.delete(draftKey);
-                cancelUnfinishedWorkoutReminder();
-                setItems(createInitialItemsForDay(selectedDay, allSessions));
-                setNotes('');
-                setSessionStartedAt(Date.now());
-                setFocusedIndex(0);
-                setReopenedDoneRows({});
-                onNotify('Draft reset.');
-              }}
-            >
-              Reset
-            </button>
-          )}
+          ) : null}
           <button
             type="button"
             className={`btn ${items.length > 0 && completedCount >= items.length ? 'btn-primary' : ''}`}
@@ -2046,6 +2041,9 @@ export default function LogWorkout({
         setNotes={setNotes}
         showPhotos={showPhotos}
         setShowPhotos={setShowPhotos}
+        resetSession={resetSession}
+        setResetConfirm={setResetConfirm}
+        resetConfirm={resetConfirm}
       />
 
       <KeypadDialog
