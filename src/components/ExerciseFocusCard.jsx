@@ -32,6 +32,8 @@ export default function ExerciseFocusCard({
   const dispWeight = convertWeightFromKg(currSet.weightKg || 0, weightUnit);
   const isLastExercise = focusedIndex + 1 >= items.length;
   const allSetsDone = setsArr.length > 0 && setsArr.every((s) => s.done);
+  const isFinishAction = !currSet.done && allSetsDone && isLastExercise;
+  const isNextAction = !currSet.done && allSetsDone && !isLastExercise;
   const prev = activeItem.prevMatch;
   const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
   const lastHint = lastSet
@@ -286,10 +288,6 @@ export default function ExerciseFocusCard({
           </button>
         </div>
       </div>
-
-      const isDoneAction = !currSet.done;
-      const isFinishAction = !isDoneAction && allSetsDone && isLastExercise;
-      const isNextAction = !isDoneAction && allSetsDone && !isLastExercise;
 
       <button
         type="button"

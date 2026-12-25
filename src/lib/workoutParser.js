@@ -765,8 +765,8 @@ export function parseRawSetsInput(raw, defaultUnit = 'kg', fallbackWeightKg = 0,
       return nums.slice(1).map((r) => ({ weightKg: kg, reps: Math.round(r) }));
     }
 
-    // For bodyweight exercises with added weight, preserve weightKg if set
-    const weightKg = isBodyweight && targetWeightKg == null ? fallbackWeightKg : (isBodyweight ? 0 : fallbackWeightKg);
+    // For bodyweight exercises, weight stays 0; added weight is set via the keypad UI.
+    const weightKg = isBodyweight ? 0 : fallbackWeightKg;
     return nums.map((r) => ({
       weightKg,
       reps: Math.round(r),

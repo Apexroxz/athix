@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
