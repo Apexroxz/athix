@@ -9,9 +9,31 @@ import { parseLocalDate, toLocalDateString } from './db.js';
 import { getShortExerciseName } from './exerciseCatalog.js';
 
 /**
+ * Computes effective total load per set (bodyweight + added, or minus assist).
+ */
+export function getEffectiveSetLoadKg(set, item, bodyweightKg = 0) {
+  const rawW = Number(set?.weightKg) || 0;
+  if (item?.isBodyweight) {
+    const bw = Number(bodyweightKg) || Number(item?.bodyweightKg) || 0;
+    if (bw > 0) return Math.max(0, bw + rawW);
+  }
+  return rawW;
+}
+
+/**
+ * Formats a bodyweight set label such as "BW", "BW+5 kg", or "BW−10 kg".
+ */
+export function formatBodyweightSetLabel(rawWeightKg, weightUnit = 'kg') {
+  const w = convertWeightFromKg(Number(rawWeightKg) || 0, weightUnit);
+  if (w > 0) return `BW+${w} ${weightUnit}`;
+  if (w < 0) return `BW−${Math.abs(w)} ${weightUnit}`;
+  return 'BW';
+}
+
+/**
  * Computes normalized aggregate metrics for one logged item.
  */
-export function computeItemMetrics(item) {
+export function computeItemMetrics(item, bodyweightKg = 0) {
   if (item.skipped) {
     return {
       ...item,
@@ -30,11 +52,19 @@ export function computeItemMetrics(item) {
   if (mod === 'weightlifting' || mod === 'hypertrophy' || mod === 'calisthenics') {
     const allSets = Array.isArray(item.sets) ? item.sets : [];
     const sets = item.isWarmup ? [] : allSets.filter((s) => !s.isWarmup);
+    const bw = Number(bodyweightKg) || Number(item.bodyweightKg) || 0;
     const totalReps = sets.reduce((sum, s) => sum + (Number(s.reps) || 0), 0);
-    const volumeKg = sets.reduce((sum, s) => sum + (Number(s.weightKg) || 0) * (Number(s.reps) || 0), 0);
-    const topWeightKg = sets.reduce((max, s) => Math.max(max, Number(s.weightKg) || 0), 0);
+    const volumeKg = sets.reduce((sum, s) => sum + getEffectiveSetLoadKg(s, item, bw) * (Number(s.reps) || 0), 0);
+    const topWeightKg = sets.reduce((max, s) => Math.max(max, getEffectiveSetLoadKg(s, item, bw)), 0);
+    const topAddedKg = sets.reduce(
+      (best, s) => {
+        const w = Number(s.weightKg) || 0;
+        return best === null || w > best ? w : best;
+      },
+      null
+    );
     const est1RMKg = sets.reduce((max, s) => {
-      const w = Number(s.weightKg) || 0;
+      const w = getEffectiveSetLoadKg(s, item, bw);
       const r = Number(s.reps) || 0;
       if (w <= 0 || r <= 0) return max;
       const epley = r === 1 ? w : w * (1 + r / 30);
@@ -42,6 +72,7 @@ export function computeItemMetrics(item) {
     }, 0);
     return {
       ...item,
+      ...(item.isBodyweight && bw > 0 ? { bodyweightKg: bw, topAddedKg: topAddedKg ?? 0 } : {}),
       totalReps,
       volumeKg: Number(volumeKg.toFixed(1)),
       topWeightKg: Number(topWeightKg.toFixed(1)),
@@ -92,9 +123,9 @@ export function computeItemMetrics(item) {
   };
 }
 
-export function computeSessionSummary(items, timing = null) {
+export function computeSessionSummary(items, timing = null, bodyweightKg = 0) {
   const computed = items.map((item, idx) => ({
-    ...computeItemMetrics(item),
+    ...computeItemMetrics(item, bodyweightKg),
     orderIndex: idx,
   }));
   const totalVolumeKg = Number(computed.reduce((s, i) => s + (i.volumeKg || 0), 0).toFixed(1));
@@ -191,19 +222,28 @@ export function getDisciplineMeta(modality) {
   }
 }
 
-export function buildSessionComparison(latestSession, allSessions, weightUnit = 'kg', distUnit = 'km') {
+export function buildSessionComparison(latestSession, allSessions, weightUnit = 'kg', distUnit = 'km', defaultBodyweightKg = 0) {
   if (!latestSession) return { previousSession: null, rows: [], overallProgress: null };
-  const previousSession = findPreviousMatchingSession(latestSession, allSessions);
+  const normalizeSessionBw = (sess) => {
+    if (!sess) return sess;
+    const bw = Number(sess.bodyweightKg) || Number(defaultBodyweightKg) || 0;
+    if (bw <= 0) return sess;
+    const items = (sess.items || []).map((it) => (it.isBodyweight ? computeItemMetrics(it, bw) : it));
+    return { ...sess, bodyweightKg: bw, items };
+  };
+  const normLatest = normalizeSessionBw(latestSession);
+  const normAll = (allSessions || []).map(normalizeSessionBw);
+  const previousSession = findPreviousMatchingSession(normLatest, normAll);
 
   // Also look up per-movement last completed occurrence across ALL sessions so switched programs still compare every lift!
-  const latestDate = latestSession.localDate || '9999-99-99';
-  const latestTs = latestSession.timestamp || 0;
-  const priorCompleted = allSessions
-    .filter((s) => s.id !== latestSession.id && s.status === 'completed')
+  const latestDate = normLatest.localDate || '9999-99-99';
+  const latestTs = normLatest.timestamp || 0;
+  const priorCompleted = normAll
+    .filter((s) => s.id !== normLatest.id && s.status === 'completed')
     .filter((s) => s.localDate < latestDate || (s.localDate === latestDate && (s.timestamp || 0) < latestTs))
     .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
 
-  const validItems = (latestSession.items || []).filter((item) => !item.isWarmup);
+  const validItems = (normLatest.items || []).filter((item) => !item.isWarmup);
   const occurrenceCounts = new Map();
   const rawRows = validItems.map((item, rowIdx) => {
     const mod = item.itemModality || latestSession.modality || 'weightlifting';

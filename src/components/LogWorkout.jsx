@@ -899,11 +899,13 @@ export default function LogWorkout({
 
       const finishedAt = editingSession?.finishedAt || Date.now();
       const startedAt = editingSession?.startedAt || sessionStartedAt || finishedAt;
+      const sessionBwKg = Number(editingSession?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
       const { items: computedItems, metrics } = computeSessionSummary(
         preparedItems,
         editingSession && (!editingSession.startedAt || !editingSession.finishedAt)
           ? null
-          : { startedAt, finishedAt }
+          : { startedAt, finishedAt },
+        sessionBwKg
       );
 
       // Persist any custom movements (not in built-in catalog) so they appear in future searches
@@ -931,6 +933,7 @@ export default function LogWorkout({
           effortZone,
           notes: notes.trim(),
           photos,
+          bodyweightKg: sessionBwKg,
           startedAt: editingSession.startedAt || null,
           finishedAt: editingSession.finishedAt || null,
           items: computedItems,
@@ -946,6 +949,7 @@ export default function LogWorkout({
         timestamp: finishedAt,
         startedAt,
         finishedAt,
+        bodyweightKg: sessionBwKg,
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
         dayId: freestyleMode ? 'freestyle' : selectedDay.id,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../lib/chartSetup.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
-import { buildSessionComparison, computeSessionEffortScore, getMovementTimeline } from '../lib/analytics.js';
+import { buildSessionComparison, computeSessionEffortScore, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
@@ -73,8 +73,8 @@ export default function CompareAndGraphs({
   );
 
   const comparison = useMemo(
-    () => buildSessionComparison(latestSession, allSessions, weightUnit, distUnit),
-    [latestSession, allSessions, weightUnit, distUnit]
+    () => buildSessionComparison(latestSession, allSessions, weightUnit, distUnit, athleteProfile?.bodyweightKg || 0),
+    [latestSession, allSessions, weightUnit, distUnit, athleteProfile]
   );
 
   const allMovements = useMemo(() => {
@@ -362,23 +362,28 @@ export default function CompareAndGraphs({
                 }}
               >
                 {overall.direction === 'up'
-                  ? 'You lifted more than last time'
+                  ? `You got stronger.${bestWin ? ` Best win: ${bestWin}` : ''}`
                   : overall.direction === 'down'
-                  ? 'A little lighter this time — that\'s fine'
-                  : 'Same as last time — steady'}
+                  ? 'Lighter day — keep showing up.'
+                  : 'Held steady.'}
               </div>
-              {bestWin ? (
+              {overall.direction !== 'up' && bestWin && (
                 <div style={{ fontSize: '0.95rem', opacity: 0.9, marginBlockEnd: '0.2rem' }}>
                   Best win: <strong>{bestWin}</strong>
                 </div>
-              ) : (
-                <div style={{ fontSize: '0.9rem', opacity: 0.8, fontStyle: 'italic', marginBlockEnd: '0.2rem' }}>
-                  Keep showing up — every session counts.
-                </div>
               )}
               <div style={{ fontSize: '0.95rem', opacity: 0.85 }}>
-                {`${overall.improvedCount} up · ${overall.matchedCount} same · ${overall.declinedCount} down${overall.pctText ? ` · ${overall.pctText}` : ''}`}
+                {`${overall.improvedCount} up · ${overall.matchedCount} held · ${overall.declinedCount} lighter`}
               </div>
+              {overall.direction !== 'down' && latestSession.status !== 'deload' && (() => {
+                const candidate = comparison.rows.find((r) => !r.skipped && r.isImproved && r.modality !== 'running' && r.modality !== 'cardio');
+                if (!candidate) return null;
+                return (
+                  <div className="small muted" style={{ marginBlockStart: '0.35rem' }}>
+                    Next target: add a little load or 1 rep on <strong>{getShortExerciseName(candidate.name)}</strong> next time.
+                  </div>
+                );
+              })()}
             </>
           ) : (
             <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
@@ -397,6 +402,48 @@ export default function CompareAndGraphs({
           )}
         </div>
       )}
+
+      {timeline.length >= 3 && (() => {
+        const recent6 = timeline.slice(-6);
+        const firstVal = Number(recent6[0]?.value) || 0;
+        const lastVal = Number(recent6[recent6.length - 1]?.value) || 0;
+        const gain = Number((lastVal - firstVal).toFixed(1));
+        const maxVal = Math.max(...recent6.map((p) => Number(p.value) || 0), 1);
+        return (
+          <div className="bento-card" style={{ marginBlockEnd: '0.85rem' }} aria-label="Your journey">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBlockEnd: '0.5rem' }}>
+              <strong style={{ fontSize: '0.95rem' }}>
+                Your journey · {getShortExerciseName(effectiveMovement)}
+              </strong>
+              {gain > 0 && (
+                <span className="small" style={{ color: 'var(--good)', fontWeight: 600 }}>
+                  +{gain} {recent6[0]?.unit || weightUnit} over {recent6.length} sessions
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.4rem', height: '56px' }}>
+              {recent6.map((pt, idx) => {
+                const v = Number(pt.value) || 0;
+                const pct = Math.max(16, Math.round((v / maxVal) * 100));
+                const isLast = idx === recent6.length - 1;
+                return (
+                  <div key={`${pt.date}-${idx}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', height: '100%', justifyContent: 'flex-end' }}>
+                    <div
+                      title={`${pt.date}: ${v} ${pt.unit || weightUnit}`}
+                      style={{
+                        width: '100%',
+                        height: `${pct}%`,
+                        borderRadius: '6px 6px 3px 3px',
+                        background: isLast ? 'var(--signal)' : 'var(--border-strong)',
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="bento-card" style={{ padding: '0.4rem 1rem' }} aria-label={`Previous vs. Latest (${latestSession.localDate})`}>
         {comparison.rows.map((row, i) => {
@@ -427,6 +474,10 @@ export default function CompareAndGraphs({
             const rawReps = best.reps;
             const isNamedReps = rawReps === 'AMRAP' || rawReps === 'max';
             const repLabel = matchItem?.isTimedHold ? `${rawReps || 0}s hold` : `${rawReps ?? 0}`;
+            if (matchItem?.isBodyweight) {
+              const bwLabel = formatBodyweightSetLabel(best.weightKg, weightUnit);
+              return `${bwLabel} × ${repLabel}`;
+            }
             if (w > 0) {
               const weightLabel = matchItem?.isAddedWeight ? `+${w} ${weightUnit}` : `${w} ${weightUnit}`;
               const pctLabel = matchItem?.targetPercent != null ? ` @ ${matchItem.targetPercent}%` : '';
@@ -485,18 +536,19 @@ export default function CompareAndGraphs({
                   {comparison.previousSession && (
                     <div className="compare-row-metrics">
                       {!row.skipped && <Sparkline points={sparkPoints} improved={row.isImproved} declined={row.isDeclined} />}
-                      <span className={`delta ${row.isImproved ? 'good' : row.isDeclined ? 'bad' : 'neutral'}`}>
+                      <span className={`delta ${row.isImproved ? 'good' : 'neutral'}`}>
                         {row.isImproved && <ArrowUp size={13} aria-hidden="true" />}
                         {row.isDeclined && <ArrowDown size={13} aria-hidden="true" />}
                         {row.skipped ? (
                           'Skipped'
-                        ) : isSameDelta ? (
-                          'Same'
+                        ) : !row.prevDate ? (
+                          'Baseline'
+                        ) : row.isImproved ? (
+                          `Up · ${row.deltaText}`
+                        ) : row.isDeclined ? (
+                          `Lighter · ${row.deltaText}`
                         ) : (
-                          <>
-                            {row.deltaText}
-                            {row.pctText ? ` (${row.pctText})` : ''}
-                          </>
+                          'Held'
                         )}
                       </span>
                     </div>
