@@ -13,6 +13,7 @@ import {
 import { registerSW } from 'virtual:pwa-register';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { db, getSetting, loadUserMemory, setSetting } from './lib/db.js';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 const LogWorkout = lazy(() => import('./components/LogWorkout.jsx'));
 const AthleteOnboarding = lazy(() => import('./components/AthleteOnboarding.jsx'));
@@ -401,122 +402,132 @@ export default function App() {
           <Suspense fallback={<p className="muted small">Loading view...</p>}>
             <div role="tabpanel" aria-labelledby="tab-log" hidden={activeTab !== 'log'}>
               {activeTab === 'log' && onboardingPending ? (
-                <AthleteOnboarding
-                  weightUnit={weightUnit}
-                  onComplete={async (profile, nextAction = 'plan-ready') => {
-                    await loadWorkspace();
-                    setAthleteProfile(profile);
-                    notify(profile?.name ? `Welcome, ${profile.name}!` : 'Profile ready.');
-                    if (nextAction === 'paste') {
-                      setPlanInitialMode('paste');
-                      setActiveTab('studio');
-                    } else if (nextAction === 'quick') {
-                      setQuickStartNonce((n) => n + 1);
-                    }
-                  }}
-                />
+                <ErrorBoundary>
+                  <AthleteOnboarding
+                    weightUnit={weightUnit}
+                    onComplete={async (profile, nextAction = 'plan-ready') => {
+                      await loadWorkspace();
+                      setAthleteProfile(profile);
+                      notify(profile?.name ? `Welcome, ${profile.name}!` : 'Profile ready.');
+                      if (nextAction === 'paste') {
+                        setPlanInitialMode('paste');
+                        setActiveTab('studio');
+                      } else if (nextAction === 'quick') {
+                        setQuickStartNonce((n) => n + 1);
+                      }
+                    }}
+                  />
+                </ErrorBoundary>
               ) : activeTab === 'log' ? (
-                <LogWorkout
-                  key={resetNonce}
-                  activeProgram={activeProgram}
-                  allSessions={sessions}
-                  editingSession={editingSession}
-                  userMemory={userMemory}
-                  athleteProfile={athleteProfile}
-                  weightUnit={weightUnit}
-                  distUnit={distUnit}
-                  quickStartNonce={quickStartNonce}
-                  onActiveWorkoutChange={setInActiveWorkout}
-                  onEditSession={(session) => setEditingSession(session)}
-                  onCancelEdit={() => {
-                    setEditingSession(null);
-                    setActiveTab('compare');
-                  }}
-                  onSessionSaved={async (savedId) => {
-                    setEditingSession(null);
-                    await loadWorkspace();
-                    setSelectedSessionId(savedId);
-                    setActiveTab('compare');
-                  }}
-                  onGoToStudio={() => setActiveTab('studio')}
-                  onMemoryChanged={loadWorkspace}
-                  onNotify={notify}
-                />
+                <ErrorBoundary>
+                  <LogWorkout
+                    key={resetNonce}
+                    activeProgram={activeProgram}
+                    allSessions={sessions}
+                    editingSession={editingSession}
+                    userMemory={userMemory}
+                    athleteProfile={athleteProfile}
+                    weightUnit={weightUnit}
+                    distUnit={distUnit}
+                    quickStartNonce={quickStartNonce}
+                    onActiveWorkoutChange={setInActiveWorkout}
+                    onEditSession={(session) => setEditingSession(session)}
+                    onCancelEdit={() => {
+                      setEditingSession(null);
+                      setActiveTab('compare');
+                    }}
+                    onSessionSaved={async (savedId) => {
+                      setEditingSession(null);
+                      await loadWorkspace();
+                      setSelectedSessionId(savedId);
+                      setActiveTab('compare');
+                    }}
+                    onGoToStudio={() => setActiveTab('studio')}
+                    onMemoryChanged={loadWorkspace}
+                    onNotify={notify}
+                  />
+                </ErrorBoundary>
               ) : null}
             </div>
 
             <div role="tabpanel" aria-labelledby="tab-studio" hidden={activeTab !== 'studio'}>
               {activeTab === 'studio' && (
-                <ProgramStudio
-                  programs={programs}
-                  activeProgram={activeProgram}
-                  allSessions={sessions}
-                  athleteProfile={athleteProfile}
-                  userMemory={userMemory}
-                  weightUnit={weightUnit}
-                  initialMode={planInitialMode}
-                  onInitialModeConsumed={() => setPlanInitialMode(null)}
-                  onWeightUnitChange={async (nextUnit) => {
-                    await setSetting('weightUnit', nextUnit);
-                    setWeightUnit(nextUnit);
-                  }}
-                  onProgramSaved={async (opts) => {
-                    await loadWorkspace();
-                    if (opts?.goToLog) {
-                      setEditingSession(null);
-                      setActiveTab('log');
-                    }
-                  }}
-                  onMemoryChanged={loadWorkspace}
-                  onNotify={notify}
-                />
+                <ErrorBoundary>
+                  <ProgramStudio
+                    programs={programs}
+                    activeProgram={activeProgram}
+                    allSessions={sessions}
+                    athleteProfile={athleteProfile}
+                    userMemory={userMemory}
+                    weightUnit={weightUnit}
+                    initialMode={planInitialMode}
+                    onInitialModeConsumed={() => setPlanInitialMode(null)}
+                    onWeightUnitChange={async (nextUnit) => {
+                      await setSetting('weightUnit', nextUnit);
+                      setWeightUnit(nextUnit);
+                    }}
+                    onProgramSaved={async (opts) => {
+                      await loadWorkspace();
+                      if (opts?.goToLog) {
+                        setEditingSession(null);
+                        setActiveTab('log');
+                      }
+                    }}
+                    onMemoryChanged={loadWorkspace}
+                    onNotify={notify}
+                  />
+                </ErrorBoundary>
               )}
             </div>
 
             <div role="tabpanel" aria-labelledby="tab-compare" hidden={activeTab !== 'compare'}>
               {activeTab === 'compare' && (
-                <CompareAndGraphs
-                  allSessions={sessions}
-                  selectedSessionId={selectedSessionId}
-                  athleteProfile={athleteProfile}
-                  weightUnit={weightUnit}
-                  distUnit={distUnit}
-                  onGoToLog={() => setActiveTab('log')}
-                  onNotify={notify}
-                  onEditSession={(session) => {
-                    setEditingSession(session);
-                    setActiveTab('log');
-                  }}
-                  onDeleteSession={async (sessionId) => {
-                    await db.sessions.delete(sessionId);
-                    await loadWorkspace();
-                    setSelectedSessionId(null);
-                    notify('Session deleted.');
-                  }}
-                />
+                <ErrorBoundary>
+                  <CompareAndGraphs
+                    allSessions={sessions}
+                    selectedSessionId={selectedSessionId}
+                    athleteProfile={athleteProfile}
+                    weightUnit={weightUnit}
+                    distUnit={distUnit}
+                    onGoToLog={() => setActiveTab('log')}
+                    onNotify={notify}
+                    onEditSession={(session) => {
+                      setEditingSession(session);
+                      setActiveTab('log');
+                    }}
+                    onDeleteSession={async (sessionId) => {
+                      await db.sessions.delete(sessionId);
+                      await loadWorkspace();
+                      setSelectedSessionId(null);
+                      notify('Session deleted.');
+                    }}
+                  />
+                </ErrorBoundary>
               )}
             </div>
 
             <div role="tabpanel" aria-labelledby="tab-recap" hidden={activeTab !== 'recap'}>
               {activeTab === 'recap' && (
-                <RecapView
-                  allSessions={sessions}
-                  allPrograms={programs}
-                  athleteProfile={athleteProfile}
-                  weightUnit={weightUnit}
-                  distUnit={distUnit}
-                  lastBackupAt={lastBackupAt}
-                  onBackupDone={async () => {
-                    await loadWorkspace();
-                    notify('Exported offline JSON backup.');
-                  }}
-                  onOpenSession={(sid) => {
-                    setSelectedSessionId(sid);
-                    setActiveTab('compare');
-                  }}
-                  onGoToLog={() => setActiveTab('log')}
-                  onNotify={notify}
-                />
+                <ErrorBoundary>
+                  <RecapView
+                    allSessions={sessions}
+                    allPrograms={programs}
+                    athleteProfile={athleteProfile}
+                    weightUnit={weightUnit}
+                    distUnit={distUnit}
+                    lastBackupAt={lastBackupAt}
+                    onBackupDone={async () => {
+                      await loadWorkspace();
+                      notify('Exported offline JSON backup.');
+                    }}
+                    onOpenSession={(sid) => {
+                      setSelectedSessionId(sid);
+                      setActiveTab('compare');
+                    }}
+                    onGoToLog={() => setActiveTab('log')}
+                    onNotify={notify}
+                  />
+                </ErrorBoundary>
               )}
             </div>
           </Suspense>

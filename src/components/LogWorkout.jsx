@@ -90,6 +90,34 @@ export default function LogWorkout({
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
 
+  const draftKey = freestyleMode
+    ? `draft-freestyle-${localDate}`
+    : activeProgram
+    ? `draft-${activeProgram.id}-${selectedDayId}-${localDate}`
+    : `draft-none-${localDate}`;
+
+  // Session/WOD clock + timestamp-based rest timer (persisted across tab switches)
+  // Declared before resetSession so setSessionStartedAt is initialized when
+  // resetSession's useCallback dependency array is evaluated (avoids TDZ error).
+  const [restSoundEnabled, setRestSoundEnabled] = useState(true);
+  const restSoundEnabledRef = useRef(true);
+  restSoundEnabledRef.current = restSoundEnabled;
+  const audioCtxRef = useRef(null);
+  const { sessionStartedAt, setSessionStartedAt, sessionElapsedSec, clockMode, setClockMode } = useSessionClock({
+    editingSession,
+    sessionStarted,
+    freestyleMode,
+    restSoundEnabledRef,
+    audioCtxRef,
+    onNotify,
+  });
+
+  // State used by resetSession — declared before resetSession to avoid TDZ
+  // errors when the useCallback dependency array is evaluated.
+  const [reopenedDoneRows, setReopenedDoneRows] = useState({});
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [items, setItems] = useState([]);
+
   const resetSession = useCallback(() => {
     db.drafts.delete(draftKey);
     cancelUnfinishedWorkoutReminder();
@@ -110,32 +138,14 @@ export default function LogWorkout({
   const [forTimePrompt, setForTimePrompt] = useState(null);
   const todayDeckRef = useRef(null);
   const [todayCardIdx, setTodayCardIdx] = useState(0);
-  const [reopenedDoneRows, setReopenedDoneRows] = useState({});
-  const [focusedIndex, setFocusedIndex] = useState(0);
   const [activeSetIndex, setActiveSetIndex] = useState(0);
   const [showAllExercises, setShowAllExercises] = useState(false);
   const [selectedWeekDate, setSelectedWeekDate] = useState(null);
-  const [items, setItems] = useState([]);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
   const [saving, setSaving] = useState(false);
-
   const [showTimerPresets, setShowTimerPresets] = useState(false);
-  const [restSoundEnabled, setRestSoundEnabled] = useState(true);
-  const restSoundEnabledRef = useRef(true);
-  restSoundEnabledRef.current = restSoundEnabled;
-  const audioCtxRef = useRef(null);
   const exerciseRefs = useRef([]);
-
-  // Session/WOD clock + timestamp-based rest timer (persisted across tab switches)
-  const { sessionStartedAt, setSessionStartedAt, sessionElapsedSec, clockMode, setClockMode } = useSessionClock({
-    editingSession,
-    sessionStarted,
-    freestyleMode,
-    restSoundEnabledRef,
-    audioCtxRef,
-    onNotify,
-  });
   const { restPresetSec, setRestPresetSec, restSecondsLeft, startRestTimer } = useRestTimer({
     setClockMode,
     restSoundEnabledRef,
@@ -143,11 +153,6 @@ export default function LogWorkout({
   });
 
   const swapDialogRef = useRef(null);
-  const draftKey = freestyleMode
-    ? `draft-freestyle-${localDate}`
-    : activeProgram
-    ? `draft-${activeProgram.id}-${selectedDayId}-${localDate}`
-    : `draft-none-${localDate}`;
 
   // In-progress draft detection + autosave (persisted across reloads/tab hides)
   const { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef } = useDraftPersistence({
