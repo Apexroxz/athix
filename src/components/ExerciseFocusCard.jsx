@@ -120,24 +120,41 @@ export default function ExerciseFocusCard({
         <>
 
       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} role="group" aria-label="Set progress">
-        {setsArr.map((s, si) => (
-          <button
-            key={si}
-            type="button"
-            aria-label={`Select set ${si + 1}`}
-            onClick={() => setActiveSetIndex(si)}
-            style={{
-              flex: 1,
-              height: '8px',
-              minBlockSize: '8px',
-              padding: 0,
-              border: 0,
-              borderRadius: '4px',
-              cursor: 'pointer',
-              background: s.done ? '#157A4B' : si === safeSetIdx ? '#2F5BFF' : '#D8DDE9',
-            }}
-          />
-        ))}
+        {setsArr.map((s, si) => {
+          const isCurrent = si === safeSetIdx;
+          const barColor = s.done ? '#157A4B' : isCurrent ? '#2F5BFF' : '#D8DDE9';
+          return (
+            <button
+              key={`${activeItem.id || focusedIndex}-set-${si}-${setsArr.length}`}
+              type="button"
+              aria-label={`Select set ${si + 1}${s.done ? ' (done)' : isCurrent ? ' (current)' : ''}`}
+              aria-current={isCurrent ? 'step' : undefined}
+              onClick={() => setActiveSetIndex(si)}
+              style={{
+                flex: 1,
+                height: '28px',
+                minBlockSize: '28px',
+                padding: '10px 0',
+                border: 0,
+                background: 'transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              <span
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: isCurrent ? '10px' : '8px',
+                  borderRadius: '5px',
+                  background: barColor,
+                  boxShadow: isCurrent && s.done ? '0 0 0 2px var(--text)' : 'none',
+                }}
+              />
+            </button>
+          );
+        })}
       </div>
 
       <div className="bento-card" style={{ padding: '0.65rem 0.9rem' }}>

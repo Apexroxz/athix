@@ -196,6 +196,12 @@ export default function LogWorkout({
   }, []);
 
   useEffect(() => {
+    const currSets = items[focusedIndex]?.sets || [];
+    const firstUndone = currSets.findIndex((s) => !s.done);
+    setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
+  }, [focusedIndex]);
+
+  useEffect(() => {
     const active = Boolean(editingSession || freestyleMode || sessionStarted);
     onActiveWorkoutChange?.(active);
     return () => {
