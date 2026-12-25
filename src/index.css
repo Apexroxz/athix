@@ -1936,12 +1936,12 @@ textarea {
 }
 
 .docked-rest-bar {
-  position: fixed;
-  inset-inline: 0.75rem;
-  inset-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+  position: sticky;
+  top: calc(0.5rem + env(safe-area-inset-top, 0px));
   z-index: 40;
   max-inline-size: 460px;
   margin-inline: auto;
+  margin-block-end: 0.75rem;
   background: #0e1424;
   color: #ffffff;
   border-radius: 20px;
@@ -2104,10 +2104,6 @@ section {
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.in-active-workout .docked-rest-bar {
-  inset-block-end: calc(82px + env(safe-area-inset-bottom, 0px));
 }
 
 .hero-card {

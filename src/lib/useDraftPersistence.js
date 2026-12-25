@@ -107,7 +107,7 @@ export function useDraftPersistence({
       }
     };
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = setTimeout(flushDraft, 250);
+    draftSaveTimerRef.current = setTimeout(flushDraft, 50);
     const onHide = () => {
       if (document.visibilityState === 'hidden') flushDraft();
     };

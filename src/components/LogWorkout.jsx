@@ -1115,7 +1115,7 @@ export default function LogWorkout({
   }
 
   return (
-    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '9.5rem' : '2rem' }}>
+    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: '2rem' }}>
       {clockMode && (
         <div className="pinned-rest-bar" role="status" aria-live="polite">
           <span className="num" style={{ fontWeight: 700 }}>
