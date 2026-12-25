@@ -11,6 +11,7 @@ import {
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
 import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '../lib/analytics.js';
+import { classifyEnergySystem, computeSessionRpeLoad } from '../lib/sportsScience.js';
 import {
   convertDistanceFromKm,
   convertDistanceToKm,
@@ -78,6 +79,9 @@ export default function LogWorkout({
   const [localDate, setLocalDate] = useState(() => toLocalDateString(new Date()));
   const [status, setStatus] = useState('completed');
   const [effortZone, setEffortZone] = useState('');
+  const [sessionRpe, setSessionRpe] = useState(null);
+  const [phaseTag, setPhaseTag] = useState(null);
+  const [readiness, setReadiness] = useState(null);
   const [notes, setNotes] = useState('');
   const [photos, setPhotos] = useState([]);
   const [showPhotos, setShowPhotos] = useState(false);
@@ -189,6 +193,7 @@ export default function LogWorkout({
     effortZone,
     sessionStartedAt,
     lastActivityAt,
+    onDraftError: () => onNotify('Could not auto-save draft — storage may be full.'),
   });
 
   useEffect(() => {
@@ -224,6 +229,9 @@ export default function LogWorkout({
       setLocalDate(editingSession.localDate);
       setStatus(editingSession.status || 'completed');
       setEffortZone(editingSession.effortZone || '');
+      setSessionRpe(editingSession.sessionRpe ?? null);
+      setPhaseTag(editingSession.phaseTag ?? null);
+      setReadiness(editingSession.readiness ?? null);
       setNotes(editingSession.notes || '');
       setPhotos(Array.isArray(editingSession.photos) ? editingSession.photos : []);
       setShowPhotos(false);
@@ -938,31 +946,32 @@ export default function LogWorkout({
         ? items
         : items.filter((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
 
-      const preparedItems = activeItems.map((item) => {
-        if (isLiftingItem(item, displayModality)) {
-          const checkedSets = (item.sets || []).filter((s) => s.done);
-          const editedSets = (item.sets || []).filter((s) => s.edited);
+      const preparedItems = activeItems.map((item, idx) => {
+        const stampedItem = { ...item, orderIndex: idx };
+        if (isLiftingItem(stampedItem, displayModality)) {
+          const checkedSets = (stampedItem.sets || []).filter((s) => s.done);
+          const editedSets = (stampedItem.sets || []).filter((s) => s.edited);
           const finalSets =
-            checkedSets.length > 0 ? checkedSets : editedSets.length > 0 ? editedSets : item.sets || [];
-          return { ...item, sets: finalSets };
+            checkedSets.length > 0 ? checkedSets : editedSets.length > 0 ? editedSets : stampedItem.sets || [];
+          return { ...stampedItem, sets: finalSets };
         }
-        if (item.itemModality === 'crossfit') {
-          const cf = parseCrossFitScore(item.scoreInput, item.wodFormat);
+        if (stampedItem.itemModality === 'crossfit') {
+          const cf = parseCrossFitScore(stampedItem.scoreInput, stampedItem.wodFormat);
           return {
-            ...item,
-            scoreDisplay: cf?.display || item.scoreInput || 'Completed',
+            ...stampedItem,
+            scoreDisplay: cf?.display || stampedItem.scoreInput || 'Completed',
             numericScore: cf?.numericScore ?? null,
             scoreDirection: cf?.direction || 'higher_is_better',
           };
         }
-        if (item.itemModality === 'running' || item.itemModality === 'cardio') {
-          const secs = parseTimeToSeconds(item.durationInput);
+        if (stampedItem.itemModality === 'running' || stampedItem.itemModality === 'cardio') {
+          const secs = parseTimeToSeconds(stampedItem.durationInput);
           return {
-            ...item,
+            ...stampedItem,
             durationSec: secs ?? null,
           };
         }
-        return item;
+        return stampedItem;
       });
 
       const nowMs = Date.now();
@@ -989,6 +998,12 @@ export default function LogWorkout({
         resolvedTiming,
         sessionBwKg
       );
+      const effectiveDurMin = resolvedTiming.manualDurationMin ?? metrics?.totalDurationMin ?? null;
+      const sRpeLoad = computeSessionRpeLoad(sessionRpe, effectiveDurMin);
+      const energySystem = classifyEnergySystem(
+        computedItems,
+        freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay?.modality
+      );
 
       // Persist any custom movements (not in built-in catalog) so they appear in future searches
       rememberCustomExercises(computedItems)
@@ -1013,6 +1028,11 @@ export default function LogWorkout({
           localDate,
           status,
           effortZone,
+          sessionRpe,
+          sRpeLoad,
+          phaseTag,
+          readiness,
+          energySystem,
           notes: notes.trim(),
           photos,
           bodyweightKg: sessionBwKg,
@@ -1041,6 +1061,11 @@ export default function LogWorkout({
         modality: freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay.modality,
         status,
         effortZone,
+        sessionRpe,
+        sRpeLoad,
+        phaseTag,
+        readiness,
+        energySystem,
         notes: notes.trim(),
         photos,
         items: computedItems,
@@ -2187,6 +2212,12 @@ export default function LogWorkout({
         setShowOptions={setShowOptions}
         effortZone={effortZone}
         setEffortZone={setEffortZone}
+        sessionRpe={sessionRpe}
+        setSessionRpe={setSessionRpe}
+        phaseTag={phaseTag}
+        setPhaseTag={setPhaseTag}
+        readiness={readiness}
+        setReadiness={setReadiness}
         notes={notes}
         setNotes={setNotes}
         showPhotos={showPhotos}

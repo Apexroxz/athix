@@ -2,6 +2,15 @@ import { X } from '@phosphor-icons/react';
 import { getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import { convertWeightToKg } from '../lib/modalities.js';
 import { scheduleUnfinishedWorkoutReminder } from '../lib/notifications.js';
+import { SET_TYPES } from '../lib/sportsScience.js';
+
+function getEffortScale() {
+  try {
+    return localStorage.getItem('athix_effort_scale') === 'rpe' ? 'rpe' : 'rir';
+  } catch {
+    return 'rir';
+  }
+}
 
 export default function KeypadDialog({
   dialogRef,
@@ -104,6 +113,59 @@ export default function KeypadDialog({
               </button>
             </div>
           )}
+          <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
+            <div>
+              <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>
+                {getEffortScale() === 'rpe' ? 'RPE (optional)' : 'Reps in Reserve (optional)'}
+              </div>
+              <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                {(getEffortScale() === 'rpe' ? [6, 7, 8, 9, 10] : [0, 1, 2, 3, 4]).map((val) => {
+                  const active =
+                    getEffortScale() === 'rpe'
+                      ? Number(target.rpe) === val
+                      : Number(target.rir) === val && target.rir !== null && target.rir !== undefined && target.rir !== '';
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`seg-btn ${active ? 'active' : ''}`}
+                      style={{ minWidth: '40px', minHeight: '36px', fontSize: '0.85rem' }}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setTarget((p) =>
+                          getEffortScale() === 'rpe'
+                            ? { ...p, rpe: active ? null : val }
+                            : { ...p, rir: active ? null : val }
+                        )
+                      }
+                    >
+                      {getEffortScale() === 'rpe' ? val : `${val}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>Set type (optional)</div>
+              <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                {SET_TYPES.map((st) => {
+                  const currType = target.setType || 'straight';
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={`seg-btn ${currType === st.id ? 'active' : ''}`}
+                      style={{ minHeight: '32px', padding: '0 0.55rem', fontSize: '0.78rem' }}
+                      aria-pressed={currType === st.id}
+                      onClick={() => setTarget((p) => ({ ...p, setType: st.id }))}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           <div style={{ display: 'grid', gap: '0.6rem' }}>
             <button
               type="button"
@@ -125,7 +187,18 @@ export default function KeypadDialog({
                 if (targetItem) {
                   triggerHaptic('setDone');
                   const nextSets = (targetItem.sets || []).map((st, k) => {
-                    if (k === tSetIdx) return { ...st, weightKg: weightKg, reps: r, done: true, edited: true };
+                    if (k === tSetIdx) {
+                      return {
+                        ...st,
+                        weightKg: weightKg,
+                        reps: r,
+                        done: true,
+                        edited: true,
+                        ...(target.rir !== undefined ? { rir: target.rir } : {}),
+                        ...(target.rpe !== undefined ? { rpe: target.rpe } : {}),
+                        ...(target.setType ? { setType: target.setType, isWarmup: target.setType === 'warmup' } : {}),
+                      };
+                    }
                     if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
                       return { ...st, weightKg: weightKg, reps: r };
                     }

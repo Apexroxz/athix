@@ -6,11 +6,50 @@ import { playRestCompleteChime } from './restAudio.js';
  * Session elapsed clock + interval ("WOD" / rounds) timer.
  * Starts only on the first logged set or started exercise timer (never on opening).
  */
+const CLOCK_MODE_STORAGE_KEY = 'athix_clock_mode';
+
+function loadPersistedClockMode() {
+  try {
+    const raw = localStorage.getItem(CLOCK_MODE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.type === 'wod' && Number.isFinite(Number(parsed.startedAt))) {
+      return {
+        ...parsed,
+        elapsedSec: Math.max(0, Math.floor((Date.now() - Number(parsed.startedAt)) / 1000)),
+      };
+    }
+    if (parsed.type === 'rounds' && Number.isFinite(Number(parsed.phaseEndsAt))) {
+      const rem = Math.ceil((Number(parsed.phaseEndsAt) - Date.now()) / 1000);
+      if (rem > -15) {
+        return { ...parsed, secLeft: Math.max(0, rem) };
+      }
+    }
+    localStorage.removeItem(CLOCK_MODE_STORAGE_KEY);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function useSessionClock({ editingSession, sessionStarted, freestyleMode, restSoundEnabledRef, audioCtxRef, onNotify }) {
   const [sessionStartedAt, setSessionStartedAt] = useState(() => editingSession?.startedAt || null);
   const [lastActivityAt, setLastActivityAt] = useState(() => editingSession?.finishedAt || editingSession?.startedAt || null);
   const [sessionElapsedSec, setSessionElapsedSec] = useState(0);
-  const [clockMode, setClockMode] = useState(null); // null | { type: 'rounds', ... } | { type: 'wod', startedAt, elapsedSec }
+  const [clockMode, setClockMode] = useState(() => (editingSession ? null : loadPersistedClockMode())); // null | { type: 'rounds', ... } | { type: 'wod', startedAt, elapsedSec }
+
+  useEffect(() => {
+    try {
+      if (clockMode && !editingSession) {
+        localStorage.setItem(CLOCK_MODE_STORAGE_KEY, JSON.stringify(clockMode));
+      } else {
+        localStorage.removeItem(CLOCK_MODE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [clockMode, editingSession]);
 
   const markActivity = useCallback((ts = Date.now()) => {
     setSessionStartedAt((prev) => (prev && Number.isFinite(Number(prev)) ? prev : ts));

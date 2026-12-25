@@ -18,6 +18,7 @@ import {
   setSoundEnabled,
 } from '../lib/gymUtilities.js';
 import { getWeeklyWrapNotifEnabled, syncWeeklyWrapNotification } from '../lib/notifications.js';
+import { computeMafTargetHr } from '../lib/sportsScience.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
@@ -42,6 +43,20 @@ export default function BackupDialog({
   const [soundOn, setSoundOn] = useState(() => getSoundEnabled());
   const [hapticsOn, setHapticsOn] = useState(() => getHapticsEnabled());
   const [weeklyWrapNotif, setWeeklyWrapNotif] = useState(() => getWeeklyWrapNotifEnabled());
+  const [effortScale, setEffortScale] = useState(() => {
+    try {
+      return localStorage.getItem('athix_effort_scale') === 'rpe' ? 'rpe' : 'rir';
+    } catch {
+      return 'rir';
+    }
+  });
+  const [mafCategory, setMafCategory] = useState(() => {
+    try {
+      return localStorage.getItem('athix_maf_category') || 'c';
+    } catch {
+      return 'c';
+    }
+  });
   const [profName, setProfName] = useState(athleteProfile?.name || '');
   const [profBw, setProfBw] = useState(
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
@@ -346,7 +361,59 @@ export default function BackupDialog({
         </div>
       </div>
 
-      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>3 · Sound &amp; Haptics</div>
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>3 · Training Effort &amp; Aerobic HR (est.)</div>
+      <div className="btn-grid-2" style={{ marginBlockEnd: '0.6rem' }}>
+        <button
+          type="button"
+          className={`seg-btn ${effortScale === 'rir' ? 'active' : ''}`}
+          aria-pressed={effortScale === 'rir'}
+          onClick={() => {
+            setEffortScale('rir');
+            try { localStorage.setItem('athix_effort_scale', 'rir'); } catch { /* ignore */ }
+          }}
+        >
+          RIR (0–4 left)
+        </button>
+        <button
+          type="button"
+          className={`seg-btn ${effortScale === 'rpe' ? 'active' : ''}`}
+          aria-pressed={effortScale === 'rpe'}
+          onClick={() => {
+            setEffortScale('rpe');
+            try { localStorage.setItem('athix_effort_scale', 'rpe'); } catch { /* ignore */ }
+          }}
+        >
+          RPE (6–10)
+        </button>
+      </div>
+      {(() => {
+        const maf = computeMafTargetHr(profAge || athleteProfile?.age, mafCategory);
+        return (
+          <div style={{ marginBlockEnd: '1rem', display: 'grid', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="small muted">MAF 180 Aerobic HR (est.)</span>
+              <span className="small num" style={{ fontWeight: 600 }}>
+                {maf ? `${maf.zoneLow}–${maf.zoneHigh} bpm` : 'Enter age above'}
+              </span>
+            </div>
+            <select
+              aria-label="MAF 180 fitness category"
+              value={mafCategory}
+              onChange={(e) => {
+                setMafCategory(e.target.value);
+                try { localStorage.setItem('athix_maf_category', e.target.value); } catch { /* ignore */ }
+              }}
+            >
+              <option value="a">Recovering from illness / regular meds (−10)</option>
+              <option value="b">Injured, inconsistent, or returning (−5)</option>
+              <option value="c">Consistent up to 2 years (0)</option>
+              <option value="d">Consistent &gt;2 years, progressing (+5)</option>
+            </select>
+          </div>
+        );
+      })()}
+
+      <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>4 · Sound &amp; Haptics</div>
       <div className="btn-grid-2" style={{ marginBlockEnd: '1rem' }}>
         <button
           type="button"

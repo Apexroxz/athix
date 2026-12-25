@@ -51,15 +51,24 @@ export function useRestTimer({ setClockMode, restSoundEnabledRef, audioCtxRef })
       const endsAt = Date.now() + seconds * 1000;
       try {
         localStorage.setItem('athix_rest_ends_at', String(endsAt));
-        localStorage.setItem('athix_rest_preset_sec', String(restPresetSec));
       } catch {
         // ignore
       }
       setRestEndsAt(endsAt);
       setRestSecondsLeft(seconds);
     },
-    [setClockMode, restSoundEnabledRef, audioCtxRef, restPresetSec]
+    [setClockMode, restSoundEnabledRef, audioCtxRef]
   );
+
+  useEffect(() => {
+    try {
+      if (Number.isFinite(Number(restPresetSec)) && Number(restPresetSec) > 0) {
+        localStorage.setItem('athix_rest_preset_sec', String(restPresetSec));
+      }
+    } catch {
+      // ignore
+    }
+  }, [restPresetSec]);
 
   useEffect(() => {
     if (!restEndsAt) {

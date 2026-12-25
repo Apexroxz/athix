@@ -11,6 +11,8 @@ import { getShortExerciseName } from './exerciseCatalog.js';
 /**
  * Computes effective total load per set (bodyweight + added, or minus assist).
  */
+import { getOrderShiftNotice, getSetVolumeWeight } from './sportsScience.js';
+
 export function getEffectiveSetLoadKg(set, item, bodyweightKg = 0) {
   const rawW = Number(set?.weightKg) || 0;
   if (item?.isBodyweight) {
@@ -319,10 +321,8 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     // Order context note (only surfaced when movement order shifted meaningfully)
     const currOrder = typeof item.orderIndex === 'number' ? item.orderIndex : rowIdx;
     const prevOrder = prevItem && typeof prevItem.orderIndex === 'number' ? prevItem.orderIndex : null;
-    const orderNote =
-      prevOrder !== null && Math.abs(currOrder - prevOrder) >= 2
-        ? `Order #${currOrder + 1} (was #${prevOrder + 1})`
-        : null;
+    const orderShift = getOrderShiftNotice(currOrder, prevOrder);
+    const orderNote = orderShift ? orderShift.label : null;
 
     if (mod === 'running' || mod === 'cardio') {
       const latestPace = item.paceSecPerKm;
@@ -1060,7 +1060,8 @@ export function computeMuscleBalance(sessions) {
         continue;
       }
       if (mod === 'mobility') continue;
-      const workingSets = Math.max(1, (item.sets || []).filter((st) => !st.isWarmup).length || 1);
+      const workingSetsRaw = (item.sets || []).reduce((sum, st) => sum + getSetVolumeWeight(st), 0);
+      const workingSets = Math.max(0.5, Number(workingSetsRaw.toFixed(1)) || 1);
       if (/\b(plank|crunch|ab|core|twist|sit-?up|leg raise|hollow|l-sit)\b/.test(name)) {
         buckets.Core += workingSets;
       } else if (/\b(squat|deadlift|rdl|lunge|leg press|leg ext|leg curl|calf|hip thrust|glute|hamstring|quad|hack)\b/.test(name)) {
@@ -1112,7 +1113,8 @@ export function computeMuscleSetLandmarks(sessions) {
       if (['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(mod)) continue;
       const name = String(item.name || '').toLowerCase();
       const shortName = getShortExerciseName(item.name || '');
-      const workingSets = Math.max(1, (item.sets || []).filter((st) => !st.isWarmup).length || 1);
+      const workingSetsRaw = (item.sets || []).reduce((sum, st) => sum + getSetVolumeWeight(st), 0);
+      const workingSets = Math.max(0.5, Number(workingSetsRaw.toFixed(1)) || 1);
       const helperSets = Number((workingSets * 0.5).toFixed(1));
 
       if (/\b(plank|crunch|ab|core|twist|sit-?up|leg raise|hollow|l-sit)\b/.test(name)) {

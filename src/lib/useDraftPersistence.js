@@ -20,6 +20,7 @@ export function useDraftPersistence({
   effortZone,
   sessionStartedAt,
   lastActivityAt = null,
+  onDraftError = null,
 }) {
   const [hasDraftEdits, setHasDraftEdits] = useState(false);
   const [resumeDraftInfo, setResumeDraftInfo] = useState(null);
@@ -77,20 +78,26 @@ export function useDraftPersistence({
     if (editingSession || (!freestyleMode && !selectedDay) || items.length === 0 || skipDraftSaveRef.current) return;
     const flushDraft = () => {
       if (!skipDraftSaveRef.current) {
-        db.drafts.put({
-          key: draftKey,
-          data: {
-            items,
-            notes,
-            photos,
-            status,
-            effortZone,
-            startedAt: sessionStartedAt,
-            lastActivityAt,
-            hasEdits: hasDraftEdits,
-          },
-          updatedAt: Date.now(),
-        });
+        db.drafts
+          .put({
+            key: draftKey,
+            data: {
+              items,
+              notes,
+              photos,
+              status,
+              effortZone,
+              startedAt: sessionStartedAt,
+              lastActivityAt,
+              hasEdits: hasDraftEdits,
+            },
+            updatedAt: Date.now(),
+          })
+          .catch((err) => {
+            if (typeof onDraftError === 'function') {
+              onDraftError(err);
+            }
+          });
       }
     };
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);

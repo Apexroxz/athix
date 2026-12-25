@@ -18,6 +18,17 @@ db.version(2).stores({
   memory: 'key',
 });
 
+// v3 documents optional sports-science fields (sessionRpe, sRpeLoad, readiness,
+// phaseTag, energySystem on sessions; orderIndex/avgHr on items; rir/rpe/setType/
+// holdSec/tempo on sets). All indexes stay backwards-compatible with v1/v2 data.
+db.version(3).stores({
+  programs: '++id, name, version, isActive, createdAt',
+  sessions: '++id, localDate, timestamp, programId, dayId, modality, status',
+  drafts: 'key, updatedAt',
+  settings: 'key',
+  memory: 'key',
+});
+
 export async function loadUserMemory() {
   try {
     const [modRow, aliasRow, customRow] = await Promise.all([

@@ -3,6 +3,7 @@ import '../lib/chartSetup.js';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
+import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend } from '../lib/sportsScience.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
@@ -88,6 +89,7 @@ export default function RecapView({
     () => computeMilestones(allSessions, athleteProfile),
     [allSessions, athleteProfile]
   );
+  const loadTrend = useMemo(() => computeRollingLoadTrend(allSessions), [allSessions]);
 
   const doughnutData = {
     labels: recap.modalityLabels.map((m) => m.label),
@@ -529,7 +531,14 @@ export default function RecapView({
                     />
                     {recap.muscleSetLandmarks?.length > 0 && (
                       <p className="small muted" style={{ marginBlockStart: '0.5rem', textAlign: 'center' }}>
-                        Sets: {recap.muscleSetLandmarks.map((m) => `${m.label} ${m.sets}`).join(' · ')}
+                        Sets (est. MEV–MRV):{' '}
+                        {recap.muscleSetLandmarks
+                          .map((m) => {
+                            const key = String(m.label || '').toLowerCase().split(' ')[0];
+                            const lm = DEFAULT_MUSCLE_LANDMARKS[key];
+                            return lm ? `${m.label} ${m.sets} (${lm.mev}–${lm.mrv})` : `${m.label} ${m.sets}`;
+                          })
+                          .join(' · ')}
                       </p>
                     )}
                   </>
@@ -542,6 +551,18 @@ export default function RecapView({
             <p className="small muted" style={{ marginBlockStart: '1rem' }}>
               {recap.modalityLabels.map((m) => `${m.count} ${m.label}`).join(' · ')}
             </p>
+          )}
+          {loadTrend && loadTrend.hasData && (
+            <div style={{ marginBlockStart: '0.9rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+                <span className="small" style={{ fontWeight: 600 }}>Training Load (sRPE)</span>
+                <span className="small num muted">
+                  7d: {loadTrend.acute7d} AU · 4-wk avg: {loadTrend.chronicWeeklyAvg} AU
+                  {loadTrend.deltaPct !== null ? ` (${loadTrend.deltaPct > 0 ? '+' : ''}${loadTrend.deltaPct}%)` : ''}
+                </span>
+              </div>
+              <p className="small muted" style={{ margin: '0.2rem 0 0' }}>{loadTrend.note}</p>
+            </div>
           )}
         </div>
 

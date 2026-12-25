@@ -1,8 +1,28 @@
 import { useState } from 'react';
 import { X, Camera, Calendar, SpeakerHigh, SpeakerSlash, SlidersHorizontal } from '@phosphor-icons/react';
+import { PHASE_TAGS, summarizeReadiness } from '../lib/sportsScience.js';
 
-function SessionMetaFields({ showOptions, status, setStatus, effortZone, setEffortZone, notes, setNotes }) {
+function SessionMetaFields({
+  showOptions,
+  status,
+  setStatus,
+  effortZone,
+  setEffortZone,
+  sessionRpe,
+  setSessionRpe,
+  phaseTag,
+  setPhaseTag,
+  readiness,
+  setReadiness,
+  notes,
+  setNotes,
+}) {
   if (!showOptions) return null;
+  const rSummary = summarizeReadiness(readiness);
+  const updateReadiness = (key, val) => {
+    if (!setReadiness) return;
+    setReadiness((prev) => ({ ...(prev || {}), [key]: prev?.[key] === val ? null : val }));
+  };
   return (
     <div style={{ display: 'grid', gap: '0.6rem', paddingBlock: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
       <div>
@@ -23,6 +43,76 @@ function SessionMetaFields({ showOptions, status, setStatus, effortZone, setEffo
           <option value="Skill / Technique">Skill / Technique</option>
         </select>
       </div>
+      {setSessionRpe && (
+        <div>
+          <label htmlFor="sheet-session-rpe" className="field-label">
+            Session RPE (1–10, optional)
+          </label>
+          <select
+            id="sheet-session-rpe"
+            value={sessionRpe ?? ''}
+            onChange={(e) => setSessionRpe(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Not rated</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+              <option key={n} value={n}>
+                {n} / 10{n <= 3 ? ' — Easy' : n <= 6 ? ' — Moderate' : n <= 8 ? ' — Hard' : ' — Max'}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {setPhaseTag && (
+        <div>
+          <div className="field-label">Training Phase (optional)</div>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+            {PHASE_TAGS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`seg-btn ${phaseTag === p.id ? 'active' : ''}`}
+                aria-pressed={phaseTag === p.id}
+                onClick={() => setPhaseTag(phaseTag === p.id ? null : p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {setReadiness && (
+        <div>
+          <div className="field-label">
+            Readiness Check (optional){rSummary ? ` · ${rSummary.status}` : ''}
+          </div>
+          <div style={{ display: 'grid', gap: '0.35rem' }}>
+            {[
+              { key: 'sleep', label: 'Sleep' },
+              { key: 'soreness', label: 'Freshness' },
+              { key: 'energy', label: 'Energy' },
+              { key: 'stress', label: 'Calm' },
+            ].map((item) => (
+              <div key={item.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span className="small muted">{item.label}</span>
+                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`seg-btn ${readiness?.[item.key] === n ? 'active' : ''}`}
+                      style={{ minWidth: '32px', minHeight: '32px', padding: '0 0.35rem', fontSize: '0.8rem' }}
+                      aria-pressed={readiness?.[item.key] === n}
+                      onClick={() => updateReadiness(item.key, n)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div>
         <label htmlFor="sheet-session-notes" className="field-label">Session Note</label>
         <input
@@ -69,6 +159,12 @@ export default function SessionToolsDialog({
   setShowOptions,
   effortZone,
   setEffortZone,
+  sessionRpe = null,
+  setSessionRpe = null,
+  phaseTag = null,
+  setPhaseTag = null,
+  readiness = null,
+  setReadiness = null,
   notes,
   setNotes,
   showPhotos,
@@ -248,6 +344,12 @@ export default function SessionToolsDialog({
           setStatus={setStatus}
           effortZone={effortZone}
           setEffortZone={setEffortZone}
+          sessionRpe={sessionRpe}
+          setSessionRpe={setSessionRpe}
+          phaseTag={phaseTag}
+          setPhaseTag={setPhaseTag}
+          readiness={readiness}
+          setReadiness={setReadiness}
           notes={notes}
           setNotes={setNotes}
         />
