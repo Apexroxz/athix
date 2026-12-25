@@ -2224,6 +2224,10 @@ export default function LogWorkout({
         setHasDraftEdits={setHasDraftEdits}
         setExercisePicker={setExercisePicker}
         setSwapQuery={setSwapQuery}
+        activeProgram={activeProgram}
+        selectedDay={selectedDay}
+        editingSession={editingSession}
+        freestyleMode={freestyleMode}
       />
 
       <NoteSheetDialog

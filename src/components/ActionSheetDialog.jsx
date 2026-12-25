@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { X, Calculator, Flame, Trash } from '@phosphor-icons/react';
+import { db } from '../lib/db.js';
 import { generateWarmupSets } from '../lib/gymUtilities.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { LIFTING_MODS } from '../lib/sessionModel.js';
@@ -22,7 +24,13 @@ export default function ActionSheetDialog({
   setHasDraftEdits,
   setExercisePicker,
   setSwapQuery,
+  activeProgram = null,
+  selectedDay = null,
+  editingSession = null,
+  freestyleMode = false,
 }) {
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const canUpdatePlan = Boolean(activeProgram && selectedDay && !editingSession && !freestyleMode);
   return (
     <dialog
       ref={dialogRef}
@@ -174,13 +182,32 @@ export default function ActionSheetDialog({
                       className="btn"
                       style={{ flex: 1, justifyContent: 'flex-start' }}
                       onClick={() => {
+                        const targetIdx = sheetIdx - 1;
                         setItems((prev) => {
                           const copy = [...prev];
-                          [copy[sheetIdx - 1], copy[sheetIdx]] = [copy[sheetIdx], copy[sheetIdx - 1]];
+                          [copy[targetIdx], copy[sheetIdx]] = [copy[sheetIdx], copy[targetIdx]];
                           return copy;
                         });
-                        setFocusedIndex(sheetIdx - 1);
+                        setHasDraftEdits(true);
+                        setFocusedIndex(targetIdx);
                         setIndex(null);
+                        if (canUpdatePlan) {
+                          onNotify(`Moved ${getShortExerciseName(sheetItem.name)} up for today.`, {
+                            label: 'Update plan',
+                            onClick: async () => {
+                              const nextDays = activeProgram.days.map((d) => {
+                                if (d.id !== selectedDay.id) return d;
+                                const pItems = [...(d.items || [])];
+                                if (sheetIdx < pItems.length) {
+                                  [pItems[targetIdx], pItems[sheetIdx]] = [pItems[sheetIdx], pItems[targetIdx]];
+                                }
+                                return { ...d, items: pItems };
+                              });
+                              await db.programs.update(activeProgram.id, { days: nextDays });
+                              onNotify('Updated plan order.');
+                            },
+                          });
+                        }
                       }}
                     >
                       Move Up
@@ -192,13 +219,32 @@ export default function ActionSheetDialog({
                       className="btn"
                       style={{ flex: 1, justifyContent: 'flex-start' }}
                       onClick={() => {
+                        const targetIdx = sheetIdx + 1;
                         setItems((prev) => {
                           const copy = [...prev];
-                          [copy[sheetIdx], copy[sheetIdx + 1]] = [copy[sheetIdx + 1], copy[sheetIdx]];
+                          [copy[sheetIdx], copy[targetIdx]] = [copy[targetIdx], copy[sheetIdx]];
                           return copy;
                         });
-                        setFocusedIndex(sheetIdx + 1);
+                        setHasDraftEdits(true);
+                        setFocusedIndex(targetIdx);
                         setIndex(null);
+                        if (canUpdatePlan) {
+                          onNotify(`Moved ${getShortExerciseName(sheetItem.name)} down for today.`, {
+                            label: 'Update plan',
+                            onClick: async () => {
+                              const nextDays = activeProgram.days.map((d) => {
+                                if (d.id !== selectedDay.id) return d;
+                                const pItems = [...(d.items || [])];
+                                if (targetIdx < pItems.length) {
+                                  [pItems[sheetIdx], pItems[targetIdx]] = [pItems[targetIdx], pItems[sheetIdx]];
+                                }
+                                return { ...d, items: pItems };
+                              });
+                              await db.programs.update(activeProgram.id, { days: nextDays });
+                              onNotify('Updated plan order.');
+                            },
+                          });
+                        }
                       }}
                     >
                       Move Down
@@ -242,22 +288,98 @@ export default function ActionSheetDialog({
                 Swap movement
               </button>
               {items.length > 1 && (
-                <button
-                  type="button"
-                  className="btn btn-danger-ghost"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    const removedName = getShortExerciseName(sheetItem.name);
-                    setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
-                    setHasDraftEdits(true);
-                    setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
-                    setIndex(null);
-                    onNotify(`Removed ${removedName} from today.`);
-                  }}
-                >
-                  <Trash size={15} weight="bold" aria-hidden="true" />
-                  Remove from today
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-danger-ghost"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      if (canUpdatePlan) {
+                        setConfirmRemove(true);
+                        return;
+                      }
+                      const removedName = getShortExerciseName(sheetItem.name);
+                      const prevItems = [...items];
+                      setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
+                      setHasDraftEdits(true);
+                      setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
+                      setIndex(null);
+                      onNotify(`Removed ${removedName} from today.`, {
+                        label: 'Undo',
+                        onClick: () => {
+                          setItems(prevItems);
+                          setHasDraftEdits(true);
+                        },
+                      });
+                    }}
+                  >
+                    <Trash size={15} weight="bold" aria-hidden="true" />
+                    Remove exercise
+                  </button>
+                  {confirmRemove && canUpdatePlan && (
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', paddingBlockStart: '0.25rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          const removedName = getShortExerciseName(sheetItem.name);
+                          const prevItems = [...items];
+                          setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
+                          setHasDraftEdits(true);
+                          setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
+                          setConfirmRemove(false);
+                          setIndex(null);
+                          onNotify(`Removed ${removedName} just today.`, {
+                            label: 'Undo',
+                            onClick: () => {
+                              setItems(prevItems);
+                              setHasDraftEdits(true);
+                            },
+                          });
+                        }}
+                      >
+                        Just today
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={async () => {
+                          const removedName = getShortExerciseName(sheetItem.name);
+                          const prevItems = [...items];
+                          const prevDays = activeProgram.days;
+                          const nextDays = activeProgram.days.map((d) =>
+                            d.id !== selectedDay.id
+                              ? d
+                              : {
+                                  ...d,
+                                  items: (d.items || []).filter(
+                                    (it) =>
+                                      it.id !== sheetItem.id &&
+                                      (it.name || '').toLowerCase() !== (sheetItem.name || '').toLowerCase()
+                                  ),
+                                }
+                          );
+                          await db.programs.update(activeProgram.id, { days: nextDays });
+                          setItems((prev) => prev.filter((_, i) => i !== sheetIdx));
+                          setHasDraftEdits(true);
+                          setFocusedIndex((prev) => (prev >= sheetIdx && prev > 0 ? prev - 1 : prev));
+                          setConfirmRemove(false);
+                          setIndex(null);
+                          onNotify(`Removed ${removedName} from plan.`, {
+                            label: 'Undo',
+                            onClick: async () => {
+                              await db.programs.update(activeProgram.id, { days: prevDays });
+                              setItems(prevItems);
+                              setHasDraftEdits(true);
+                            },
+                          });
+                        }}
+                      >
+                        Update plan
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
