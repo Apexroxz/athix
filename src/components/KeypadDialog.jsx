@@ -108,10 +108,10 @@ export default function KeypadDialog({
                 const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight, isAddedWeight, isAssisted } = target;
                 const weightKg = convertWeightToKg(
                   isBodyweight
-                    ? isAddedWeight
-                      ? Number(weightDisplay) || 0
-                      : isAssisted
-                        ? -Number(weightDisplay) || 0
+                    ? isAssisted
+                      ? -Math.abs(Number(weightDisplay) || 0)
+                      : isAddedWeight
+                        ? Math.abs(Number(weightDisplay) || 0)
                         : 0
                       : Number(weightDisplay) || 0,
                   weightUnit
@@ -127,7 +127,12 @@ export default function KeypadDialog({
                     }
                     return st;
                   });
-                  updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
+                  updateItem(tIdx, {
+                    sets: nextSets,
+                    rawQuickInput: formatSetsToRaw(nextSets, isBodyweight),
+                    touched: true,
+                    ...(isBodyweight ? { isAddedWeight: Boolean(isAddedWeight), isAssisted: Boolean(isAssisted) } : {}),
+                  });
                   const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
                   const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
                   const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
@@ -148,10 +153,10 @@ export default function KeypadDialog({
                 const { idx: tIdx, setIdx: tSetIdx, weightDisplay, reps, isBodyweight, isAddedWeight, isAssisted } = target;
                 const weightKg = convertWeightToKg(
                   isBodyweight
-                    ? isAddedWeight
-                      ? Number(weightDisplay) || 0
-                      : isAssisted
-                        ? -Number(weightDisplay) || 0
+                    ? isAssisted
+                      ? -Math.abs(Number(weightDisplay) || 0)
+                      : isAddedWeight
+                        ? Math.abs(Number(weightDisplay) || 0)
                         : 0
                       : Number(weightDisplay) || 0,
                   weightUnit
@@ -162,7 +167,12 @@ export default function KeypadDialog({
                   const nextSets = (targetItem.sets || []).map((st, k) =>
                     k >= tSetIdx ? { ...st, weightKg: weightKg, reps: r, edited: true } : st
                   );
-                  updateItem(tIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, isBodyweight), touched: true });
+                  updateItem(tIdx, {
+                    sets: nextSets,
+                    rawQuickInput: formatSetsToRaw(nextSets, isBodyweight),
+                    touched: true,
+                    ...(isBodyweight ? { isAddedWeight: Boolean(isAddedWeight), isAssisted: Boolean(isAssisted) } : {}),
+                  });
                   onNotify('Applied to remaining sets.');
                 }
                 setTarget(null);

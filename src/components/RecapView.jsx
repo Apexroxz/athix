@@ -219,7 +219,7 @@ export default function RecapView({
         <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
           <span style={{ color: 'var(--good)', fontWeight: 600 }}>
             {weekStreak > 0
-              ? `You've logged {weekStreak} {weekStreak === 1 ? 'week' : 'weeks'} in a row — amazing consistency.`
+              ? `You've logged ${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row — amazing consistency.`
               : `Every session counts. You're off to a great start.`}
           </span>
         </div>
