@@ -6,10 +6,12 @@ import {
   computeRestSuggestionSec,
   computeRollingLoadTrend,
   computeSessionRpeLoad,
+  detectPriorDayRunInterference,
   getOrderShiftNotice,
   getSetVolumeWeight,
   summarizeReadiness,
 } from '../src/lib/sportsScience.js';
+import { detectPlateaus } from '../src/lib/analytics.js';
 
 test('computeSessionRpeLoad calculates RPE * duration and returns null on missing values', () => {
   assert.equal(computeSessionRpeLoad(7, 60), 420);
@@ -95,4 +97,60 @@ test('summarizeReadiness averages optional check-in items cleanly', () => {
   assert.equal(summarizeReadiness({ sleep: 5, energy: 4, soreness: 4, stress: 4 }).status, 'Ready');
   assert.equal(summarizeReadiness({ sleep: 2, energy: 2 }).status, 'Take it easy');
   assert.equal(summarizeReadiness({ sleep: 3, energy: 3 }).status, 'Moderate');
+});
+
+test('detectPriorDayRunInterference flags >=5km run the day before lower-body lifts', () => {
+  const sessions = [
+    {
+      id: 1,
+      status: 'completed',
+      localDate: '2026-12-25',
+      modality: 'running',
+      items: [{ name: 'Easy Run', itemModality: 'running', distanceKm: 8 }],
+    },
+    {
+      id: 2,
+      status: 'completed',
+      localDate: '2026-12-26',
+      modality: 'weightlifting',
+      items: [{ name: 'Barbell Squat', itemModality: 'weightlifting' }],
+    },
+  ];
+  const note = detectPriorDayRunInterference(sessions[1], sessions);
+  assert.ok(note && /8 km running/i.test(note));
+
+  const upperOnly = {
+    id: 3,
+    status: 'completed',
+    localDate: '2026-12-26',
+    modality: 'weightlifting',
+    items: [{ name: 'Bench Press', itemModality: 'weightlifting' }],
+  };
+  assert.equal(detectPriorDayRunInterference(upperOnly, sessions), null);
+});
+
+test('detectPlateaus skips deload and low-readiness sessions', () => {
+  const sessions = [
+    {
+      id: 1,
+      status: 'completed',
+      localDate: '2026-12-01',
+      items: [{ name: 'Bench Press', canonicalId: 'bench', est1RMKg: 100 }],
+    },
+    {
+      id: 2,
+      status: 'completed',
+      localDate: '2026-12-08',
+      phaseTag: 'deload',
+      items: [{ name: 'Bench Press', canonicalId: 'bench', est1RMKg: 80 }],
+    },
+    {
+      id: 3,
+      status: 'completed',
+      localDate: '2026-12-15',
+      readiness: { sleep: 1, energy: 2, soreness: 2, stress: 2 },
+      items: [{ name: 'Bench Press', canonicalId: 'bench', est1RMKg: 90 }],
+    },
+  ];
+  assert.deepEqual(detectPlateaus(sessions, 'kg'), []);
 });

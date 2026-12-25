@@ -431,6 +431,15 @@ export default function CompareAndGraphs({
               ))}
             </div>
           )}
+          {comparison.contextAlerts?.length > 0 && (
+            <div style={{ display: 'grid', gap: '0.25rem', marginBlockStart: '0.5rem' }}>
+              {comparison.contextAlerts.map((alert, idx) => (
+                <p key={idx} className="small muted" style={{ margin: 0 }}>
+                  {alert}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

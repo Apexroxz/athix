@@ -11,7 +11,12 @@ import { getShortExerciseName } from './exerciseCatalog.js';
 /**
  * Computes effective total load per set (bodyweight + added, or minus assist).
  */
-import { getOrderShiftNotice, getSetVolumeWeight } from './sportsScience.js';
+import {
+  detectPriorDayRunInterference,
+  getOrderShiftNotice,
+  getSetVolumeWeight,
+  summarizeReadiness,
+} from './sportsScience.js';
 
 export function getEffectiveSetLoadKg(set, item, bodyweightKg = 0) {
   const rawW = Number(set?.weightKg) || 0;
@@ -811,7 +816,23 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     };
   }
 
-  return { previousSession, rows, overallProgress, disciplineRollups };
+  const contextAlerts = [];
+  const readinessInfo = summarizeReadiness(normLatest.readiness);
+  if (readinessInfo && readinessInfo.avg < 2.6) {
+    contextAlerts.push(`Low readiness (${readinessInfo.avg}/5) logged — likely sleep, stress, or fatigue rather than lost strength.`);
+  }
+  const runInterference = detectPriorDayRunInterference(normLatest, allSessions);
+  if (runInterference) {
+    contextAlerts.push(runInterference);
+  }
+  const orderShiftedCount = rows.filter((r) => !r.skipped && r.contextNote && /fatigue may lower load/i.test(r.contextNote)).length;
+  if (orderShiftedCount > 0) {
+    contextAlerts.push(
+      `${orderShiftedCount} ${orderShiftedCount === 1 ? 'exercise was' : 'exercises were'} done later than last time — intra-session fatigue may lower load.`
+    );
+  }
+
+  return { previousSession, rows, overallProgress, disciplineRollups, contextAlerts };
 }
 
 /**
@@ -1269,8 +1290,11 @@ export function detectPlateaus(allSessions, weightUnit = 'kg') {
     .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
 
   for (const s of completed) {
+    if (s.phaseTag === 'deload') continue;
+    const rSum = summarizeReadiness(s.readiness);
+    if (rSum && rSum.avg < 2.6) continue;
     for (const item of s.items || []) {
-      if (item.isWarmup || !(item.est1RMKg > 0)) continue;
+      if (item.isWarmup || item.skipped || !(item.est1RMKg > 0)) continue;
       const key = item.canonicalId || item.name?.toLowerCase();
       if (!byMovement.has(key)) byMovement.set(key, { name: item.name, points: [] });
       byMovement.get(key).points.push(item.est1RMKg);

@@ -228,3 +228,40 @@ export function summarizeReadiness(readiness) {
   else if (avg < 3.6) status = 'Moderate';
   return { avg: Math.round(avg * 10) / 10, status, count: vals.length };
 }
+
+/**
+ * Checks whether the athlete logged a significant run (>=5 km) the day before
+ * a session that contains heavy lower-body lifts (squat, deadlift, RDL, leg press).
+ */
+export function detectPriorDayRunInterference(latestSession, allSessions = []) {
+  if (!latestSession?.localDate) return null;
+  const hasLowerLift = (latestSession.items || []).some((it) => {
+    if (it?.skipped || it?.isWarmup) return false;
+    return /\b(squat|deadlift|rdl|leg press|lunge|split squat|hack)\b/i.test(String(it?.name || ''));
+  });
+  if (!hasLowerLift) return null;
+
+  const parseDate = (str) => {
+    const [y, m, d] = String(str || '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d, 12, 0, 0, 0) : null;
+  };
+  const latestDt = parseDate(latestSession.localDate);
+  if (!latestDt) return null;
+
+  for (const s of allSessions || []) {
+    if (!s || s.id === latestSession.id || s.status !== 'completed') continue;
+    const sDt = parseDate(s.localDate);
+    if (!sDt) continue;
+    const diffDays = Math.round((latestDt.getTime() - sDt.getTime()) / 86400000);
+    if (diffDays !== 1) continue;
+    const runKm = (s.items || []).reduce((sum, it) => {
+      if (it?.skipped) return sum;
+      const mod = it?.itemModality || s.modality;
+      return mod === 'running' ? sum + (Number(it.distanceKm) || 0) : sum;
+    }, 0);
+    if (runKm >= 5) {
+      return `Logged ${Number(runKm.toFixed(1))} km running the day before — lower-body fatigue may affect output.`;
+    }
+  }
+  return null;
+}

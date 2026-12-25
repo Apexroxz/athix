@@ -165,6 +165,30 @@ export default function KeypadDialog({
                 })}
               </div>
             </div>
+            <div className="grid-2" style={{ gap: '0.5rem' }}>
+              <div>
+                <label htmlFor="keypad-hold" className="field-label">Hold (sec, opt.)</label>
+                <input
+                  id="keypad-hold"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  placeholder="—"
+                  value={target.holdSec ?? ''}
+                  onChange={(e) => setTarget((p) => ({ ...p, holdSec: e.target.value ? Number(e.target.value) : null }))}
+                />
+              </div>
+              <div>
+                <label htmlFor="keypad-tempo" className="field-label">Tempo (opt.)</label>
+                <input
+                  id="keypad-tempo"
+                  type="text"
+                  placeholder="e.g. 30X0"
+                  value={target.tempo ?? ''}
+                  onChange={(e) => setTarget((p) => ({ ...p, tempo: e.target.value }))}
+                />
+              </div>
+            </div>
           </div>
           <div style={{ display: 'grid', gap: '0.6rem' }}>
             <button
@@ -197,6 +221,8 @@ export default function KeypadDialog({
                         ...(target.rir !== undefined ? { rir: target.rir } : {}),
                         ...(target.rpe !== undefined ? { rpe: target.rpe } : {}),
                         ...(target.setType ? { setType: target.setType, isWarmup: target.setType === 'warmup' } : {}),
+                        ...(target.holdSec ? { holdSec: target.holdSec } : {}),
+                        ...(target.tempo?.trim() ? { tempo: target.tempo.trim() } : {}),
                       };
                     }
                     if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {

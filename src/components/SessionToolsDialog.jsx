@@ -72,7 +72,15 @@ function SessionMetaFields({
                 type="button"
                 className={`seg-btn ${phaseTag === p.id ? 'active' : ''}`}
                 aria-pressed={phaseTag === p.id}
-                onClick={() => setPhaseTag(phaseTag === p.id ? null : p.id)}
+                onClick={() => {
+                  const nextPhase = phaseTag === p.id ? null : p.id;
+                  setPhaseTag(nextPhase);
+                  if (nextPhase === 'deload' && status !== 'deload') {
+                    setStatus('deload');
+                  } else if (nextPhase !== 'deload' && status === 'deload') {
+                    setStatus('completed');
+                  }
+                }}
               >
                 {p.label}
               </button>
