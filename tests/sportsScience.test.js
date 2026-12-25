@@ -9,6 +9,7 @@ import {
   computeSessionRpeLoad,
   detectPriorDayRunInterference,
   detectSameDayInterference,
+  getFocusDefaults,
   getOrderShiftNotice,
   getSetVolumeWeight,
   summarizeReadiness,
@@ -174,4 +175,14 @@ test('buildMesocyclePlan ramps volume cleanly and finishes with a ~60% deload we
   assert.equal(plan[3].setsPerMuscle, 16);
   assert.equal(plan[4].phase, 'Deload');
   assert.equal(plan[4].setsPerMuscle, 6);
+});
+
+test('getFocusDefaults tailors rest, effort scale, and wrap hero by athlete focus', () => {
+  const boxing = getFocusDefaults(['Boxing / Combat']);
+  assert.equal(boxing.defaultRestSec, 60);
+  assert.equal(boxing.wrapHeroMetric, 'rounds');
+  assert.equal(getFocusDefaults('Running').wrapHeroMetric, 'distance');
+  assert.equal(getFocusDefaults('Strength').defaultRestSec, 180);
+  assert.equal(getFocusDefaults('Strength').defaultEffortScale, 'rpe');
+  assert.equal(getFocusDefaults('Hybrid').defaultEffortScale, 'rir');
 });

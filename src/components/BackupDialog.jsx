@@ -18,7 +18,7 @@ import {
   setSoundEnabled,
 } from '../lib/gymUtilities.js';
 import { getWeeklyWrapNotifEnabled, syncWeeklyWrapNotification } from '../lib/notifications.js';
-import { buildMesocyclePlan, computeMafTargetHr } from '../lib/sportsScience.js';
+import { buildMesocyclePlan, computeMafTargetHr, getFocusDefaults } from '../lib/sportsScience.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
@@ -306,16 +306,28 @@ export default function BackupDialog({
             className="btn btn-sm"
             disabled={!isProfileValid || !isProfileDirty}
             onClick={async () => {
+              const nextFocus = profFocuses[0] || 'Strength';
+              const focusChanged = nextFocus !== (athleteProfile?.focus || savedFocuses[0]);
               await setSetting('athleteProfile', {
                 name: profName.trim(),
                 bodyweightKg: convertWeightToKg(profBwNum, weightUnit),
                 age: Math.round(profAgeNum),
-                focus: profFocuses[0] || 'Strength',
+                focus: nextFocus,
                 focuses: profFocuses,
                 onboarded: true,
               });
+              if (focusChanged) {
+                const defs = getFocusDefaults(profFocuses);
+                try {
+                  localStorage.setItem('athix_rest_preset_sec', String(defs.defaultRestSec));
+                  localStorage.setItem('athix_effort_scale', defs.defaultEffortScale);
+                } catch { /* ignore */ }
+                setEffortScale(defs.defaultEffortScale);
+                onNotify(`Saved profile — defaults updated (${defs.defaultRestSec}s rest · ${defs.defaultEffortScale.toUpperCase()}).`);
+              } else {
+                onNotify('Saved Athlete Profile.');
+              }
               await onDataChanged();
-              onNotify('Saved Athlete Profile.');
             }}
           >
             Save Profile
@@ -439,6 +451,9 @@ export default function BackupDialog({
                   </div>
                 ))}
               </div>
+              <p className="small muted" style={{ margin: '0.4rem 0 0' }}>
+                {getFocusDefaults(profFocuses).mesocycleNote}
+              </p>
             </div>
           </div>
         );

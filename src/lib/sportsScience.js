@@ -317,3 +317,55 @@ export function buildMesocyclePlan({ weeks = 5, baseSets = 10, peakSets = 16 } =
   }
   return plan;
 }
+
+/**
+ * Returns sport-specific UX defaults based on the user's primary training focus.
+ */
+export function getFocusDefaults(focusInput) {
+  const first = Array.isArray(focusInput) ? focusInput[0] : focusInput;
+  const f = String(first || 'Strength').toLowerCase();
+
+  if (f.includes('box') || f.includes('combat')) {
+    return {
+      key: 'boxing',
+      defaultRestSec: 60,
+      defaultEffortScale: 'rpe',
+      wrapHeroMetric: 'rounds',
+      mesocycleNote: 'Fight-camp ramp: build volume, sharpen speed, taper before sparring/bouts.',
+    };
+  }
+  if (f.includes('run')) {
+    return {
+      key: 'running',
+      defaultRestSec: 90,
+      defaultEffortScale: 'rpe',
+      wrapHeroMetric: 'distance',
+      mesocycleNote: 'Aerobic base ramp: keep easy runs in your MAF 180 zone, step down every 4th week.',
+    };
+  }
+  if (f.includes('crossfit')) {
+    return {
+      key: 'crossfit',
+      defaultRestSec: 90,
+      defaultEffortScale: 'rpe',
+      wrapHeroMetric: 'sessions',
+      mesocycleNote: 'Mixed-modal ramp: alternate high-intensity metcons with strength & recovery days.',
+    };
+  }
+  if (f.includes('hybrid')) {
+    return {
+      key: 'hybrid',
+      defaultRestSec: 90,
+      defaultEffortScale: 'rir',
+      wrapHeroMetric: 'volume',
+      mesocycleNote: 'Balanced build: separate heavy lower-body lifts from hard running/sparring days.',
+    };
+  }
+  return {
+    key: 'strength',
+    defaultRestSec: 180,
+    defaultEffortScale: 'rpe',
+    wrapHeroMetric: 'volume',
+    mesocycleNote: 'Build → Peak → ~60% Deload. Keep lifts stable across the block.',
+  };
+}

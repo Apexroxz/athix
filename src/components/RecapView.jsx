@@ -3,7 +3,7 @@ import '../lib/chartSetup.js';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
-import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend } from '../lib/sportsScience.js';
+import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend, getFocusDefaults } from '../lib/sportsScience.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
@@ -236,16 +236,32 @@ export default function RecapView({
           <div className="small muted">Time</div>
         </div>
 
-        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
-            {recap.displayDistance > 0 && recap.displayVolume === 0
-              ? `${recap.displayDistance} ${distUnit}`
-              : `${recap.displayVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnit}`}
-          </div>
-          <div className="small muted">
-            {recap.displayDistance > 0 && recap.displayVolume === 0 ? 'Distance' : 'Lifted'}
-          </div>
-        </div>
+        {(() => {
+          const heroType = getFocusDefaults(athleteProfile?.focuses || athleteProfile?.focus).wrapHeroMetric;
+          let valueStr = `${recap.displayVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnit}`;
+          let labelStr = 'Lifted';
+          if (heroType === 'distance' && recap.displayDistance > 0) {
+            valueStr = `${recap.displayDistance} ${distUnit}`;
+            labelStr = 'Distance';
+          } else if (heroType === 'rounds' && recap.curr.totalRounds > 0) {
+            valueStr = `${recap.curr.totalRounds} rds`;
+            labelStr = 'Rounds';
+          } else if (heroType === 'sessions' && recap.displayVolume === 0) {
+            valueStr = `${recap.curr.sessionsCount}`;
+            labelStr = 'Sessions';
+          } else if (recap.displayDistance > 0 && recap.displayVolume === 0) {
+            valueStr = `${recap.displayDistance} ${distUnit}`;
+            labelStr = 'Distance';
+          }
+          return (
+            <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
+                {valueStr}
+              </div>
+              <div className="small muted">{labelStr}</div>
+            </div>
+          );
+        })()}
 
         <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
