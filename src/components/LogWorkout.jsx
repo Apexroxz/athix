@@ -1164,14 +1164,30 @@ export default function LogWorkout({
               ? `Stopwatch ${formatSecondsToTime(clockMode.elapsedSec)}`
               : `Rd ${clockMode.round}/${clockMode.totalRounds} · ${clockMode.phase === 'work' ? 'WORK' : 'REST'} ${formatSecondsToTime(clockMode.secLeft)}`}
           </span>
-          <button type="button" className="btn btn-sm" onClick={() => setClockMode(null)}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ minHeight: '44px', minWidth: '56px' }}
+            onClick={() => setClockMode(null)}
+          >
             Stop
           </button>
         </div>
       )}
 
       {restSecondsLeft > 0 && (
-        <div className="docked-rest-bar" role="status" aria-live="polite">
+        <div
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 40,
+            background: 'var(--bg)',
+            paddingBlock: '0.45rem',
+            marginInline: '-0.25rem',
+            paddingInline: '0.25rem',
+          }}
+        >
+          <div className="docked-rest-bar" role="status" aria-live="polite" style={{ position: 'static', boxShadow: 'none', marginBlockEnd: 0 }}>
           <div>
             <div className="small" style={{ color: '#C5CAD8', lineHeight: 1.1 }}>Rest</div>
             <div className="num" style={{ fontSize: '1.75rem', lineHeight: 1 }}>{formatSecondsToTime(restSecondsLeft)}</div>
@@ -1194,6 +1210,7 @@ export default function LogWorkout({
               Skip
             </button>
           </div>
+        </div>
         </div>
       )}
 
@@ -1780,7 +1797,7 @@ export default function LogWorkout({
                                     key={drill}
                                     type="button"
                                     className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
-                                    style={{ padding: '0.35rem 0.65rem', minBlockSize: '40px', fontSize: '0.8rem' }}
+                                    style={{ padding: '0.4rem 0.7rem', minBlockSize: '44px', fontSize: '0.82rem' }}
                                     onClick={() =>
                                       updateItem(idx, {
                                         drillType: item.drillType === drill ? '' : drill,

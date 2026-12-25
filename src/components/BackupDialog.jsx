@@ -419,7 +419,7 @@ export default function BackupDialog({
                       key={w}
                       type="button"
                       className={`seg-btn ${mesoWeeks === w ? 'active' : ''}`}
-                      style={{ minHeight: '30px', padding: '0 0.45rem', fontSize: '0.75rem' }}
+                      style={{ minHeight: '44px', minWidth: '48px', padding: '0 0.55rem', fontSize: '0.8rem' }}
                       onClick={() => setMesoWeeks(w)}
                     >
                       {w} wk

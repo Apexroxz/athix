@@ -108,7 +108,7 @@ function SessionMetaFields({
                       key={n}
                       type="button"
                       className={`seg-btn ${readiness?.[item.key] === n ? 'active' : ''}`}
-                      style={{ minWidth: '40px', minHeight: '40px', padding: '0 0.45rem', fontSize: '0.85rem' }}
+                      style={{ minWidth: '44px', minHeight: '44px', padding: '0 0.45rem', fontSize: '0.85rem' }}
                       aria-pressed={readiness?.[item.key] === n}
                       onClick={() => updateReadiness(item.key, n)}
                     >
