@@ -255,7 +255,7 @@ export default function LogWorkout({
     let cancelled = false;
     async function loadDraftOrInit() {
       if (freestyleMode) {
-        const existingDraft = await db.drafts.get('draft-freestyle');
+        const existingDraft = await db.drafts.get(draftKey);
         if (!cancelled && existingDraft?.data?.items?.length) {
           setItems(existingDraft.data.items);
           setNotes(existingDraft.data.notes || '');
@@ -274,6 +274,9 @@ export default function LogWorkout({
           setPhotos([]);
           setStatus('completed');
           setEffortZone('');
+          setSessionRpe(null);
+          setPhaseTag(null);
+          setReadiness(null);
           setSessionStartedAt(null);
           setLastActivityAt(null);
           setFocusedIndex(0);
@@ -1007,7 +1010,17 @@ export default function LogWorkout({
         resolvedTiming,
         sessionBwKg
       );
-      const effectiveDurMin = resolvedTiming.manualDurationMin ?? metrics?.totalDurationMin ?? null;
+      const loggedActivityMin = computedItems.reduce((sum, it) => {
+        const m = it?.itemModality || (freestyleMode ? computedItems[0]?.itemModality : selectedDay?.modality);
+        if (m === 'running' || m === 'cardio' || m === 'boxing' || m === 'hiit') {
+          return sum + (Number(it.durationMin) || 0);
+        }
+        return sum;
+      }, 0);
+      const effectiveDurMin = Math.max(
+        Number(resolvedTiming.manualDurationMin ?? metrics?.totalDurationMin) || 0,
+        loggedActivityMin
+      ) || null;
       const sRpeLoad = computeSessionRpeLoad(sessionRpe, effectiveDurMin);
       const energySystem = classifyEnergySystem(
         computedItems,

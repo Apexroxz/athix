@@ -559,7 +559,7 @@ export function getFocusStarterLifts(focuses = []) {
   return out;
 }
 
-export function searchExerciseCatalog(query, limit = 8) {
+export function searchExerciseCatalog(query, limit = 25) {
   if (!query || !query.trim()) {
     return [...customExercisesList, ...ALL_EXERCISES].slice(0, limit);
   }

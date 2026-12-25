@@ -239,7 +239,7 @@ export default function KeypadDialog({
                   const nextUndone = getNextUnfinishedSetIndex(nextSets, tSetIdx);
                   const nextExName = nextUndone >= 0 ? targetItem.name : items[tIdx + 1]?.name || targetItem.name;
                   const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
-                  startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
+                  startRestTimer(target.suggestedRestSec || restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
                   if (!editingSession) {
                     scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDayTitle || 'Workout');
                   }

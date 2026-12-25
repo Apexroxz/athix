@@ -936,7 +936,15 @@ function summarizeList(list) {
     totalVolumeKg += s.metrics?.totalVolumeKg || 0;
     totalDistanceKm += s.metrics?.totalDistanceKm || 0;
     totalRounds += s.metrics?.totalRounds || 0;
-    const dur = s.metrics?.totalDurationMin || 0;
+    const loggedCardioBoxingMin = (s.items || []).reduce((sum, it) => {
+      if (it?.skipped) return sum;
+      const m = it?.itemModality || s.modality;
+      if (m === 'running' || m === 'cardio' || m === 'boxing' || m === 'hiit') {
+        return sum + (Number(it.durationMin) || 0);
+      }
+      return sum;
+    }, 0);
+    const dur = Math.max(s.metrics?.totalDurationMin || 0, loggedCardioBoxingMin);
     totalDurationMin += dur;
     if (dur > 0 && (s.metrics?.durationEstimated || !s.startedAt || !s.finishedAt)) {
       hasEstimatedDuration = true;
@@ -1087,7 +1095,7 @@ export function computeMuscleBalance(sessions) {
         buckets.Core += workingSets;
       } else if (/\b(squat|deadlift|rdl|lunge|leg press|leg ext|leg curl|calf|hip thrust|glute|hamstring|quad|hack)\b/.test(name)) {
         buckets.Legs += workingSets;
-      } else if (/\b(row|pull-?up|chin-?up|pulldown|curl|face pull|rear delt|shrug|lat\b|bicep)\b/.test(name)) {
+      } else if (/\b(rows?|pull-?ups?|chin-?ups?|pulldowns?|curls?|face pulls?|rear delts?|shrugs?|lats?|biceps?)\b/.test(name)) {
         buckets.Pull += workingSets;
       } else {
         buckets.Push += workingSets;
@@ -1156,7 +1164,7 @@ export function computeMuscleSetLandmarks(sessions) {
         addWork('Arms', helperSets, shortName, 'helper');
       } else if (/\b(fly|pec)\b/.test(name)) {
         addWork('Chest', workingSets, shortName, 'primary');
-      } else if (/\b(row|pull-?up|chin-?up|pulldown|lat\b)\b/.test(name)) {
+      } else if (/\b(rows?|pull-?ups?|chin-?ups?|pulldowns?|lats?)\b/.test(name)) {
         addWork('Back', workingSets, shortName, 'primary');
         addWork('Arms', helperSets, shortName, 'helper');
       } else if (/\b(shrug|face pull)\b/.test(name)) {

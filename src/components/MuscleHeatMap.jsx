@@ -160,11 +160,11 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
           None
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#93c5fd', flexShrink: 0 }} aria-hidden="true" />
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#fbbf24', flexShrink: 0 }} aria-hidden="true" />
           Some
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#2f5bff', flexShrink: 0 }} aria-hidden="true" />
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#dc2626', flexShrink: 0 }} aria-hidden="true" />
           A lot
         </span>
       </div>

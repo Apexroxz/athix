@@ -394,8 +394,10 @@ export default function CompareAndGraphs({
               >
                 {overall.direction === 'up'
                   ? `You got stronger.${bestWin ? ` Best win: ${bestWin}` : ''}`
-                  : overall.direction === 'down'
+                  : overall.direction === 'down' || (overall.improvedCount === 0 && overall.declinedCount > 0)
                   ? 'Lighter day — keep showing up.'
+                  : overall.isHybrid
+                  ? 'Mixed day — compare each sport below.'
                   : 'Held steady.'}
               </div>
               {overall.direction !== 'up' && bestWin && (
@@ -586,7 +588,7 @@ export default function CompareAndGraphs({
                         ) : row.isImproved ? (
                           `Up · ${row.deltaText}`
                         ) : row.isDeclined ? (
-                          `Lighter · ${row.deltaText}`
+                          `${row.modality === 'running' || row.modality === 'cardio' ? 'Slower' : 'Lighter'} · ${row.deltaText}`
                         ) : (
                           'Held'
                         )}

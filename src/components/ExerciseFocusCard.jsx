@@ -30,10 +30,10 @@ export default function ExerciseFocusCard({
   const safeSetIdx = Math.min(activeSetIndex, Math.max(0, setsArr.length - 1));
   const currSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8, done: false };
   const dispWeight = convertWeightFromKg(currSet.weightKg || 0, weightUnit);
-  const isLastExercise = focusedIndex + 1 >= items.length;
   const allSetsDone = setsArr.length > 0 && setsArr.every((s) => s.done);
-  const isFinishAction = allSetsDone && isLastExercise;
-  const isNextAction = allSetsDone && !isLastExercise;
+  const otherExercisesDone = items.every((it, idx) => idx === focusedIndex || it.skipped || (Array.isArray(it.sets) && it.sets.length > 0 && it.sets.every((s) => s.done)) || it.completed);
+  const isFinishAction = allSetsDone && otherExercisesDone;
+  const isNextAction = allSetsDone && !isFinishAction;
   const prev = activeItem.prevMatch;
   const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
   const lastHint = lastSet
@@ -228,6 +228,11 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                suggestedRestSec: computeRestSuggestionSec({
+                  modality: activeItem.itemModality || 'weightlifting',
+                  targetReps: currSet.reps ?? activeItem.targetReps,
+                  isCompound: /\b(squat|deadlift|bench|press|row|pull-?ups?|chin-?ups?|dip|rdl)\b/i.test(String(activeItem.name || '')),
+                }),
               })
             }
             style={{
@@ -314,6 +319,11 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                suggestedRestSec: computeRestSuggestionSec({
+                  modality: activeItem.itemModality || 'weightlifting',
+                  targetReps: currSet.reps ?? activeItem.targetReps,
+                  isCompound: /\b(squat|deadlift|bench|press|row|pull-?ups?|chin-?ups?|dip|rdl)\b/i.test(String(activeItem.name || '')),
+                }),
               })
             }
             style={{
