@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMesocyclePlan,
   classifyEnergySystem,
   computeMafTargetHr,
   computeRestSuggestionSec,
@@ -162,4 +163,15 @@ test('detectSameDayInterference flags second workout on the same day', () => {
   const note = detectSameDayInterference(pm, [am, pm]);
   assert.ok(note && /2nd session today \(after Morning Run\)/.test(note));
   assert.equal(detectSameDayInterference(am, [am, pm]), null);
+});
+
+test('buildMesocyclePlan ramps volume cleanly and finishes with a ~60% deload week', () => {
+  const plan = buildMesocyclePlan({ weeks: 5, baseSets: 10, peakSets: 16 });
+  assert.equal(plan.length, 5);
+  assert.equal(plan[0].phase, 'Build');
+  assert.equal(plan[0].setsPerMuscle, 10);
+  assert.equal(plan[3].phase, 'Peak');
+  assert.equal(plan[3].setsPerMuscle, 16);
+  assert.equal(plan[4].phase, 'Deload');
+  assert.equal(plan[4].setsPerMuscle, 6);
 });

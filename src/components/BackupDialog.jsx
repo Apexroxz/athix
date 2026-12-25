@@ -18,7 +18,7 @@ import {
   setSoundEnabled,
 } from '../lib/gymUtilities.js';
 import { getWeeklyWrapNotifEnabled, syncWeeklyWrapNotification } from '../lib/notifications.js';
-import { computeMafTargetHr } from '../lib/sportsScience.js';
+import { buildMesocyclePlan, computeMafTargetHr } from '../lib/sportsScience.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
@@ -57,6 +57,7 @@ export default function BackupDialog({
       return 'c';
     }
   });
+  const [mesoWeeks, setMesoWeeks] = useState(5);
   const [profName, setProfName] = useState(athleteProfile?.name || '');
   const [profBw, setProfBw] = useState(
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
@@ -409,6 +410,36 @@ export default function BackupDialog({
               <option value="c">Consistent up to 2 years (0)</option>
               <option value="d">Consistent &gt;2 years, progressing (+5)</option>
             </select>
+            <div style={{ marginBlockStart: '0.45rem', padding: '0.65rem', borderRadius: '12px', background: 'var(--surface-subtle)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: '0.4rem' }}>
+                <span className="small" style={{ fontWeight: 600 }}>Mesocycle guide (est.)</span>
+                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  {[4, 5, 6].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      className={`seg-btn ${mesoWeeks === w ? 'active' : ''}`}
+                      style={{ minHeight: '30px', padding: '0 0.45rem', fontSize: '0.75rem' }}
+                      onClick={() => setMesoWeeks(w)}
+                    >
+                      {w} wk
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'grid', gap: '0.2rem' }}>
+                {buildMesocyclePlan({ weeks: mesoWeeks }).map((wk) => (
+                  <div key={wk.week} className="small" style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <span>
+                      <strong>Wk {wk.week}</strong> · {wk.phase}
+                    </span>
+                    <span className="muted num">
+                      {wk.setsPerMuscle} sets/muscle · {wk.targetRir} RIR
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         );
       })()}

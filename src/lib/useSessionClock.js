@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { hideActiveSessionNotification } from './notifications.js';
+import { cancelRoundNotifications, hideActiveSessionNotification, scheduleRoundNotifications } from './notifications.js';
 import { playRestCompleteChime } from './restAudio.js';
 
 /**
@@ -50,6 +50,21 @@ export function useSessionClock({ editingSession, sessionStarted, freestyleMode,
       // ignore storage errors
     }
   }, [clockMode, editingSession]);
+
+  useEffect(() => {
+    if (editingSession) return undefined;
+    if (clockMode?.type === 'rounds') {
+      scheduleRoundNotifications({
+        totalRounds: clockMode.totalRounds,
+        workSec: clockMode.workSec,
+        restSec: clockMode.restSec,
+        startedAt: clockMode.startedAt || Date.now(),
+      });
+    } else {
+      cancelRoundNotifications();
+    }
+    return undefined;
+  }, [clockMode?.type, clockMode?.startedAt, clockMode?.totalRounds, clockMode?.workSec, clockMode?.restSec, editingSession]);
 
   const markActivity = useCallback((ts = Date.now()) => {
     setSessionStartedAt((prev) => (prev && Number.isFinite(Number(prev)) ? prev : ts));

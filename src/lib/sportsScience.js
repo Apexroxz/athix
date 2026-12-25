@@ -283,3 +283,37 @@ export function detectSameDayInterference(latestSession, allSessions = []) {
   const titles = earlierToday.map((s) => s.dayTitle || 'earlier workout').join(', ');
   return `2nd session today (after ${titles}) — earlier fatigue may lower output.`;
 }
+
+/**
+ * Generates an offline RP/Bompa-inspired 4-to-6 week mesocycle volume ramp
+ * (MEV -> MAV -> Peak -> Deload at ~55-60% volume per Zatsiorsky rule of 60%).
+ */
+export function buildMesocyclePlan({ weeks = 5, baseSets = 10, peakSets = 16 } = {}) {
+  const w = Math.min(6, Math.max(4, Math.round(Number(weeks) || 5)));
+  const start = Math.max(4, Math.round(Number(baseSets) || 10));
+  const peak = Math.max(start, Math.round(Number(peakSets) || 16));
+  const buildWeeks = w - 1;
+  const plan = [];
+
+  for (let i = 0; i < w; i += 1) {
+    if (i === w - 1) {
+      plan.push({
+        week: i + 1,
+        phase: 'Deload',
+        setsPerMuscle: Math.max(4, Math.round(start * 0.6)),
+        targetRir: '3–4',
+      });
+    } else {
+      const ratio = buildWeeks > 1 ? i / (buildWeeks - 1) : 1;
+      const sets = Math.round(start + (peak - start) * ratio);
+      const isPeak = i === buildWeeks - 1;
+      plan.push({
+        week: i + 1,
+        phase: isPeak ? 'Peak' : 'Build',
+        setsPerMuscle: sets,
+        targetRir: isPeak ? '0–1' : i === 0 ? '2–3' : '1–2',
+      });
+    }
+  }
+  return plan;
+}

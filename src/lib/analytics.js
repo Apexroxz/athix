@@ -61,8 +61,16 @@ export function computeItemMetrics(item, bodyweightKg = 0) {
     const allSets = Array.isArray(item.sets) ? item.sets : [];
     const sets = item.isWarmup ? [] : allSets.filter((s) => !s.isWarmup);
     const bw = Number(bodyweightKg) || Number(item.bodyweightKg) || 0;
-    const totalReps = sets.reduce((sum, s) => sum + (Number(s.reps) || 0), 0);
-    const volumeKg = sets.reduce((sum, s) => sum + getEffectiveSetLoadKg(s, item, bw) * (Number(s.reps) || 0), 0);
+    const totalReps = sets.reduce((sum, s) => {
+      const subReps = Array.isArray(s.subSets) ? s.subSets.reduce((a, sub) => a + (Number(sub.reps) || 0), 0) : 0;
+      return sum + (Number(s.reps) || 0) + subReps;
+    }, 0);
+    const volumeKg = sets.reduce((sum, s) => {
+      const subVol = Array.isArray(s.subSets)
+        ? s.subSets.reduce((a, sub) => a + getEffectiveSetLoadKg(sub, item, bw) * (Number(sub.reps) || 0), 0)
+        : 0;
+      return sum + getEffectiveSetLoadKg(s, item, bw) * (Number(s.reps) || 0) + subVol;
+    }, 0);
     const topWeightKg = sets.reduce((max, s) => Math.max(max, getEffectiveSetLoadKg(s, item, bw)), 0);
     const topAddedKg = sets.reduce(
       (best, s) => {

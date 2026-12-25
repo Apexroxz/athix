@@ -107,6 +107,11 @@ export default function ExerciseFocusCard({
             {currSet.tempo && (
               <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>{currSet.tempo}</span>
             )}
+            {Array.isArray(currSet.subSets) && currSet.subSets.length > 0 && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>
+                → {currSet.subSets.map((sub) => `${convertWeightFromKg(sub.weightKg || 0, weightUnit)}×${sub.reps}`).join(', ')}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -228,6 +233,12 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                subSets: Array.isArray(currSet.subSets)
+                  ? currSet.subSets.map((sub) => ({
+                      weightDisplay: String(convertWeightFromKg(sub.weightKg || 0, weightUnit)),
+                      reps: String(sub.reps ?? ''),
+                    }))
+                  : [],
                 suggestedRestSec: computeRestSuggestionSec({
                   modality: activeItem.itemModality || 'weightlifting',
                   targetReps: currSet.reps ?? activeItem.targetReps,
@@ -319,6 +330,12 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                subSets: Array.isArray(currSet.subSets)
+                  ? currSet.subSets.map((sub) => ({
+                      weightDisplay: String(convertWeightFromKg(sub.weightKg || 0, weightUnit)),
+                      reps: String(sub.reps ?? ''),
+                    }))
+                  : [],
                 suggestedRestSec: computeRestSuggestionSec({
                   modality: activeItem.itemModality || 'weightlifting',
                   targetReps: currSet.reps ?? activeItem.targetReps,

@@ -165,6 +165,75 @@ export default function KeypadDialog({
                 })}
               </div>
             </div>
+            {(target.setType === 'drop' || target.setType === 'myorep') && (
+              <div style={{ display: 'grid', gap: '0.35rem', padding: '0.55rem', borderRadius: '12px', background: 'var(--surface-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="small" style={{ fontWeight: 600 }}>
+                    {target.setType === 'drop' ? 'Drops (sub-loads)' : 'Mini-sets'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ minHeight: '32px', padding: '0.15rem 0.55rem', fontSize: '0.78rem' }}
+                    onClick={() =>
+                      setTarget((p) => ({
+                        ...p,
+                        subSets: [...(p.subSets || []), { weightDisplay: '', reps: '' }],
+                      }))
+                    }
+                  >
+                    + Add {target.setType === 'drop' ? 'drop' : 'mini-set'}
+                  </button>
+                </div>
+                {(target.subSets || []).map((sub, si) => (
+                  <div key={si} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      placeholder={weightUnit}
+                      aria-label={`Sub-set ${si + 1} weight`}
+                      value={sub.weightDisplay ?? ''}
+                      onChange={(e) =>
+                        setTarget((p) => ({
+                          ...p,
+                          subSets: (p.subSets || []).map((x, j) => (j === si ? { ...x, weightDisplay: e.target.value } : x)),
+                        }))
+                      }
+                      style={{ flex: 1, minHeight: '38px' }}
+                    />
+                    <span className="small muted">×</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      placeholder="reps"
+                      aria-label={`Sub-set ${si + 1} reps`}
+                      value={sub.reps ?? ''}
+                      onChange={(e) =>
+                        setTarget((p) => ({
+                          ...p,
+                          subSets: (p.subSets || []).map((x, j) => (j === si ? { ...x, reps: e.target.value } : x)),
+                        }))
+                      }
+                      style={{ flex: 1, minHeight: '38px' }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Remove sub-set ${si + 1}`}
+                      style={{ minHeight: '38px', minWidth: '38px', padding: 0 }}
+                      onClick={() =>
+                        setTarget((p) => ({
+                          ...p,
+                          subSets: (p.subSets || []).filter((_, j) => j !== si),
+                        }))
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="grid-2" style={{ gap: '0.5rem' }}>
               <div>
                 <label htmlFor="keypad-hold" className="field-label">Hold (sec, opt.)</label>
@@ -223,6 +292,16 @@ export default function KeypadDialog({
                         ...(target.setType ? { setType: target.setType, isWarmup: target.setType === 'warmup' } : {}),
                         ...(target.holdSec ? { holdSec: target.holdSec } : {}),
                         ...(target.tempo?.trim() ? { tempo: target.tempo.trim() } : {}),
+                        ...(Array.isArray(target.subSets)
+                          ? {
+                              subSets: target.subSets
+                                .filter((sub) => Number(sub.reps) > 0)
+                                .map((sub) => ({
+                                  weightKg: convertWeightToKg(Number(sub.weightDisplay) || 0, weightUnit),
+                                  reps: Math.max(0, Math.round(Number(sub.reps) || 0)),
+                                })),
+                            }
+                          : {}),
                       };
                     }
                     if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
