@@ -107,7 +107,12 @@ export function useDraftPersistence({
       }
     };
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = setTimeout(flushDraft, 50);
+    // Flush immediately when session-level metadata changes so rapid reloads never lose RPE/phase/readiness.
+    if (sessionRpe !== null || phaseTag !== null || readiness !== null) {
+      flushDraft();
+    } else {
+      draftSaveTimerRef.current = setTimeout(flushDraft, 50);
+    }
     const onHide = () => {
       if (document.visibilityState === 'hidden') flushDraft();
     };

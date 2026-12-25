@@ -2057,7 +2057,7 @@ textarea {
 .app-shell {
   padding-block-end: calc(116px + env(safe-area-inset-bottom, 0px));
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 html,
@@ -2066,7 +2066,7 @@ body,
 main,
 section {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .bento-card,

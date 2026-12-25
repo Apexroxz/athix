@@ -342,7 +342,7 @@ export default function SessionToolsDialog({
             onClick={() => setShowOptions((v) => !v)}
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
-            <span>{showOptions ? 'Hide Notes' : 'Notes & Zone'}</span>
+            <span>{showOptions ? 'Hide Options' : 'Options & Readiness'}</span>
           </button>
         </div>
 
