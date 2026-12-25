@@ -238,9 +238,7 @@ export default function RecapView({
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
             {recap.displayDistance > 0 && recap.displayVolume === 0
               ? `${recap.displayDistance} ${distUnit}`
-              : recap.displayVolume >= 1000
-              ? `${(recap.displayVolume / 1000).toFixed(1)} t`
-              : `${recap.displayVolume} ${weightUnit}`}
+              : `${recap.displayVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnit}`}
           </div>
           <div className="small muted">
             {recap.displayDistance > 0 && recap.displayVolume === 0 ? 'Distance' : 'Lifted'}

@@ -55,13 +55,13 @@ export default function ExercisePickerDialog({
               <strong>{query.trim()}</strong>
             </div>
             <div className="toolbar">
-              <button type="button" className="btn btn-sm" onClick={() => onPick(query, 'today')}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(query, 'today')}>
                 Just today
               </button>
               {!editingSession && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-sm"
                   onClick={() => onPick(query, 'program')}
                 >
                   {picker?.mode === 'add' ? 'Add to plan' : 'Update plan'}
@@ -82,11 +82,11 @@ export default function ExercisePickerDialog({
                   <strong>{ex.name}</strong> <span className="muted">({ex.category})</span>
                 </div>
                 <div className="toolbar">
-                  <button type="button" className="btn btn-sm" onClick={() => onPick(ex.name, 'today')}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(ex.name, 'today')}>
                     Just today
                   </button>
                   {!editingSession && (
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(ex.name, 'program')}>
+                    <button type="button" className="btn btn-sm" onClick={() => onPick(ex.name, 'program')}>
                       Update plan
                     </button>
                   )}
@@ -109,13 +109,13 @@ export default function ExercisePickerDialog({
                 </div>
               )}
               <div className="toolbar">
-                <button type="button" className="btn btn-sm" onClick={() => onPick(ex.name, 'today')}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(ex.name, 'today')}>
                   Just today
                 </button>
                 {!editingSession && !freestyleMode && (
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-sm"
                     onClick={() => onPick(ex.name, 'program')}
                   >
                     {picker?.mode === 'add' ? 'Add to plan' : 'Update plan'}

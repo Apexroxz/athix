@@ -24,7 +24,7 @@ function Sparkline({ points, improved, declined }) {
   });
   const path = coords.map(([x, y]) => `${x},${y}`).join(' ');
   const [lastX, lastY] = coords[coords.length - 1];
-  const stroke = improved ? 'var(--good)' : declined ? 'var(--bad)' : 'var(--accent)';
+  const stroke = improved ? 'var(--good)' : declined ? 'var(--muted)' : 'var(--accent)';
   return (
     <svg className="sparkline-svg" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
       <polyline fill="none" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" points={path} />
@@ -341,13 +341,34 @@ export default function CompareAndGraphs({
               type="button"
               className="btn btn-danger"
               onClick={() => {
-                setConfirmDelete(false);
-                onDeleteSession(latestSession.id);
+                setConfirmDelete('ask');
               }}
             >
               <Trash size={16} weight="bold" aria-hidden="true" />
               <span>Delete Session</span>
             </button>
+            {confirmDelete === 'ask' && (
+              <div style={{ paddingTop: '0.5rem', borderTop: '1px solid var(--border)' }}>
+                <p className="small muted" style={{ marginBlockEnd: '0.5rem' }}>
+                  Delete this session permanently? It will be removed from Compare, Wrap, PRs, and streaks.
+                </p>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      onDeleteSession(latestSession.id);
+                    }}
+                  >
+                    Confirm Delete
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -403,7 +424,7 @@ export default function CompareAndGraphs({
           {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
             <div className="rollup-chips" style={{ marginBlockStart: '0.5rem' }}>
               {overall.disciplineRollups.map((r) => (
-                <span key={r.key} className={`rollup-chip ${r.direction}`} style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}>
+                <span key={r.key} className={`rollup-chip ${r.direction}`} style={{ background: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--border-strong)' }}>
                   <span>{r.label}</span>
                   <strong className="num">{r.pctText}</strong>
                 </span>
@@ -565,7 +586,7 @@ export default function CompareAndGraphs({
                   )}
                 </div>
 
-                {comparison.previousSession && !row.skipped && (
+                {comparison.previousSession && !row.skipped && !['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(row.modality) && (
                   <div
                     className="compare-row-meta"
                     style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.75rem', fontSize: '0.82rem', marginBlockStart: '0.25rem' }}

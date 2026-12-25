@@ -481,10 +481,19 @@ export default function LogWorkout({
                 type="button"
                 className="btn btn-danger-ghost"
                 onClick={async () => {
-                  await db.drafts.delete(resumeDraftInfo.key).catch(() => {});
+                  const snapshot = resumeDraftInfo;
+                  const savedDraft = await db.drafts.get(snapshot.key).catch(() => null);
+                  await db.drafts.delete(snapshot.key).catch(() => {});
                   cancelUnfinishedWorkoutReminder();
+                  startRestTimer(0);
                   setResumeDraftInfo(null);
-                  onNotify('Discarded draft.');
+                  onNotify('Discarded draft.', savedDraft ? {
+                    label: 'Undo',
+                    onClick: async () => {
+                      await db.drafts.put(savedDraft).catch(() => {});
+                      setResumeDraftInfo(snapshot);
+                    },
+                  } : null);
                 }}
               >
                 Discard
