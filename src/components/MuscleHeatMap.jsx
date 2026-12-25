@@ -155,16 +155,16 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
         }}
         aria-label="Muscle heat map legend"
       >
-        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }} aria-hidden="true" />
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: 'var(--surface-subtle)', border: '1px solid var(--border)', flexShrink: 0 }} aria-hidden="true" />
           None
         </span>
-        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#93c5fd' }} aria-hidden="true" />
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#93c5fd', flexShrink: 0 }} aria-hidden="true" />
           Some
         </span>
-        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#2f5bff' }} aria-hidden="true" />
+        <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
+          <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#2f5bff', flexShrink: 0 }} aria-hidden="true" />
           A lot
         </span>
       </div>

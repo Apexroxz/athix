@@ -18,6 +18,9 @@ export function useDraftPersistence({
   photos,
   status,
   effortZone,
+  sessionRpe = null,
+  phaseTag = null,
+  readiness = null,
   sessionStartedAt,
   lastActivityAt = null,
   onDraftError = null,
@@ -87,6 +90,9 @@ export function useDraftPersistence({
               photos,
               status,
               effortZone,
+              sessionRpe,
+              phaseTag,
+              readiness,
               startedAt: sessionStartedAt,
               lastActivityAt,
               hasEdits: hasDraftEdits,
@@ -112,7 +118,7 @@ export function useDraftPersistence({
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flushDraft);
     };
-  }, [draftKey, items, notes, photos, status, effortZone, sessionStartedAt, lastActivityAt, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
+  }, [draftKey, items, notes, photos, status, effortZone, sessionRpe, phaseTag, readiness, sessionStartedAt, lastActivityAt, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
 
   return { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef };
 }

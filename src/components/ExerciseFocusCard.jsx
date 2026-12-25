@@ -214,7 +214,22 @@ export default function ExerciseFocusCard({
           </button>
           <button
             type="button"
-            onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight), isAddedWeight: Boolean(activeItem.isAddedWeight), isAssisted: Boolean(activeItem.isAssisted) })}
+            onClick={() =>
+              setKeypadTarget({
+                idx: focusedIndex,
+                setIdx: safeSetIdx,
+                weightDisplay: String(dispWeight),
+                reps: String(currSet.reps ?? 0),
+                isBodyweight: Boolean(activeItem.isBodyweight),
+                isAddedWeight: Boolean(activeItem.isAddedWeight),
+                isAssisted: Boolean(activeItem.isAssisted),
+                rir: currSet.rir ?? null,
+                rpe: currSet.rpe ?? null,
+                setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
+                holdSec: currSet.holdSec ?? null,
+                tempo: currSet.tempo ?? '',
+              })
+            }
             style={{
               flex: 1,
               minWidth: 0,

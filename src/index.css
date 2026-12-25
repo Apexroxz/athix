@@ -2107,7 +2107,7 @@ section {
 }
 
 .in-active-workout .docked-rest-bar {
-  inset-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
+  inset-block-end: calc(82px + env(safe-area-inset-bottom, 0px));
 }
 
 .hero-card {

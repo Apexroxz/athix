@@ -191,6 +191,9 @@ export default function LogWorkout({
     photos,
     status,
     effortZone,
+    sessionRpe,
+    phaseTag,
+    readiness,
     sessionStartedAt,
     lastActivityAt,
     onDraftError: () => onNotify('Could not auto-save draft — storage may be full.'),
@@ -259,6 +262,9 @@ export default function LogWorkout({
           setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
           setStatus(existingDraft.data.status || 'completed');
           setEffortZone(existingDraft.data.effortZone || '');
+          setSessionRpe(existingDraft.data.sessionRpe ?? null);
+          setPhaseTag(existingDraft.data.phaseTag ?? null);
+          setReadiness(existingDraft.data.readiness ?? null);
           setSessionStartedAt(existingDraft.data.startedAt || null);
           setLastActivityAt(existingDraft.data.lastActivityAt || existingDraft.data.startedAt || null);
           setFocusedIndex(0);
@@ -287,6 +293,9 @@ export default function LogWorkout({
         setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
         setStatus(existingDraft.data.status || 'completed');
         setEffortZone(existingDraft.data.effortZone || '');
+        setSessionRpe(existingDraft.data.sessionRpe ?? null);
+        setPhaseTag(existingDraft.data.phaseTag ?? null);
+        setReadiness(existingDraft.data.readiness ?? null);
         setSessionStartedAt(existingDraft.data.startedAt || null);
         setLastActivityAt(existingDraft.data.lastActivityAt || existingDraft.data.startedAt || null);
         const firstIncomplete = existingDraft.data.items.findIndex(
