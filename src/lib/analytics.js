@@ -251,6 +251,17 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       };
     }
 
+    // Best (heaviest) non-warmup set for this item — used for row-level "best set" display.
+    const workingSets = (item.sets || []).filter((s) => !s.isWarmup);
+    const bestSetRaw = workingSets.length
+      ? workingSets.reduce((best, s) => {
+          const bw = Number(s.weightKg) || 0;
+          const aw = Number(best.weightKg) || 0;
+          return bw > aw ? s : best;
+        }, workingSets[0])
+      : null;
+    const bestSet = bestSetRaw ? { weightKg: Number(bestSetRaw.weightKg) || 0, reps: bestSetRaw.reps } : null;
+
     // Collect all prior completed occurrences for All-Time PR detection
     const allPriorMatches = [];
     for (const ps of priorCompleted) {
@@ -515,6 +526,10 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
           contextNote: orderNote || 'Weighted vs. bodyweight — not compared directly',
           prevChartVal: prevItem.totalReps || 0,
           latestChartVal: latestReps,
+          volumeKg: item.volumeKg,
+          est1RMKg: item.est1RMKg,
+          totalReps: item.totalReps,
+          bestSet,
           chartUnit: isHold ? 'sec' : 'reps',
         };
       }
@@ -541,6 +556,10 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         contextNote: orderNote,
         prevChartVal: prevReps || 0,
         latestChartVal: latestReps,
+        volumeKg: item.volumeKg,
+        est1RMKg: item.est1RMKg,
+        totalReps: item.totalReps,
+        bestSet,
         chartUnit: isHold ? 'sec' : 'reps',
       };
     }
@@ -629,6 +648,10 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       contextNote: notes.length ? notes.join(' · ') : null,
       prevChartVal: prevVol || 0,
       latestChartVal: latestVol,
+      volumeKg: item.volumeKg,
+      est1RMKg: item.est1RMKg,
+      totalReps: item.totalReps,
+      bestSet,
       chartUnit: weightUnit,
     };
   });
@@ -636,6 +659,11 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   const isDeload = latestSession.status === 'deload';
   const rows = rawRows.map((row, idx) => {
     const disc = getDisciplineMeta(row.modality);
+    const movementName = validItems[idx]?.name || row.name;
+    const last5 = getMovementTimeline(movementName, allSessions, weightUnit, distUnit).slice(-5).map((p) => ({
+      date: p.date,
+      value: p.value,
+    }));
     if (isDeload) {
       return {
         ...row,
@@ -644,14 +672,16 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         deltaText: 'Deload',
-        rawName: validItems[idx]?.name || row.name,
+        rawName: movementName,
+        last5,
         disciplineKey: disc.key,
         disciplineLabel: disc.label,
       };
     }
     return {
       ...row,
-      rawName: validItems[idx]?.name || row.name,
+      rawName: movementName,
+      last5,
       disciplineKey: disc.key,
       disciplineLabel: disc.label,
     };

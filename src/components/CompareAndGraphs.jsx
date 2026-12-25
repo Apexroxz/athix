@@ -53,6 +53,7 @@ export default function CompareAndGraphs({
   const [chartView, setChartView] = useState('delta');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
+  const [expandedRow, setExpandedRow] = useState(null);
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -223,6 +224,15 @@ export default function CompareAndGraphs({
   const sessionModLabel = uniqueMods.size > 1 ? `Hybrid (${uniqueMods.size} disciplines)` : modMeta.label;
   const overall = comparison.overallProgress;
 
+  // Best improved row (clearest numeric gain) for the top-card "win" line.
+  const bestWinRow = useMemo(() => {
+    const improved = (comparison.rows || []).filter((r) => r.isImproved && typeof r.pctDelta === 'number' && r.pctDelta > 0);
+    if (improved.length === 0) return null;
+    return improved.reduce((best, r) => (r.pctDelta > best.pctDelta ? r : best), improved[0]);
+  }, [comparison.rows]);
+
+  const bestWin = bestWinRow ? `${getShortExerciseName(bestWinRow.name)} ${bestWinRow.deltaText}` : null;
+
   return (
     <section aria-labelledby="compare-heading">
       <div className="sheet-header">
@@ -336,33 +346,45 @@ export default function CompareAndGraphs({
         <div
           className="bento-card"
           style={{
-            background: '#2F5BFF',
-            color: '#FFFFFF',
+            background: 'var(--surface)',
+            color: 'var(--text)',
+            border: '1px solid var(--border-strong)',
             marginBlockEnd: '0.85rem',
           }}
         >
-          <div
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: '3.25rem',
-              fontWeight: 700,
-              lineHeight: 1.02,
-              marginBlockEnd: '0.25rem',
-            }}
-          >
-            {!comparison.previousSession
-              ? 'First session'
-              : overall.direction === 'up'
-              ? 'Stronger'
-              : overall.direction === 'down'
-              ? 'Lighter'
-              : 'On par'}
-          </div>
-          <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
-            {comparison.previousSession
-              ? `${overall.improvedCount} up · ${overall.matchedCount} same · ${overall.declinedCount} down${overall.pctText ? ` · ${overall.pctText}` : ''}`
-              : 'Baseline saved — repeat this workout next time to see your % progress.'}
-          </div>
+          {comparison.previousSession ? (
+            <>
+              <div
+                style={{
+                  fontSize: '1.1rem',
+                  fontWeight: 600,
+                  marginBlockEnd: '0.2rem',
+                }}
+              >
+                {overall.direction === 'up'
+                  ? 'You lifted more than last time'
+                  : overall.direction === 'down'
+                  ? 'A little lighter this time — that\'s fine'
+                  : 'Same as last time — steady'}
+              </div>
+              {bestWin ? (
+                <div style={{ fontSize: '0.95rem', opacity: 0.9, marginBlockEnd: '0.2rem' }}>
+                  Best win: <strong>{bestWin}</strong>
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.9rem', opacity: 0.8, fontStyle: 'italic', marginBlockEnd: '0.2rem' }}>
+                  Keep showing up — every session counts.
+                </div>
+              )}
+              <div style={{ fontSize: '0.95rem', opacity: 0.85 }}>
+                {`${overall.improvedCount} up · ${overall.matchedCount} same · ${overall.declinedCount} down${overall.pctText ? ` · ${overall.pctText}` : ''}`}
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
+              Baseline saved — repeat this workout next time to see your % progress.
+            </div>
+          )}
           {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
             <div className="rollup-chips" style={{ marginBlockStart: '0.5rem' }}>
               {overall.disciplineRollups.map((r) => (
@@ -421,8 +443,26 @@ export default function CompareAndGraphs({
           const currBest = formatBestSet(latestSession);
           const isSameDelta = !row.isImproved && !row.isDeclined;
 
+          const prevMatchItem = comparison.previousSession?.items?.find(
+            (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
+          );
+          const currentSets = (latestMatchItem?.sets || []).filter((s) => !s.isWarmup);
+          const prevSets = (prevMatchItem?.sets || []).filter((s) => !s.isWarmup);
+
+          const last5Trend = (pts) => {
+            if (!pts || pts.length < 2) return null;
+            const first = Number(pts[0].value) || 0;
+            const last = Number(pts[pts.length - 1].value) || 0;
+            const diff = last - first;
+            return `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} ${row.chartUnit || weightUnit} vs ${pts.length} sessions ago`;
+          };
+
+          const rowVolume = row.volumeKg != null ? convertWeightFromKg(row.volumeKg, weightUnit) : 0;
+          const rowBestSet = row.bestSet ? `${convertWeightFromKg(row.bestSet.weightKg, weightUnit)} × ${row.bestSet.reps}` : null;
+          const rowE1rm = row.est1RMKg != null ? convertWeightFromKg(row.est1RMKg, weightUnit) : 0;
+
           return (
-            <div key={`${row.name}-${i}`}>
+            <div key={`${row.name}-${i}`} onClick={() => setExpandedRow(expandedRow === row.name ? null : row.name)} style={{ cursor: 'pointer' }}>
               {showGroupHead && (
                 <div className="discipline-group-head">
                   <span>{row.disciplineLabel}</span>
@@ -460,6 +500,31 @@ export default function CompareAndGraphs({
                   )}
                 </div>
 
+                {comparison.previousSession && !row.skipped && (
+                  <div className="compare-row-meta">
+                    <span className="meta-item">
+                      <span className="muted">Vol</span>{' '}
+                      {rowVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit} vol
+                    </span>
+                    {rowBestSet && (
+                      <span className="meta-item">
+                        <span className="muted">Best</span>{' '}
+                        {rowBestSet}
+                      </span>
+                    )}
+                    <span className="meta-item">
+                      <span className="muted">e1RM</span>{' '}
+                      {rowE1rm.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}
+                    </span>
+                    {row.last5 && row.last5.length > 0 && (
+                      <span className="meta-item">
+                        <span className="muted">Last 5</span>{' '}
+                        {last5Trend(row.last5)}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 <div className="compare-row-sub">
                   {row.skipped ? (
                     !comparison.previousSession ? <span className="muted">Skipped</span> : null
@@ -494,6 +559,41 @@ export default function CompareAndGraphs({
                 {row.contextNote && (
                   <div className="small muted" style={{ marginBlockStart: '0.2rem' }}>
                     {row.contextNote}
+                  </div>
+                )}
+
+                {expandedRow === row.name && comparison.previousSession && !row.skipped && (
+                  <div className="compare-row-details">
+                    {currentSets.length > 0 && (
+                      <div className="details-section">
+                        <div className="details-title">Set by set vs {row.prevDate || 'previous'}</div>
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {currentSets.map((set, si) => {
+                            const p = prevSets[si];
+                            return (
+                              <div key={si} className="set-pair" style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                                <span className="small muted">Set {si + 1}</span>
+                                <span className="num">
+                                  {convertWeightFromKg(Number(set.weightKg) || 0, weightUnit)} × {set.reps}
+                                  {p && (
+                                    <span className="muted" style={{ fontSize: '0.75rem' }}>
+                                      {' '}(was {convertWeightFromKg(Number(p.weightKg) || 0, weightUnit)} × {p.reps})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <div className="details-section">
+                      <div className="details-title">Last 5 sessions</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBlockStart: '0.25rem' }}>
+                        <Sparkline points={row.last5} improved={row.isImproved} declined={row.isDeclined} />
+                        <span className="small muted">{last5Trend(row.last5) || '—'}</span>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
