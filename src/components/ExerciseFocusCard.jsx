@@ -15,8 +15,6 @@ export default function ExerciseFocusCard({
   startRestTimer,
   setKeypadTarget,
   setActionSheetIndex,
-  setSwapQuery,
-  setExercisePicker,
   weightUnit,
   weightStep,
   restPresetSec,
@@ -80,8 +78,6 @@ export default function ExerciseFocusCard({
         <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
           {activeItem.skipped ? (
             'Skipped'
-          ) : setsArr.length === 0 ? (
-            'No sets — tap Add set'
           ) : (
             <>
               Set {safeSetIdx + 1} of {setsArr.length}
@@ -252,7 +248,7 @@ export default function ExerciseFocusCard({
           </button>
           <button
             type="button"
-            onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight), isAddedWeight: Boolean(activeItem.isAddedWeight), isAssisted: Boolean(activeItem.isAssisted) })}
+            onClick={() => setKeypadTarget({ idx: focusedIndex, setIdx: safeSetIdx, weightDisplay: String(dispWeight), reps: String(currSet.reps ?? 0), isBodyweight: Boolean(activeItem.isBodyweight) })}
             style={{
               flex: 1,
               minWidth: 0,
@@ -294,8 +290,7 @@ export default function ExerciseFocusCard({
 
       <button
         type="button"
-        className="btn btn-primary"
-        disabled={setsArr.length === 0 && !isFinishAction && !isNextAction}
+        className={`btn ${completedCount < items.length ? 'btn-primary' : ''}`}
         style={{ width: '100%', height: '54px', fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, justifyContent: 'center' }}
         onClick={() => {
           triggerHaptic('setDone');
@@ -317,7 +312,7 @@ export default function ExerciseFocusCard({
             }
             return s;
           });
-          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, Boolean(activeItem.isBodyweight)), touched: true });
+          updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
           const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
           const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
           const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
@@ -327,6 +322,9 @@ export default function ExerciseFocusCard({
           }
           if (nextUndone >= 0) {
             setActiveSetIndex(nextUndone);
+          } else if (focusedIndex + 1 < items.length) {
+            setFocusedIndex(focusedIndex + 1);
+            setActiveSetIndex(0);
           }
         }}
       >
@@ -341,7 +339,7 @@ export default function ExerciseFocusCard({
           onClick={() => {
             const last = setsArr[setsArr.length - 1] || { weightKg: 0, reps: 8 };
             const nextSets = [...setsArr, { weightKg: last.weightKg || 0, reps: last.reps || 8, done: false, isWarmup: false }];
-            updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, Boolean(activeItem.isBodyweight)), touched: true });
+            updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
             const firstUndone = getNextUnfinishedSetIndex(nextSets);
             setActiveSetIndex(firstUndone >= 0 ? firstUndone : nextSets.length - 1);
           }}
@@ -355,16 +353,26 @@ export default function ExerciseFocusCard({
           style={{ flex: 1, justifyContent: 'center', background: 'var(--surface)' }}
           onClick={() => {
             if (setsArr.length === 0) return;
-            const prevSets = setsArr.slice();
+            const prevSets = setsArr.map((s) => ({ ...s }));
             const removedIdx = safeSetIdx;
+            const removedNum = removedIdx + 1;
+            const targetIdx = focusedIndex;
             const nextSets = setsArr.filter((_, si) => si !== removedIdx);
-            updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, Boolean(activeItem.isBodyweight)), touched: true });
-            setActiveSetIndex(Math.min(removedIdx, Math.max(0, nextSets.length - 1)));
-            onNotify?.(`Set ${removedIdx + 1} removed.`, {
+            updateItem(targetIdx, {
+              sets: nextSets,
+              rawQuickInput: formatSetsToRaw(nextSets, Boolean(activeItem.isBodyweight)),
+              touched: true,
+            });
+            setActiveSetIndex(Math.max(0, Math.min(removedIdx, nextSets.length - 1)));
+            onNotify?.(`Removed set ${removedNum}.`, {
               label: 'Undo',
               onClick: () => {
-                updateItem(focusedIndex, { sets: prevSets, rawQuickInput: formatSetsToRaw(prevSets, Boolean(activeItem.isBodyweight)), touched: true });
-                setActiveSetIndex(removedIdx);
+                updateItem(targetIdx, {
+                  sets: prevSets,
+                  rawQuickInput: formatSetsToRaw(prevSets, Boolean(activeItem.isBodyweight)),
+                  touched: true,
+                });
+                setActiveSetIndex(Math.max(0, Math.min(removedIdx, prevSets.length - 1)));
               },
             });
           }}

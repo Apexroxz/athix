@@ -1862,22 +1862,11 @@ export default function LogWorkout({
                         className="btn btn-ghost btn-sm"
                         aria-label={`Remove set ${sIdx + 1}`}
                         onClick={() => {
-                          const prevSets = item.sets.slice();
                           const nextSets = item.sets.filter((_, k) => k !== sIdx);
                           updateItem(idx, {
                             sets: nextSets,
                             rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
                             touched: true,
-                          });
-                          onNotify?.(`Set ${sIdx + 1} removed.`, {
-                            label: 'Undo',
-                            onClick: () => {
-                              updateItem(idx, {
-                                sets: prevSets,
-                                rawQuickInput: formatSetsToRaw(prevSets, item.isBodyweight),
-                                touched: true,
-                              });
-                            },
                           });
                         }}
                       >
