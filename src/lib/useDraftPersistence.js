@@ -19,6 +19,7 @@ export function useDraftPersistence({
   status,
   effortZone,
   sessionStartedAt,
+  lastActivityAt = null,
 }) {
   const [hasDraftEdits, setHasDraftEdits] = useState(false);
   const [resumeDraftInfo, setResumeDraftInfo] = useState(null);
@@ -30,10 +31,16 @@ export function useDraftPersistence({
     let cancelled = false;
     if (editingSession || sessionStarted || freestyleMode) return undefined;
     (async () => {
-      const todayStr = toLocalDateString(new Date());
+      const nowDate = new Date();
+      const todayStr = toLocalDateString(nowDate);
+      const yestDate = new Date(nowDate);
+      yestDate.setDate(nowDate.getDate() - 1);
+      const yesterdayStr = toLocalDateString(yestDate);
       const keysToCheck = [
         `draft-freestyle-${todayStr}`,
         ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${todayStr}`),
+        `draft-freestyle-${yesterdayStr}`,
+        ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${yesterdayStr}`),
       ];
       for (const k of keysToCheck) {
         const d = await db.drafts.get(k).catch(() => null);
@@ -43,7 +50,7 @@ export function useDraftPersistence({
         if (!cancelled && hasTouched) {
           const isFreestyle = k.startsWith('draft-freestyle-');
           const matchedDay = !isFreestyle && activeProgram
-            ? (activeProgram.days || []).find((day) => `draft-${activeProgram.id}-${day.id}-${todayStr}` === k)
+            ? (activeProgram.days || []).find((day) => k.startsWith(`draft-${activeProgram.id}-${day.id}-`))
             : null;
           const draftItems = d?.data?.items || [];
           const doneCnt = draftItems.filter((it) => isItemCompleted(it, matchedDay?.modality || 'weightlifting')).length;
@@ -72,7 +79,16 @@ export function useDraftPersistence({
       if (!skipDraftSaveRef.current) {
         db.drafts.put({
           key: draftKey,
-          data: { items, notes, photos, status, effortZone, startedAt: sessionStartedAt, hasEdits: hasDraftEdits },
+          data: {
+            items,
+            notes,
+            photos,
+            status,
+            effortZone,
+            startedAt: sessionStartedAt,
+            lastActivityAt,
+            hasEdits: hasDraftEdits,
+          },
           updatedAt: Date.now(),
         });
       }
@@ -89,7 +105,7 @@ export function useDraftPersistence({
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flushDraft);
     };
-  }, [draftKey, items, notes, photos, status, effortZone, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
+  }, [draftKey, items, notes, photos, status, effortZone, sessionStartedAt, lastActivityAt, hasDraftEdits, selectedDay, freestyleMode, editingSession]);
 
   return { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef };
 }

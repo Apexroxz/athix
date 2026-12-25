@@ -45,6 +45,7 @@ import ActionSheetDialog from './ActionSheetDialog.jsx';
 import SessionToolsDialog from './SessionToolsDialog.jsx';
 import { useSessionClock } from '../lib/useSessionClock.js';
 import { useRestTimer } from '../lib/useRestTimer.js';
+import { resolveSessionTiming, shouldPromptIdleFinish } from '../lib/sessionDuration.js';
 import { useDraftPersistence } from '../lib/useDraftPersistence.js';
 import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
 import { useActiveSessionNotification } from '../lib/useActiveSessionNotification.js';
@@ -103,7 +104,16 @@ export default function LogWorkout({
   const restSoundEnabledRef = useRef(true);
   restSoundEnabledRef.current = restSoundEnabled;
   const audioCtxRef = useRef(null);
-  const { sessionStartedAt, setSessionStartedAt, sessionElapsedSec, clockMode, setClockMode } = useSessionClock({
+  const {
+    sessionStartedAt,
+    setSessionStartedAt,
+    lastActivityAt,
+    setLastActivityAt,
+    markActivity,
+    sessionElapsedSec,
+    clockMode,
+    setClockMode,
+  } = useSessionClock({
     editingSession,
     sessionStarted,
     freestyleMode,
@@ -111,6 +121,15 @@ export default function LogWorkout({
     audioCtxRef,
     onNotify,
   });
+  const [manualDurationMin, setManualDurationMin] = useState(() => {
+    if (!editingSession) return '';
+    if (editingSession.manualDurationMin > 0) return String(editingSession.manualDurationMin);
+    if (editingSession.metrics?.totalDurationMin > 0 && !editingSession.metrics?.durationEstimated) {
+      return String(Math.round(editingSession.metrics.totalDurationMin));
+    }
+    return '';
+  });
+  const [idleFinishPrompt, setIdleFinishPrompt] = useState(null);
 
   // State used by resetSession — declared before resetSession to avoid TDZ
   // errors when the useCallback dependency array is evaluated.
@@ -123,10 +142,11 @@ export default function LogWorkout({
     cancelUnfinishedWorkoutReminder();
     setItems(createInitialItemsForDay(selectedDay, allSessions));
     setNotes('');
-    setSessionStartedAt(Date.now());
+    setSessionStartedAt(null);
+    setLastActivityAt(null);
     setFocusedIndex(0);
     setReopenedDoneRows({});
-  }, [draftKey, selectedDay, allSessions, createInitialItemsForDay, setNotes, setSessionStartedAt, setFocusedIndex, setReopenedDoneRows, cancelUnfinishedWorkoutReminder, setItems]);
+  }, [draftKey, selectedDay, allSessions, createInitialItemsForDay, setNotes, setSessionStartedAt, setLastActivityAt, setFocusedIndex, setReopenedDoneRows, cancelUnfinishedWorkoutReminder, setItems]);
   const [keypadTarget, setKeypadTarget] = useState(null);
   const [plateCalcWeight, setPlateCalcWeight] = useState(null);
   const actionSheetRef = useRef(null);
@@ -168,6 +188,7 @@ export default function LogWorkout({
     status,
     effortZone,
     sessionStartedAt,
+    lastActivityAt,
   });
 
   useEffect(() => {
@@ -224,7 +245,8 @@ export default function LogWorkout({
           setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
           setStatus(existingDraft.data.status || 'completed');
           setEffortZone(existingDraft.data.effortZone || '');
-          setSessionStartedAt(existingDraft.data.startedAt || Date.now());
+          setSessionStartedAt(existingDraft.data.startedAt || null);
+          setLastActivityAt(existingDraft.data.lastActivityAt || existingDraft.data.startedAt || null);
           setFocusedIndex(0);
         } else if (!cancelled) {
           setItems([]);
@@ -232,7 +254,8 @@ export default function LogWorkout({
           setPhotos([]);
           setStatus('completed');
           setEffortZone('');
-          setSessionStartedAt(Date.now());
+          setSessionStartedAt(null);
+          setLastActivityAt(null);
           setFocusedIndex(0);
         }
         setExpandedSetRows({});
@@ -250,7 +273,8 @@ export default function LogWorkout({
         setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
         setStatus(existingDraft.data.status || 'completed');
         setEffortZone(existingDraft.data.effortZone || '');
-        setSessionStartedAt(existingDraft.data.startedAt || Date.now());
+        setSessionStartedAt(existingDraft.data.startedAt || null);
+        setLastActivityAt(existingDraft.data.lastActivityAt || existingDraft.data.startedAt || null);
         const firstIncomplete = existingDraft.data.items.findIndex(
           (it) => !isItemCompleted(it, selectedDay.modality)
         );
@@ -261,7 +285,8 @@ export default function LogWorkout({
         setPhotos([]);
         setStatus('completed');
         setEffortZone('');
-        setSessionStartedAt(Date.now());
+        setSessionStartedAt(null);
+        setLastActivityAt(null);
         setFocusedIndex(0);
       }
       setExpandedSetRows({});
@@ -661,6 +686,15 @@ export default function LogWorkout({
   }
 
   function updateItem(idx, patch, shouldAdvance = false) {
+    const loggedActivity =
+      patch?.completed === true ||
+      (Array.isArray(patch?.sets) && patch.sets.some((s) => s.done)) ||
+      (patch?.roundsCompleted != null && Number(patch.roundsCompleted) > 0) ||
+      Boolean(patch?.durationInput) ||
+      Boolean(patch?.scoreInput);
+    if (!editingSession && loggedActivity) {
+      markActivity();
+    }
     setItems((prev) => {
       const next = prev.map((it, i) => (i === idx ? { ...it, ...patch } : it));
       if (shouldAdvance) {
@@ -849,7 +883,7 @@ export default function LogWorkout({
     setSwapQuery('');
   }
 
-  async function handleSaveSession(forcePartial = false) {
+  async function handleSaveSession(forcePartial = false, finishTimingOverride = null) {
     const anyTouched = items.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
     if (!editingSession && !anyTouched) {
       onNotify('Tap ✓ on a set or block (or enter numbers) before saving.');
@@ -900,20 +934,34 @@ export default function LogWorkout({
           const secs = parseTimeToSeconds(item.durationInput);
           return {
             ...item,
-            durationSec: secs ?? (item.targetDurationMin || 25) * 60,
+            durationSec: secs ?? null,
           };
         }
         return item;
       });
 
-      const finishedAt = editingSession?.finishedAt || Date.now();
-      const startedAt = editingSession?.startedAt || sessionStartedAt || finishedAt;
+      const nowMs = Date.now();
+      if (!editingSession && !finishTimingOverride && shouldPromptIdleFinish(lastActivityAt, nowMs)) {
+        const idleMin = Math.round((nowMs - lastActivityAt) / 60000);
+        setIdleFinishPrompt({ forcePartial, idleMin });
+        setSaving(false);
+        return;
+      }
+
+      const resolvedTiming = resolveSessionTiming({
+        editingSession,
+        sessionStartedAt,
+        lastActivityAt,
+        now: nowMs,
+        manualDurationMin: editingSession ? manualDurationMin : null,
+        useLastActivityAsEnd: finishTimingOverride === 'lastActivity',
+      });
+      const finishedAt = resolvedTiming.finishedAt || nowMs;
+      const startedAt = resolvedTiming.startedAt;
       const sessionBwKg = Number(editingSession?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
       const { items: computedItems, metrics } = computeSessionSummary(
         preparedItems,
-        editingSession && (!editingSession.startedAt || !editingSession.finishedAt)
-          ? null
-          : { startedAt, finishedAt },
+        resolvedTiming,
         sessionBwKg
       );
 
@@ -943,8 +991,9 @@ export default function LogWorkout({
           notes: notes.trim(),
           photos,
           bodyweightKg: sessionBwKg,
-          startedAt: editingSession.startedAt || null,
-          finishedAt: editingSession.finishedAt || null,
+          startedAt: resolvedTiming.startedAt,
+          finishedAt: resolvedTiming.finishedAt,
+          manualDurationMin: resolvedTiming.manualDurationMin,
           items: computedItems,
           metrics,
         });
@@ -957,7 +1006,8 @@ export default function LogWorkout({
         localDate,
         timestamp: finishedAt,
         startedAt,
-        finishedAt,
+        finishedAt: startedAt ? finishedAt : null,
+        manualDurationMin: resolvedTiming.manualDurationMin,
         bodyweightKg: sessionBwKg,
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
@@ -1098,6 +1148,62 @@ export default function LogWorkout({
           </button>
         </div>
       </div>
+
+      {editingSession && (
+        <div className="bento-card" style={{ marginBlockEnd: '0.6rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+          <label htmlFor="edit-duration-min" className="small" style={{ fontWeight: 600 }}>
+            Workout duration (min)
+          </label>
+          <input
+            id="edit-duration-min"
+            type="number"
+            inputMode="numeric"
+            min="1"
+            placeholder="Optional"
+            value={manualDurationMin}
+            onChange={(e) => setManualDurationMin(e.target.value)}
+            style={{ width: '96px', textAlign: 'right' }}
+          />
+        </div>
+      )}
+
+      {idleFinishPrompt && (
+        <div className="bento-card" style={{ marginBlockEnd: '0.75rem', border: '1px solid var(--border-strong)', display: 'grid', gap: '0.5rem' }} role="alertdialog" aria-label="No recent activity">
+          <strong style={{ fontSize: '0.95rem' }}>
+            No activity for {idleFinishPrompt.idleMin} min
+          </strong>
+          <p className="small muted" style={{ margin: 0 }}>
+            Do you want to end the workout at your last logged set, or right now?
+          </p>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const { forcePartial } = idleFinishPrompt;
+                setIdleFinishPrompt(null);
+                handleSaveSession(forcePartial, 'lastActivity');
+              }}
+            >
+              End at last set
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const { forcePartial } = idleFinishPrompt;
+                setIdleFinishPrompt(null);
+                handleSaveSession(forcePartial, 'now');
+              }}
+            >
+              End now
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setIdleFinishPrompt(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {items.length > 0 && (
         <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap', marginBlockEnd: '0.55rem' }}>

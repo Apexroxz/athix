@@ -131,13 +131,17 @@ export function computeSessionSummary(items, timing = null, bodyweightKg = 0) {
   const totalVolumeKg = Number(computed.reduce((s, i) => s + (i.volumeKg || 0), 0).toFixed(1));
   const totalDistanceKm = Number(computed.reduce((s, i) => s + (i.distanceKm || 0), 0).toFixed(2));
   const totalRounds = computed.reduce((s, i) => s + (i.roundsCompleted || 0), 0);
+  const manualMin = Number(timing?.manualDurationMin);
+  const hasManualDuration = Number.isFinite(manualMin) && manualMin > 0;
   const hasRecordedTimes = Boolean(
     timing?.startedAt && timing?.finishedAt && timing.finishedAt > timing.startedAt
   );
-  const totalDurationMin = hasRecordedTimes
+  const totalDurationMin = hasManualDuration
+    ? Math.round(manualMin)
+    : hasRecordedTimes
     ? Math.max(1, Math.round((timing.finishedAt - timing.startedAt) / 60000))
     : Number(computed.reduce((s, i) => s + (i.durationMin || 0), 0).toFixed(1));
-  const durationEstimated = !hasRecordedTimes && totalDurationMin > 0;
+  const durationEstimated = !hasManualDuration && !hasRecordedTimes && totalDurationMin > 0;
   return {
     items: computed,
     metrics: { totalVolumeKg, totalDistanceKm, totalRounds, totalDurationMin, durationEstimated },
