@@ -207,6 +207,7 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
   let targetPercent = null;
   let targetWeightKg = null;
   let isAddedWeight = false;
+  let isAssisted = false;
   let detectedUnit = defaultUnit;
   let isPerSide = /\b(each(?:\s*(?:arm|hand|side|leg))?|per\s*hand|per\s*side|per\s*leg|each\s*arm|each\s*leg|single[\s-]*(?:arm|leg)|one[\s-]*(?:arm|leg)|unilateral|bulgarian\s*split|split\s*squat)\b/i.test(line);
 
@@ -252,6 +253,7 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
   const pctMatch = line.match(/(?:@|at)?\s*(\d+(?:\.\d+)?)\s*%/i);
   const addedWeightMatch = line.match(/\+\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
   const weightMatch = line.match(/(?:@|at)?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
+  const assistedMatch = line.match(/-\s*(\d+(?:\.\d+)?)\s*(kg|kgs|lbs?|pounds?)\b/i);
   if (pctMatch) {
     targetPercent = Number(pctMatch[1]);
     targetWeightKg = null;
@@ -260,6 +262,12 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
     detectedUnit = /lb|pound/i.test(addedWeightMatch[2]) ? 'lbs' : 'kg';
     targetWeightKg = detectedUnit === 'lbs' ? Number((val / 2.20462).toFixed(1)) : val;
     isAddedWeight = true;
+  } else if (assistedMatch) {
+    const val = Number(assistedMatch[1]);
+    detectedUnit = /lb|pound/i.test(assistedMatch[2]) ? 'lbs' : 'kg';
+    targetWeightKg = detectedUnit === 'lbs' ? Number((-val / 2.20462).toFixed(1)) : -val;
+    isAddedWeight = true;
+    isAssisted = true;
   } else if (weightMatch) {
     const val = Number(weightMatch[1]);
     detectedUnit = /lb|pound/i.test(weightMatch[2]) ? 'lbs' : 'kg';
@@ -305,9 +313,8 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
 
   const resolved = resolveMovementName(namePart || line);
   const isBodyweight =
-    !isAddedWeight &&
-    (resolved.equipment === 'body only' ||
-      /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|plank|burpees|bodyweight)\b/i.test(namePart));
+    resolved.equipment === 'body only' ||
+    /\b(pull-?ups?|chin-?ups?|push-?ups?|dips|plank|burpees|bodyweight)\b/i.test(namePart);
 
   const isTimedHold =
     Boolean(holdMatch) ||
@@ -326,6 +333,7 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
     targetPercent,
     targetWeightKg,
     isAddedWeight,
+    isAssisted,
     supersetGroup,
     isBodyweight,
     isTimedHold,
@@ -749,7 +757,6 @@ export function parseRawSetsInput(raw, defaultUnit = 'kg', fallbackWeightKg = 0,
     // Space-only shorthand on phone keyboards: "70 6 6 5" or "12.5 10 10 10" -> weight + rep list
     const maxRest = nums.length > 1 ? Math.max(...nums.slice(1)) : 0;
     const looksLikeWeightPlusReps =
-      !isBodyweight &&
       nums.length >= 2 &&
       (nums[0] > 20 || String(nums[0]).includes('.') || nums[0] > maxRest * 1.4);
 
@@ -758,8 +765,10 @@ export function parseRawSetsInput(raw, defaultUnit = 'kg', fallbackWeightKg = 0,
       return nums.slice(1).map((r) => ({ weightKg: kg, reps: Math.round(r) }));
     }
 
+    // For bodyweight exercises with added weight, preserve weightKg if set
+    const weightKg = isBodyweight && targetWeightKg == null ? fallbackWeightKg : (isBodyweight ? 0 : fallbackWeightKg);
     return nums.map((r) => ({
-      weightKg: isBodyweight ? 0 : fallbackWeightKg,
+      weightKg,
       reps: Math.round(r),
     }));
   }
