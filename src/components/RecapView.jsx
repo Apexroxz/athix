@@ -4,7 +4,7 @@ import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
-import { downloadJsonBackupFile } from '../lib/db.js';
+import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import { ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
@@ -26,6 +26,7 @@ export default function RecapView({
   const [offset, setOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(null);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [weeklyGoalDays, setWeeklyGoalDays] = useState(3);
   const shareDialogRef = useRef(null);
 
   useEffect(() => {
@@ -51,6 +52,10 @@ export default function RecapView({
     setSelectedDate(null);
   }, [periodType, offset]);
 
+  useEffect(() => {
+    getSetting('athixWeeklyGoalDaysPerWeek', 3).then((val) => setWeeklyGoalDays(Number(val) || 3));
+  }, []);
+
   const daysSinceBackup = lastBackupAt
     ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
     : null;
@@ -61,6 +66,22 @@ export default function RecapView({
     [periodType, offset, allSessions, allPrograms, weightUnit, distUnit]
   );
   const weekStreak = useMemo(() => computeWeekStreak(allSessions), [allSessions]);
+  const sessionsThisWeek = useMemo(() => {
+    if (periodType !== 'week') return [];
+    return (allSessions || []).filter(
+      (s) => s.status === 'completed' && s.localDate >= recap.bounds.startStr && s.localDate <= recap.bounds.endStr
+    );
+  }, [periodType, recap.bounds, allSessions]);
+  const daysTrainedThisWeek = useMemo(() => new Set(sessionsThisWeek.map((s) => s.localDate)).size, [sessionsThisWeek]);
+  const totalCompleted = useMemo(() => (allSessions || []).filter((s) => s.status === 'completed').length, [allSessions]);
+  const nextMilestone = useMemo(() => {
+    const goal = Number(weeklyGoalDays) || 3;
+    const completedWeeks = Math.floor(totalCompleted / goal);
+    const remainder = totalCompleted % goal;
+    const remaining = remainder === 0 ? (completedWeeks > 0 ? 0 : goal) : goal - remainder;
+    const weekNumber = remainder === 0 && completedWeeks > 0 ? completedWeeks : completedWeeks + 1;
+    return { remaining, weekNumber };
+  }, [totalCompleted, weeklyGoalDays]);
   const prVault = useMemo(
     () => computeAllTimePRs(allSessions, weightUnit, distUnit),
     [allSessions, weightUnit, distUnit]
@@ -194,8 +215,18 @@ export default function RecapView({
         {recap.curr.sessionsCount > 0 ? 'On track.' : 'Ready when you are.'}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
-        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+      {periodType === 'week' && (
+        <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
+          <span style={{ color: 'var(--good)', fontWeight: 600 }}>
+            {weekStreak > 0
+              ? `You've logged {weekStreak} {weekStreak === 1 ? 'week' : 'weeks'} in a row — amazing consistency.`
+              : `Every session counts. You're off to a great start.`}
+          </span>
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: periodType === 'week' ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
+          <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
             {recap.curr.totalDurationMin >= 60
               ? `${(recap.curr.totalDurationMin / 60).toFixed(1)} h`
@@ -224,7 +255,35 @@ export default function RecapView({
           </div>
           <div className="small muted">Streak</div>
         </div>
+
+        {periodType === 'week' && (
+          <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05, color: 'var(--signal)' }}>
+              {daysTrainedThisWeek} / {weeklyGoalDays}
+            </div>
+            <div className="small muted">Days this week</div>
+            {daysTrainedThisWeek >= weeklyGoalDays ? (
+              <div className="small muted" style={{ marginBlockStart: '0.2rem', color: 'var(--good)' }}>
+                Weekly goal hit — amazing work!
+              </div>
+            ) : (
+              <div className="small muted" style={{ marginBlockStart: '0.2rem' }}>
+                {weeklyGoalDays - daysTrainedThisWeek} more day{weeklyGoalDays - daysTrainedThisWeek !== 1 ? 's' : ''} to go
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {periodType === 'week' && (
+        <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
+          <span style={{ color: 'var(--good)', fontWeight: 600 }}>
+            {nextMilestone.remaining > 0
+              ? `${nextMilestone.remaining} more workout${nextMilestone.remaining !== 1 ? 's' : ''} to Week ${nextMilestone.weekNumber}`
+              : `Week ${nextMilestone.weekNumber} complete — amazing work!`}
+          </span>
+        </div>
+      )}
 
       <ConsistencyStrip
         startStr={recap.bounds.startStr}

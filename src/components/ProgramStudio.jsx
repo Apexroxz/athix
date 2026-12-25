@@ -7,9 +7,11 @@ import { STARTER_TEMPLATES } from '../lib/starterTemplates.js';
 import {
   activateProgram,
   deleteProgramVersion,
+  getSetting,
   rememberCustomExercises,
   rememberModalityCorrection,
   saveNewProgramVersion,
+  setSetting,
   updateProgramInPlace,
 } from '../lib/db.js';
 
@@ -62,6 +64,7 @@ export default function ProgramStudio({
   const [programName, setProgramName] = useState(activeProgram?.name || 'My Training Plan');
   const [days, setDays] = useState(() => activeProgram?.days || []);
   const [rawText, setRawText] = useState(activeProgram?.rawText || '');
+  const [weeklyGoalDaysPerWeek, setWeeklyGoalDaysPerWeek] = useState(3);
   const [viewMode, setViewMode] = useState(initialMode === 'paste' ? 'paste' : 'builder'); // 'builder' | 'paste'
   const [sheetItemTarget, setSheetItemTarget] = useState(null); // { dayId, itemId }
   const [pickerState, setPickerState] = useState(null); // null | { mode: 'add' | 'swap', dayId, itemId? }
@@ -118,6 +121,14 @@ export default function ProgramStudio({
       onInitialModeConsumed?.();
     }
   }, [initialMode]);
+
+  useEffect(() => {
+    getSetting('athixWeeklyGoalDaysPerWeek', 3).then((val) => setWeeklyGoalDaysPerWeek(Number(val) || 3));
+  }, []);
+
+  useEffect(() => {
+    setSetting('athixWeeklyGoalDaysPerWeek', weeklyGoalDaysPerWeek);
+  }, [weeklyGoalDaysPerWeek]);
 
   useEffect(() => {
     skipNextAutoSaveRef.current = true;
@@ -548,6 +559,25 @@ export default function ProgramStudio({
               ))}
             </div>
           )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span className="field-label" style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+              Days per week
+            </span>
+            <select
+              id="weekly-goal-days"
+              aria-label="Weekly goal days per week"
+              className="compact-select"
+              value={weeklyGoalDaysPerWeek}
+              onChange={(e) => setWeeklyGoalDaysPerWeek(Number(e.target.value) || 3)}
+              style={{ minBlockSize: '48px', padding: '0.2rem 0.65rem', fontSize: '0.9rem' }}
+            >
+              {[3, 4, 5, 6, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
