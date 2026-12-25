@@ -265,3 +265,21 @@ export function detectPriorDayRunInterference(latestSession, allSessions = []) {
   }
   return null;
 }
+
+/**
+ * Flags earlier completed session(s) logged on the same day (two-a-days)
+ * so PM sessions account for AM systemic/local fatigue.
+ */
+export function detectSameDayInterference(latestSession, allSessions = []) {
+  if (!latestSession?.localDate) return null;
+  const latestTs = Number(latestSession.timestamp || latestSession.finishedAt || 0);
+  const earlierToday = (allSessions || []).filter((s) => {
+    if (!s || s.id === latestSession.id || s.status !== 'completed') return false;
+    if (s.localDate !== latestSession.localDate) return false;
+    const sTs = Number(s.timestamp || s.finishedAt || 0);
+    return latestTs > 0 && sTs > 0 && sTs < latestTs;
+  });
+  if (earlierToday.length === 0) return null;
+  const titles = earlierToday.map((s) => s.dayTitle || 'earlier workout').join(', ');
+  return `2nd session today (after ${titles}) — earlier fatigue may lower output.`;
+}

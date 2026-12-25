@@ -13,6 +13,7 @@ import { getShortExerciseName } from './exerciseCatalog.js';
  */
 import {
   detectPriorDayRunInterference,
+  detectSameDayInterference,
   getOrderShiftNotice,
   getSetVolumeWeight,
   summarizeReadiness,
@@ -824,6 +825,10 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   const runInterference = detectPriorDayRunInterference(normLatest, allSessions);
   if (runInterference) {
     contextAlerts.push(runInterference);
+  }
+  const sameDayNote = detectSameDayInterference(normLatest, allSessions);
+  if (sameDayNote) {
+    contextAlerts.push(sameDayNote);
   }
   const orderShiftedCount = rows.filter((r) => !r.skipped && r.contextNote && /fatigue may lower load/i.test(r.contextNote)).length;
   if (orderShiftedCount > 0) {

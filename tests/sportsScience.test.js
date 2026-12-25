@@ -7,6 +7,7 @@ import {
   computeRollingLoadTrend,
   computeSessionRpeLoad,
   detectPriorDayRunInterference,
+  detectSameDayInterference,
   getOrderShiftNotice,
   getSetVolumeWeight,
   summarizeReadiness,
@@ -153,4 +154,12 @@ test('detectPlateaus skips deload and low-readiness sessions', () => {
     },
   ];
   assert.deepEqual(detectPlateaus(sessions, 'kg'), []);
+});
+
+test('detectSameDayInterference flags second workout on the same day', () => {
+  const am = { id: 1, status: 'completed', localDate: '2026-12-26', timestamp: 1000, dayTitle: 'Morning Run' };
+  const pm = { id: 2, status: 'completed', localDate: '2026-12-26', timestamp: 5000, dayTitle: 'Evening Lift' };
+  const note = detectSameDayInterference(pm, [am, pm]);
+  assert.ok(note && /2nd session today \(after Morning Run\)/.test(note));
+  assert.equal(detectSameDayInterference(am, [am, pm]), null);
 });
