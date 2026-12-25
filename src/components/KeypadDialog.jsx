@@ -40,10 +40,14 @@ export default function KeypadDialog({
             </button>
           </div>
           <div className="grid-2" style={{ gap: '0.75rem', marginBlockEnd: '0.85rem' }}>
-            {!target.isBodyweight && (
+            {(!target.isBodyweight || target.isAddedWeight || target.isAssisted) && (
               <div>
                 <label htmlFor="keypad-weight" className="field-label">
-                  Weight ({weightUnit})
+                  {target.isAssisted
+                    ? `Assisted (${weightUnit})`
+                    : target.isAddedWeight
+                      ? `Added weight (${weightUnit})`
+                      : `Weight (${weightUnit})`}
                 </label>
                 <input
                   id="keypad-weight"
@@ -76,7 +80,7 @@ export default function KeypadDialog({
             <div style={{ display: 'flex', gap: '0.6rem', marginBlockEnd: '0.6rem' }}>
               <button
                 type="button"
-                className={`btn btn-ghost btn-sm ${target.isAddedWeight ? 'btn-primary' : ''}`}
+                className={target.isAddedWeight && !target.isAssisted ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                 onClick={() => setTarget((p) => ({ ...p, isAssisted: false, isAddedWeight: true }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >
@@ -84,7 +88,7 @@ export default function KeypadDialog({
               </button>
               <button
                 type="button"
-                className={`btn btn-ghost btn-sm ${target.isAssisted ? 'btn-primary' : ''}`}
+                className={target.isAssisted ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                 onClick={() => setTarget((p) => ({ ...p, isAssisted: true, isAddedWeight: true }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >
@@ -92,7 +96,7 @@ export default function KeypadDialog({
               </button>
               <button
                 type="button"
-                className={`btn btn-ghost btn-sm ${!target.isAddedWeight && !target.isAssisted ? 'btn-primary' : ''}`}
+                className={!target.isAddedWeight && !target.isAssisted ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
                 onClick={() => setTarget((p) => ({ ...p, isAddedWeight: false, isAssisted: false }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >

@@ -432,6 +432,9 @@ export default function CompareAndGraphs({
               const pctLabel = matchItem?.targetPercent != null ? ` @ ${matchItem.targetPercent}%` : '';
               return `${weightLabel} × ${repLabel}${pctLabel}`;
             }
+            if (w < 0) {
+              return `${w} ${weightUnit} × ${repLabel}`;
+            }
             if (matchItem?.targetPercent != null) {
               return `${repLabel} @ ${matchItem.targetPercent}%`;
             }
@@ -501,10 +504,13 @@ export default function CompareAndGraphs({
                 </div>
 
                 {comparison.previousSession && !row.skipped && (
-                  <div className="compare-row-meta">
+                  <div
+                    className="compare-row-meta"
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.75rem', fontSize: '0.82rem', marginBlockStart: '0.25rem' }}
+                  >
                     <span className="meta-item">
                       <span className="muted">Vol</span>{' '}
-                      {rowVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit} vol
+                      {rowVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}
                     </span>
                     {rowBestSet && (
                       <span className="meta-item">
