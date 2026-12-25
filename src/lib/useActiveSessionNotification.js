@@ -17,7 +17,7 @@ export function useActiveSessionNotification({
   sessionStartedAt,
 }) {
   useEffect(() => {
-    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0) return;
+    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0 || !sessionStartedAt) return;
     const doneCnt = items.filter((it) => isItemCompleted(it, displayModality)).length;
     const nextIt = items.find((it) => !isItemCompleted(it, displayModality));
     const title = freestyleMode ? 'Quick Workout' : (selectedDayTitle || 'Workout');

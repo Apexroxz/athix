@@ -206,7 +206,7 @@ export default function LogWorkout({
   useEffect(() => {
     if (quickStartNonce > 0) {
       setFreestyleMode(true);
-      setSessionStartedAt(Date.now());
+      setSessionStartedAt(null); setLastActivityAt(null);
       setSessionStarted(true);
       setExercisePicker({ mode: 'add' });
       setSwapQuery('');
@@ -550,7 +550,7 @@ export default function LogWorkout({
             onClick={() => {
               setSelectedDayId(nextDay.id);
               setFreestyleMode(false);
-              setSessionStartedAt(Date.now());
+              setSessionStartedAt(null); setLastActivityAt(null);
               setSessionStarted(true);
             }}
           >
@@ -575,7 +575,7 @@ export default function LogWorkout({
                     onClick={() => {
                       setSelectedDayId(day.id);
                       setFreestyleMode(false);
-                      setSessionStartedAt(Date.now());
+                      setSessionStartedAt(null); setLastActivityAt(null);
                       setSessionStarted(true);
                     }}
                   >
@@ -594,7 +594,7 @@ export default function LogWorkout({
             style={{ width: '100%', background: 'var(--bg)' }}
             onClick={() => {
               setFreestyleMode(true);
-              setSessionStartedAt(Date.now());
+              setSessionStartedAt(null); setLastActivityAt(null);
               setSessionStarted(true);
               setExercisePicker({ mode: 'add' });
               setSwapQuery('');

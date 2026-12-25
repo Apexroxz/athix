@@ -96,7 +96,7 @@ export default function ExercisePickerDialog({
           </div>
         )}
 
-        {results.map((ex) => {
+        {(picker?.mode !== 'swap' || query.trim() || substitutes.length === 0) && results.map((ex) => {
           const hint = getPrevHint(ex.name, ex.id);
           return (
             <div key={ex.id} className="row-item" style={{ paddingBlock: '0.6rem' }}>
