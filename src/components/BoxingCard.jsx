@@ -1,0 +1,121 @@
+import { Play } from '@phosphor-icons/react';
+import NumericDraftInput from './NumericDraftInput.jsx';
+
+export default function BoxingCard({ item, idx, mod, updateItem, setClockMode }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+      <div>
+        <label htmlFor={`rds-${idx}`} className="field-label">
+          Rounds
+        </label>
+        <NumericDraftInput
+          id={`rds-${idx}`}
+          inputMode="numeric"
+          min={1}
+          className="clean-input"
+          value={item.roundsCompleted ?? 6}
+          onCommit={(rds) => {
+            updateItem(idx, {
+              roundsCompleted: rds,
+              durationMin: Number((rds * (item.roundMin || 3)).toFixed(1)),
+              touched: true,
+            });
+          }}
+        />
+      </div>
+      <div>
+        <label htmlFor={`rpe-${idx}`} className="field-label">
+          RPE
+        </label>
+        <NumericDraftInput
+          id={`rpe-${idx}`}
+          inputMode="numeric"
+          min={1}
+          max={10}
+          className="clean-input"
+          value={item.rpe ?? 7}
+          onCommit={(rpe) => updateItem(idx, { rpe: rpe || 7, touched: true })}
+        />
+      </div>
+      <div>
+        <label htmlFor={`rmin-${idx}`} className="field-label">
+          Round (min)
+        </label>
+        <NumericDraftInput
+          id={`rmin-${idx}`}
+          inputMode="decimal"
+          min={0.5}
+          step="0.5"
+          className="clean-input"
+          value={item.roundMin ?? 3}
+          onCommit={(rm) => {
+            const nextRm = Math.max(0.5, Number(rm) || 3);
+            const rds = Number(item.roundsCompleted ?? 6);
+            updateItem(idx, {
+              roundMin: nextRm,
+              durationMin: Number((rds * nextRm).toFixed(1)),
+              touched: true,
+            });
+          }}
+        />
+      </div>
+      <div>
+        <label htmlFor={`rrest-${idx}`} className="field-label">
+          Rest (sec)
+        </label>
+        <NumericDraftInput
+          id={`rrest-${idx}`}
+          inputMode="numeric"
+          min={0}
+          className="clean-input"
+          value={item.roundRestSec ?? 60}
+          onCommit={(rs) => updateItem(idx, { roundRestSec: Math.max(0, Number(rs) || 0), touched: true })}
+        />
+      </div>
+      <button
+        type="button"
+        className="btn btn-sm"
+        style={{ gridColumn: '1 / -1', justifyContent: 'center', marginBlockStart: '0.1rem' }}
+        onClick={() => {
+          const totalRounds = Math.max(1, Number(item.roundsCompleted ?? 6));
+          const workSec = Math.max(10, Math.round(Number(item.roundMin ?? 3) * 60));
+          const restSec = Math.max(0, Math.round(Number(item.roundRestSec ?? 60)));
+          setClockMode({
+            type: 'rounds',
+            round: 1,
+            totalRounds,
+            workSec,
+            restSec,
+            phase: 'work',
+            phaseEndsAt: Date.now() + workSec * 1000,
+            secLeft: workSec,
+            startedAt: Date.now(),
+          });
+        }}
+      >
+        <Play size={14} weight="fill" aria-hidden="true" />
+        Start Round Timer ({item.roundsCompleted ?? 6} × {item.roundMin ?? 3}m / {item.roundRestSec ?? 60}s rest)
+      </button>
+      {mod === 'boxing' && (
+        <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.15rem' }}>
+          {['Shadow', 'Heavy Bag', 'Pads', 'Sparring'].map((drill) => (
+            <button
+              key={drill}
+              type="button"
+              className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
+              style={{ padding: '0.4rem 0.7rem', minBlockSize: '44px', fontSize: '0.82rem' }}
+              onClick={() =>
+                updateItem(idx, {
+                  drillType: item.drillType === drill ? '' : drill,
+                  touched: true,
+                })
+              }
+            >
+              {drill}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

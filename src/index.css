@@ -2138,6 +2138,11 @@ input[type='number'] {
   -moz-appearance: textfield;
 }
 
+.app-dialog .btn:not(.btn-primary):not(.btn-danger):not(.btn-ghost):not(.btn-danger-ghost) {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
 .file-btn-label {
   display: inline-flex;
   align-items: center;

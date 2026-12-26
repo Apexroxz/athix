@@ -404,11 +404,16 @@ export function buildSessionsCsv(sessions = [], weightUnit = 'kg') {
         item.volumeKg ?? '',
         item.distanceKm ?? '',
         hasRecordedTime ? item.durationMin ?? '' : '',
-        (s.notes || '').replace(/"/g, '""'),
+        s.notes || '',
       ]);
     }
   }
-  return rows.map((r) => r.map((cell) => `"${String(cell)}"`).join(',')).join('\n');
+  const csvSafeCell = (cell) => {
+    const str = String(cell ?? '').replace(/"/g, '""');
+    const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${neutralized}"`;
+  };
+  return rows.map((r) => r.map(csvSafeCell).join(',')).join('\n');
 }
 
 export async function exportSessionsCsv(weightUnit = 'kg') {

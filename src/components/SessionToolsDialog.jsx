@@ -339,6 +339,7 @@ export default function SessionToolsDialog({
           <button
             type="button"
             className="btn"
+            style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
             onClick={() => setShowOptions((v) => !v)}
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
