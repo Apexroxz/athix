@@ -369,3 +369,216 @@ export function getFocusDefaults(focusInput) {
     mesocycleNote: 'Build → Peak → ~60% Deload. Keep lifts stable across the block.',
   };
 }
+
+/**
+ * Calisthenics isometric progression tier ranking (Overcoming Gravity framework).
+ */
+export const PROGRESSION_TIER_RANK = {
+  tuck: 1,
+  'adv tuck': 2,
+  'advanced tuck': 2,
+  'single leg': 3,
+  'one leg': 3,
+  straddle: 4,
+  full: 5,
+};
+
+export function getProgressionTierRank(tier) {
+  const key = String(tier || '').trim().toLowerCase();
+  return PROGRESSION_TIER_RANK[key] || 0;
+}
+
+export function computeTotalHoldTimeSec(sets = []) {
+  return (sets || [])
+    .filter((s) => !s?.isWarmup)
+    .reduce((sum, s) => sum + (Number(s?.holdSec) || 0), 0);
+}
+
+export function getBestProgressionTier(sets = []) {
+  let best = '';
+  let bestRank = 0;
+  for (const s of sets || []) {
+    if (s?.isWarmup || !s?.progressionTier) continue;
+    const rank = getProgressionTierRank(s.progressionTier);
+    if (rank > bestRank) {
+      bestRank = rank;
+      best = s.progressionTier;
+    }
+  }
+  return best;
+}
+
+export function compareCalisthenicsProgression(currItem, prevItem) {
+  const currTier = getBestProgressionTier(currItem?.sets) || currItem?.progressionTier || '';
+  const prevTier = getBestProgressionTier(prevItem?.sets) || prevItem?.progressionTier || '';
+  const currRank = getProgressionTierRank(currTier);
+  const prevRank = getProgressionTierRank(prevTier);
+  const currHoldSec = computeTotalHoldTimeSec(currItem?.sets);
+  const prevHoldSec = computeTotalHoldTimeSec(prevItem?.sets);
+
+  if (currRank > 0 && prevRank > 0 && currRank > prevRank) {
+    return {
+      status: 'level_up',
+      isImproved: true,
+      isDeclined: false,
+      currTier,
+      prevTier,
+      currHoldSec,
+      prevHoldSec,
+      label: `Level up: ${prevTier} → ${currTier}`,
+    };
+  }
+  if (currRank > 0 && prevRank > 0 && currRank < prevRank) {
+    return {
+      status: 'tier_down',
+      isImproved: false,
+      isDeclined: false,
+      currTier,
+      prevTier,
+      currHoldSec,
+      prevHoldSec,
+      label: `${prevTier} → ${currTier} (easier leverage)`,
+    };
+  }
+  if (currHoldSec > 0 && prevHoldSec > 0) {
+    const diff = currHoldSec - prevHoldSec;
+    return {
+      status: diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat',
+      isImproved: diff > 0,
+      isDeclined: diff < 0,
+      currTier,
+      prevTier,
+      currHoldSec,
+      prevHoldSec,
+      diffSec: diff,
+      label: `${diff >= 0 ? '+' : ''}${diff}s hold${currTier ? ` (${currTier})` : ''}`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Boxing work-to-rest ratio and round fade detection.
+ * Based on combat sports monitoring research (sRPE + Kamandulis et al. W:R protocols).
+ */
+export function computeBoxingWorkRestRatio(roundMin = 3, roundRestSec = 60) {
+  const workSec = Math.max(1, Math.round((Number(roundMin) || 3) * 60));
+  const restSec = Math.max(0, Math.round(Number(roundRestSec ?? 60)));
+  if (restSec === 0) {
+    return { ratioText: 'No rest', workSec, restSec: 0, factor: 1.5 };
+  }
+  const ratio = workSec / restSec;
+  const ratioText =
+    ratio >= 1
+      ? `${Number(ratio.toFixed(1)).toString().replace(/\.0$/, '')}:1`
+      : `1:${Number((1 / ratio).toFixed(1)).toString().replace(/\.0$/, '')}`;
+  const factor = Number((workSec / (workSec + restSec)).toFixed(2));
+  return { ratioText, workSec, restSec, factor };
+}
+
+/**
+ * CrossFit RPM, work density, and EMOM consistency helpers.
+ */
+export function parseAmrapScore(scoreStr = '') {
+  const m = String(scoreStr || '').trim().match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
+  if (!m) return null;
+  return {
+    rounds: Number(m[1]) || 0,
+    extraReps: Number(m[2]) || 0,
+  };
+}
+
+export function computeCrossFitMetrics({
+  wodFormat = '',
+  scoreDisplay = '',
+  timeCapMin = null,
+  repsPerRound = null,
+  emomHits = null,
+  totalVolumeKg = 0,
+  durationMin = 0,
+} = {}) {
+  const fmt = String(wodFormat || '').toUpperCase();
+  const out = {
+    rpm: null,
+    workDensityKgPerMin: null,
+    emomConsistencyPct: null,
+    emomText: null,
+  };
+
+  const activeMin = Number(durationMin) > 0 ? Number(durationMin) : Number(timeCapMin) > 0 ? Number(timeCapMin) : 0;
+  if (fmt === 'AMRAP' && activeMin > 0 && Number(repsPerRound) > 0) {
+    const parsed = parseAmrapScore(scoreDisplay);
+    if (parsed) {
+      const totalReps = parsed.rounds * Number(repsPerRound) + parsed.extraReps;
+      out.rpm = Number((totalReps / activeMin).toFixed(1));
+    }
+  }
+  if (activeMin > 0 && Number(totalVolumeKg) > 0) {
+    out.workDensityKgPerMin = Math.round(Number(totalVolumeKg) / activeMin);
+  }
+  if (Array.isArray(emomHits) && emomHits.length > 0) {
+    const hits = emomHits.filter(Boolean).length;
+    out.emomConsistencyPct = Math.round((hits / emomHits.length) * 100);
+    out.emomText = `${hits}/${emomHits.length} min`;
+  }
+  return out;
+}
+
+/**
+ * Polarized 80/20 running intensity distribution (Seiler 3-zone physiological model).
+ * Zone 1 = Easy/LIT (below VT1), Zone 2 = Moderate/Grey Zone (VT1-VT2), Zone 3 = Hard/HIT (above VT2).
+ */
+export function inferRunZone(item = {}) {
+  const explicit = Number(item?.runZone);
+  if (explicit === 1 || explicit === 2 || explicit === 3) return explicit;
+  const text = `${item?.runType || ''} ${item?.name || ''}`.toLowerCase();
+  if (/\b(interval|sprint|hill|vo2|track|repeat|fartlek|race|hard)\b/.test(text)) return 3;
+  if (/\b(tempo|threshold|steady|moderate|progression)\b/.test(text)) return 2;
+  return 1;
+}
+
+export function computeRunningPolarizedMix(sessions = []) {
+  let zone1Min = 0;
+  let zone2Min = 0;
+  let zone3Min = 0;
+
+  for (const s of sessions || []) {
+    if (s?.status === 'skipped') continue;
+    for (const item of s?.items || []) {
+      if (item?.skipped) continue;
+      const mod = item?.itemModality || s?.modality;
+      if (mod !== 'running' && mod !== 'cardio') continue;
+      const dur = Number(item?.durationMin) || (Number(item?.durationSec) > 0 ? Number(item.durationSec) / 60 : 0);
+      if (dur <= 0) continue;
+      const z = inferRunZone(item);
+      if (z === 1) zone1Min += dur;
+      else if (z === 2) zone2Min += dur;
+      else zone3Min += dur;
+    }
+  }
+
+  const totalMin = Number((zone1Min + zone2Min + zone3Min).toFixed(1));
+  if (totalMin <= 0) {
+    return { zone1Min: 0, zone2Min: 0, zone3Min: 0, zone1Pct: 0, zone2Pct: 0, zone3Pct: 0, totalMin: 0, isPolarized: false };
+  }
+  const zone1Pct = Math.round((zone1Min / totalMin) * 100);
+  const zone3Pct = Math.round((zone3Min / totalMin) * 100);
+  const zone2Pct = Math.max(0, 100 - zone1Pct - zone3Pct);
+  return {
+    zone1Min: Number(zone1Min.toFixed(1)),
+    zone2Min: Number(zone2Min.toFixed(1)),
+    zone3Min: Number(zone3Min.toFixed(1)),
+    zone1Pct,
+    zone2Pct,
+    zone3Pct,
+    totalMin,
+    isPolarized: zone1Pct >= 70 && zone2Pct <= 20,
+  };
+}
+
+export function computeIntervalPaceSecPerKm({ repeats, distancePerRepM, totalWorkSec }) {
+  const totalKm = (Number(repeats) * Number(distancePerRepM)) / 1000;
+  const sec = Number(totalWorkSec);
+  if (!(totalKm > 0) || !(sec > 0)) return null;
+  return Math.round(sec / totalKm);
+}

@@ -1791,6 +1791,87 @@ export default function LogWorkout({
                                 }
                               />
                             </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.4rem' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ flex: '1 1 auto', justifyContent: 'center', minBlockSize: '44px' }}
+                                onClick={() => {
+                                  const fmt = String(item.wodFormat || 'For Time').toUpperCase();
+                                  const capMin = Math.max(1, Number(item.timeCapMin) || 12);
+                                  if (fmt === 'EMOM') {
+                                    setClockMode({
+                                      type: 'rounds',
+                                      round: 1,
+                                      totalRounds: capMin,
+                                      workSec: 60,
+                                      restSec: 0,
+                                      phase: 'work',
+                                      phaseEndsAt: Date.now() + 60000,
+                                      secLeft: 60,
+                                      startedAt: Date.now(),
+                                    });
+                                  } else {
+                                    setClockMode({
+                                      type: 'wod',
+                                      startedAt: Date.now(),
+                                      durationSec: capMin * 60,
+                                      secLeft: capMin * 60,
+                                    });
+                                  }
+                                }}
+                              >
+                                <Play size={14} weight="fill" aria-hidden="true" />
+                                Start {item.wodFormat || 'WOD'} Clock
+                              </button>
+                              {String(item.wodFormat || '').toUpperCase() === 'AMRAP' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  style={{ minBlockSize: '44px' }}
+                                  onClick={() => {
+                                    const raw = String(item.scoreInput || '').trim();
+                                    const m = raw.match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
+                                    const nextRounds = m ? Number(m[1]) + 1 : 1;
+                                    const extra = m && m[2] ? `+${m[2]}` : '';
+                                    updateItem(idx, { scoreInput: `${nextRounds}${extra}`, touched: true });
+                                  }}
+                                >
+                                  +1 Round
+                                </button>
+                              )}
+                              {String(item.wodFormat || '').toUpperCase() === 'EMOM' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    style={{ minBlockSize: '44px' }}
+                                    onClick={() => {
+                                      const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
+                                      updateItem(idx, { emomHits: [...prev, true], touched: true });
+                                    }}
+                                  >
+                                    Hit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    style={{ minBlockSize: '44px' }}
+                                    onClick={() => {
+                                      const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
+                                      updateItem(idx, { emomHits: [...prev, false], touched: true });
+                                    }}
+                                  >
+                                    Miss
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                            {Array.isArray(item.emomHits) && item.emomHits.length > 0 && (
+                              <div className="small muted" style={{ marginBlockStart: '0.25rem' }}>
+                                EMOM consistency: {item.emomHits.filter(Boolean).length}/{item.emomHits.length} min hit
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -1836,6 +1917,31 @@ export default function LogWorkout({
                                 placeholder="25:30"
                               />
                             </div>
+                            {mod === 'running' && (
+                              <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
+                                {[
+                                  { zone: 1, label: 'Easy · Z1', runType: 'easy' },
+                                  { zone: 2, label: 'Tempo · Z2', runType: 'tempo' },
+                                  { zone: 3, label: 'Intervals · Z3', runType: 'intervals' },
+                                ].map((z) => (
+                                  <button
+                                    key={z.zone}
+                                    type="button"
+                                    className={`seg-btn ${Number(item.runZone) === z.zone ? 'active' : ''}`}
+                                    style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+                                    onClick={() =>
+                                      updateItem(idx, {
+                                        runZone: Number(item.runZone) === z.zone ? null : z.zone,
+                                        runType: Number(item.runZone) === z.zone ? '' : z.runType,
+                                        touched: true,
+                                      })
+                                    }
+                                  >
+                                    {z.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
 

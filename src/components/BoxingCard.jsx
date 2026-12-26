@@ -1,5 +1,6 @@
 import { Play } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
+import { computeBoxingWorkRestRatio } from '../lib/sportsScience.js';
 
 export const BOXING_PUNCH_KEY = {
   1: 'Jab',
@@ -105,8 +106,32 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
         }}
       >
         <Play size={14} weight="fill" aria-hidden="true" />
-        Start Round Timer ({item.roundsCompleted ?? 6} × {item.roundMin ?? 3}m / {item.roundRestSec ?? 60}s rest)
+        Start Round Timer ({item.roundsCompleted ?? 6} × {item.roundMin ?? 3}m / {item.roundRestSec ?? 60}s rest · {computeBoxingWorkRestRatio(item.roundMin ?? 3, item.roundRestSec ?? 60).ratioText})
       </button>
+      {mod === 'boxing' && (
+        <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
+          <span className="small muted" style={{ marginInlineEnd: '0.15rem' }}>Late rounds:</span>
+          {[
+            { id: 'held', label: 'Output held' },
+            { id: 'faded', label: 'Faded late' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`seg-btn ${(item.roundFade || '') === opt.id ? 'active' : ''}`}
+              style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+              onClick={() =>
+                updateItem(idx, {
+                  roundFade: item.roundFade === opt.id ? '' : opt.id,
+                  touched: true,
+                })
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
       {mod === 'boxing' && (
         <>
           <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.15rem' }}>

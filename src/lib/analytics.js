@@ -12,6 +12,9 @@ import { getExerciseMeta, getShortExerciseName } from './exerciseCatalog.js';
  * Computes effective total load per set (bodyweight + added, or minus assist).
  */
 import {
+  compareCalisthenicsProgression,
+  computeBoxingWorkRestRatio,
+  computeCrossFitMetrics,
   detectPriorDayRunInterference,
   detectSameDayInterference,
   getOrderShiftNotice,
@@ -459,6 +462,15 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       const drillChanged = prevItem && prevDrill && latestDrill && prevDrill !== latestDrill;
       const notes = [];
       if (orderNote) notes.push(orderNote);
+      if (item.roundMin || item.roundRestSec != null) {
+        const wr = computeBoxingWorkRestRatio(item.roundMin ?? 3, item.roundRestSec ?? 60);
+        notes.push(`W:R ${wr.ratioText}`);
+      }
+      if (Array.isArray(item.combos) && item.combos.length > 0) {
+        notes.push(`Combos: ${item.combos.join(', ')}`);
+      }
+      if (item.roundFade === 'held') notes.push('Output held');
+      else if (item.roundFade === 'faded') notes.push('Faded late');
       if (item.note?.trim()) notes.push(item.note.trim());
 
       if (drillChanged) {
@@ -543,6 +555,21 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
           isDeclined = diff < 0;
         }
       }
+      const cfMetrics = computeCrossFitMetrics({
+        wodFormat: item.wodFormat,
+        scoreDisplay: item.scoreDisplay,
+        timeCapMin: item.timeCapMin,
+        repsPerRound: item.repsPerRound,
+        emomHits: item.emomHits,
+        totalVolumeKg: item.volumeKg,
+        durationMin: item.durationMin,
+      });
+      const cfNotes = [];
+      if (orderNote) cfNotes.push(orderNote);
+      if (item.timeCapMin) cfNotes.push(`Cap ${item.timeCapMin}m`);
+      if (cfMetrics.emomText) cfNotes.push(`EMOM ${cfMetrics.emomText}`);
+      if (cfMetrics.rpm) cfNotes.push(`${cfMetrics.rpm} RPM`);
+      if (cfMetrics.workDensityKgPerMin) cfNotes.push(`${cfMetrics.workDensityKgPerMin} kg/min`);
       return {
         name: `${item.name}${latestScale === 'Scaled' ? ' (Scaled)' : ''}`,
         modality: mod,
@@ -555,7 +582,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved,
         isDeclined,
         isPr: false,
-        contextNote: orderNote,
+        contextNote: cfNotes.length ? cfNotes.join(' · ') : null,
         prevChartVal: prevScore || 0,
         latestChartVal: latestScore || 0,
         chartUnit: lowerBetter ? 'sec' : 'score',
@@ -592,6 +619,31 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
           totalReps: item.totalReps,
           bestSet,
           chartUnit: isHold ? 'sec' : 'reps',
+        };
+      }
+
+      const calCmp = prevItem ? compareCalisthenicsProgression(item, prevItem) : null;
+      if (calCmp && (calCmp.status === 'level_up' || calCmp.status === 'tier_down')) {
+        return {
+          name: item.name,
+          modality: mod,
+          prevDate,
+          prevText: `${calCmp.prevTier}${calCmp.prevHoldSec ? ` · ${calCmp.prevHoldSec}s` : ''}`,
+          latestText: `${calCmp.currTier}${calCmp.currHoldSec ? ` · ${calCmp.currHoldSec}s` : ''}`,
+          deltaText: calCmp.label,
+          pctDelta: null,
+          pctText: null,
+          isImproved: calCmp.isImproved,
+          isDeclined: false,
+          isPr: calCmp.status === 'level_up',
+          contextNote: orderNote,
+          prevChartVal: calCmp.prevHoldSec || 0,
+          latestChartVal: calCmp.currHoldSec || 0,
+          volumeKg: item.volumeKg,
+          est1RMKg: item.est1RMKg,
+          totalReps: item.totalReps,
+          bestSet,
+          chartUnit: 'sec',
         };
       }
 

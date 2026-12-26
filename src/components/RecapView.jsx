@@ -3,7 +3,7 @@ import '../lib/chartSetup.js';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeWeekStreak } from '../lib/analytics.js';
-import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend, getFocusDefaults } from '../lib/sportsScience.js';
+import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend, computeRunningPolarizedMix, getFocusDefaults } from '../lib/sportsScience.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
@@ -295,15 +295,29 @@ export default function RecapView({
 
       </div>
 
-      {periodType === 'week' && (
-        <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
-          <span style={{ color: 'var(--good)', fontWeight: 600 }}>
-            {nextMilestone.goalHit
-              ? `Week ${nextMilestone.weekNumber} goal hit — ${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row.`
-              : `${nextMilestone.remaining} more day${nextMilestone.remaining !== 1 ? 's' : ''} this week to hit Week ${nextMilestone.weekNumber}.`}
-          </span>
-        </div>
-      )}
+      {(() => {
+        const periodSessions = (allSessions || []).filter(
+          (s) => s.localDate >= recap.bounds.startStr && s.localDate <= recap.bounds.endStr
+        );
+        const mix = computeRunningPolarizedMix(periodSessions);
+        if (mix.totalMin <= 0) return null;
+        return (
+          <div className="bento-card" style={{ marginBlockEnd: '0.9rem', padding: '0.85rem 1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBlockEnd: '0.45rem' }}>
+              <span style={{ fontWeight: 650, fontSize: '0.92rem' }}>Running mix (80/20)</span>
+              <span className="small muted num">{mix.totalMin} min</span>
+            </div>
+            <div style={{ display: 'flex', height: '8px', borderRadius: '999px', overflow: 'hidden', background: 'var(--surface-subtle)', marginBlockEnd: '0.45rem' }}>
+              {mix.zone1Pct > 0 && <div style={{ width: `${mix.zone1Pct}%`, background: '#157A4B' }} />}
+              {mix.zone2Pct > 0 && <div style={{ width: `${mix.zone2Pct}%`, background: '#D99B00' }} />}
+              {mix.zone3Pct > 0 && <div style={{ width: `${mix.zone3Pct}%`, background: '#2F5BFF' }} />}
+            </div>
+            <div className="small muted num">
+              Easy Z1 {mix.zone1Pct}% · Tempo Z2 {mix.zone2Pct}% · Intervals Z3 {mix.zone3Pct}%
+            </div>
+          </div>
+        );
+      })()}
 
       <ConsistencyStrip
         startStr={recap.bounds.startStr}
