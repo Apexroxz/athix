@@ -163,8 +163,8 @@ export default function ExerciseFocusCard({
               onClick={() => setActiveSetIndex(si)}
               style={{
                 flex: 1,
-                height: '28px',
-                minBlockSize: '28px',
+                height: '48px',
+                minBlockSize: '48px',
                 padding: '10px 0',
                 border: 0,
                 background: 'transparent',

@@ -266,6 +266,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
 
   const validItems = (normLatest.items || []).filter((item) => !item.isWarmup);
   const occurrenceCounts = new Map();
+  const orderShiftByIdx = [];
   const rawRows = validItems.map((item, rowIdx) => {
     const mod = item.itemModality || latestSession.modality || 'weightlifting';
     const matchKey = (item.canonicalId || item.name || '').toLowerCase();
@@ -337,6 +338,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     const currOrder = typeof item.orderIndex === 'number' ? item.orderIndex : rowIdx;
     const prevOrder = prevItem && typeof prevItem.orderIndex === 'number' ? prevItem.orderIndex : null;
     const orderShift = getOrderShiftNotice(currOrder, prevOrder);
+    orderShiftByIdx[rowIdx] = orderShift;
     const orderNote = orderShift ? orderShift.label : null;
 
     if (mod === 'running' || mod === 'cardio') {
@@ -731,6 +733,20 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         deltaText: 'Deload',
+        rawName: movementName,
+        last5,
+        disciplineKey: disc.key,
+        disciplineLabel: disc.label,
+      };
+    }
+    if (orderShiftByIdx[idx]?.direction === 'later' && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+      return {
+        ...row,
+        pctDelta: null,
+        pctText: null,
+        isImproved: false,
+        isDeclined: false,
+        deltaText: 'Not compared: done later',
         rawName: movementName,
         last5,
         disciplineKey: disc.key,

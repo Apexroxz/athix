@@ -11,6 +11,31 @@ export function getNextUnfinishedSetIndex(sets = [], afterIndex = -1) {
   return sets.findIndex((s) => !s.done);
 }
 
+export function getItemTrackingKey(item) {
+  if (!item) return null;
+  return item.id != null ? String(item.id) : String(item.name || '');
+}
+
+export function resolveActiveSetIndex(item, prevState = null) {
+  const sets = Array.isArray(item?.sets) ? item.sets : [];
+  const itemKey = getItemTrackingKey(item);
+  if (!itemKey || sets.length === 0) {
+    return { itemKey, setIndex: 0 };
+  }
+  const maxIdx = sets.length - 1;
+  if (prevState && prevState.itemKey === itemKey && Number.isFinite(prevState.setIndex)) {
+    return {
+      itemKey,
+      setIndex: Math.min(Math.max(0, prevState.setIndex), maxIdx),
+    };
+  }
+  const firstUnfinished = getNextUnfinishedSetIndex(sets);
+  return {
+    itemKey,
+    setIndex: firstUnfinished >= 0 ? firstUnfinished : 0,
+  };
+}
+
 const SOUND_STORAGE_KEY = 'athix_sound_enabled';
 const HAPTICS_STORAGE_KEY = 'athix_haptics_enabled';
 

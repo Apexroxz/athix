@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
 import { CalendarDialog, ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets, getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
+import { generateWarmupSets, getItemTrackingKey, getNextUnfinishedSetIndex, resolveActiveSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import {
   cancelUnfinishedWorkoutReminder,
   hideActiveSessionNotification,
@@ -163,7 +163,29 @@ export default function LogWorkout({
   const [forTimePrompt, setForTimePrompt] = useState(null);
   const todayDeckRef = useRef(null);
   const [todayCardIdx, setTodayCardIdx] = useState(0);
-  const [activeSetIndex, setActiveSetIndex] = useState(0);
+  const [activeSetIndex, setActiveSetIndexState] = useState(0);
+  const activeSetTrackerRef = useRef({ itemKey: null, setIndex: 0 });
+  const setActiveSetIndex = useCallback(
+    (idxOrFn) => {
+      setActiveSetIndexState((prev) => {
+        const next = typeof idxOrFn === 'function' ? idxOrFn(prev) : idxOrFn;
+        const safe = Number.isFinite(next) ? Math.max(0, next) : 0;
+        const currItem = items[focusedIndex];
+        activeSetTrackerRef.current = {
+          itemKey: getItemTrackingKey(currItem),
+          setIndex: safe,
+        };
+        return safe;
+      });
+    },
+    [items, focusedIndex]
+  );
+  useEffect(() => {
+    const currItem = items[focusedIndex];
+    const resolved = resolveActiveSetIndex(currItem, activeSetTrackerRef.current);
+    activeSetTrackerRef.current = resolved;
+    setActiveSetIndexState((prev) => (prev === resolved.setIndex ? prev : resolved.setIndex));
+  }, [items, focusedIndex]);
   const [showAllExercises, setShowAllExercises] = useState(false);
   const [selectedWeekDate, setSelectedWeekDate] = useState(null);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
