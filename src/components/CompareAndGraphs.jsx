@@ -72,9 +72,21 @@ export default function CompareAndGraphs({
     [sortedSessions, activeId]
   );
 
+  const [compareScope, setCompareScope] = useState('same_day');
+  const dayFilter = useMemo(
+    () =>
+      compareScope === 'same_day' && latestSession
+        ? { dayId: latestSession.dayId, dayTitle: latestSession.dayTitle }
+        : null,
+    [compareScope, latestSession]
+  );
+
   const comparison = useMemo(
-    () => buildSessionComparison(latestSession, allSessions, weightUnit, distUnit, athleteProfile?.bodyweightKg || 0),
-    [latestSession, allSessions, weightUnit, distUnit, athleteProfile]
+    () =>
+      buildSessionComparison(latestSession, allSessions, weightUnit, distUnit, athleteProfile?.bodyweightKg || 0, {
+        compareScope,
+      }),
+    [latestSession, allSessions, weightUnit, distUnit, athleteProfile, compareScope]
   );
 
   const allMovements = useMemo(() => {
@@ -100,8 +112,11 @@ export default function CompareAndGraphs({
       : defaultTrendMovement;
 
   const timeline = useMemo(
-    () => (effectiveMovement ? getMovementTimeline(effectiveMovement, allSessions, weightUnit, distUnit) : []),
-    [effectiveMovement, allSessions, weightUnit, distUnit]
+    () =>
+      effectiveMovement
+        ? getMovementTimeline(effectiveMovement, allSessions, weightUnit, distUnit, { dayFilter })
+        : [],
+    [effectiveMovement, allSessions, weightUnit, distUnit, dayFilter]
   );
 
   const weekStreak = useMemo(() => computeWeekStreak(allSessions), [allSessions]);
@@ -270,6 +285,24 @@ export default function CompareAndGraphs({
               </option>
             ))}
           </select>
+
+          <div style={{ display: 'inline-flex', gap: '0.25rem' }} role="group" aria-label="Comparison scope">
+            {[
+              { id: 'same_day', label: 'Same day' },
+              { id: 'all_days', label: 'All days' },
+            ].map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                className={`seg-btn ${compareScope === sc.id ? 'active' : ''}`}
+                aria-pressed={compareScope === sc.id}
+                style={{ minBlockSize: '44px', padding: '0.25rem 0.65rem', fontSize: '0.82rem' }}
+                onClick={() => setCompareScope(sc.id)}
+              >
+                {sc.label}
+              </button>
+            ))}
+          </div>
 
           {comparison.previousSession && (
             <ShareCardButton
@@ -497,7 +530,7 @@ export default function CompareAndGraphs({
           const showGroupHead =
             comparison.disciplineRollups?.length > 1 &&
             (i === 0 || prevRow?.disciplineKey !== row.disciplineKey);
-          const sparkPoints = getMovementTimeline(row.rawName || row.name, allSessions, weightUnit, distUnit);
+          const sparkPoints = getMovementTimeline(row.rawName || row.name, allSessions, weightUnit, distUnit, { dayFilter });
 
           const latestMatchItem = (latestSession?.items || []).find(
             (it) => (it.name || '').toLowerCase() === (row.rawName || row.name || '').toLowerCase()
@@ -760,6 +793,24 @@ export default function CompareAndGraphs({
                   </option>
                 ))}
               </select>
+
+          <div style={{ display: 'inline-flex', gap: '0.25rem' }} role="group" aria-label="Comparison scope">
+            {[
+              { id: 'same_day', label: 'Same day' },
+              { id: 'all_days', label: 'All days' },
+            ].map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                className={`seg-btn ${compareScope === sc.id ? 'active' : ''}`}
+                aria-pressed={compareScope === sc.id}
+                style={{ minBlockSize: '44px', padding: '0.25rem 0.65rem', fontSize: '0.82rem' }}
+                onClick={() => setCompareScope(sc.id)}
+              >
+                {sc.label}
+              </button>
+            ))}
+          </div>
             </div>
           )}
         </div>

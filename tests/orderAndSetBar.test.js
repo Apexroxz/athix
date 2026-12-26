@@ -171,3 +171,55 @@ test('4. computeMilestones personalizes trophies for a boxer without irrelevant 
   assert.ok(!milestones.some((m) => m.id === 'vol50k'));
   assert.ok(!milestones.some((m) => m.id === 'run25'));
 });
+
+test('5. Day 4 Bicep Curl (7 kg) does not compare against Day 1 Bicep Curl (10 kg) in same_day scope', () => {
+  const day1 = {
+    id: 1,
+    status: 'completed',
+    localDate: '2026-12-20',
+    timestamp: 1000,
+    dayId: 'day-1',
+    dayTitle: 'Day 1 Arms',
+    modality: 'weightlifting',
+    items: [
+      {
+        name: 'Bicep Curl',
+        itemModality: 'weightlifting',
+        orderIndex: 0,
+        volumeKg: 300,
+        est1RMKg: 13.3,
+        topWeightKg: 10,
+        totalReps: 30,
+        sets: [{ weightKg: 10, reps: 10, done: true }, { weightKg: 10, reps: 10, done: true }, { weightKg: 10, reps: 10, done: true }],
+      },
+    ],
+  };
+  const day4First = {
+    id: 2,
+    status: 'completed',
+    localDate: '2026-12-23',
+    timestamp: 2000,
+    dayId: 'day-4',
+    dayTitle: 'Day 4 Pull',
+    modality: 'weightlifting',
+    items: [
+      {
+        name: 'Bicep Curl',
+        itemModality: 'weightlifting',
+        orderIndex: 4,
+        volumeKg: 210,
+        est1RMKg: 9.3,
+        topWeightKg: 7,
+        totalReps: 30,
+        sets: [{ weightKg: 7, reps: 10, done: true }, { weightKg: 7, reps: 10, done: true }, { weightKg: 7, reps: 10, done: true }],
+      },
+    ],
+  };
+  const cmpSame = buildSessionComparison(day4First, [day1, day4First], 'kg', 'km', 0, { compareScope: 'same_day' });
+  assert.equal(cmpSame.rows[0].prevDate, null);
+  assert.equal(cmpSame.rows[0].isDeclined, false);
+  assert.equal(cmpSame.rows[0].deltaText, 'Baseline');
+
+  const cmpAll = buildSessionComparison(day4First, [day1, day4First], 'kg', 'km', 0, { compareScope: 'all_days' });
+  assert.equal(cmpAll.rows[0].prevDate, '2026-12-20');
+});

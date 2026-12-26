@@ -173,7 +173,7 @@ export function computeSessionSummary(items, timing = null, bodyweightKg = 0) {
  * Skips partial/deload baselines, and matches across different program versions
  * either by day title/id OR by overlapping canonical movements!
  */
-export function findPreviousMatchingSession(targetSession, allSessions) {
+export function findPreviousMatchingSession(targetSession, allSessions, options = {}) {
   if (!targetSession) return null;
   const targetDate = targetSession.localDate || '9999-99-99';
   const targetTs = targetSession.timestamp || 0;
@@ -183,11 +183,14 @@ export function findPreviousMatchingSession(targetSession, allSessions) {
     .filter((s) => s.localDate < targetDate || (s.localDate === targetDate && (s.timestamp || 0) < targetTs))
     .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
 
-  // 1. Exact same dayTitle & modality
-  const sameTitle = candidates.find(
-    (s) => s.dayTitle?.toLowerCase() === targetSession.dayTitle?.toLowerCase() && s.modality === targetSession.modality
+  // 1. Exact same dayId (non-freestyle) or dayTitle & modality
+  const sameDay = candidates.find(
+    (s) =>
+      (targetSession.dayId && targetSession.dayId !== 'freestyle' && s.dayId === targetSession.dayId) ||
+      (s.dayTitle?.toLowerCase() === targetSession.dayTitle?.toLowerCase() && s.modality === targetSession.modality)
   );
-  if (sameTitle) return sameTitle;
+  if (sameDay) return sameDay;
+  if (options?.strictSameDay) return null;
 
   // 2. Cross-program canonical movement overlap (handles switching programs seamlessly!)
   const targetIds = new Set((targetSession.items || []).map((i) => i.canonicalId || i.name?.toLowerCase()));
@@ -246,7 +249,8 @@ export function getDisciplineMeta(modality) {
   }
 }
 
-export function buildSessionComparison(latestSession, allSessions, weightUnit = 'kg', distUnit = 'km', defaultBodyweightKg = 0) {
+export function buildSessionComparison(latestSession, allSessions, weightUnit = 'kg', distUnit = 'km', defaultBodyweightKg = 0, options = {}) {
+  const compareScope = options?.compareScope || (latestSession?.dayId && latestSession.dayId !== 'freestyle' ? 'same_day' : 'all_days');
   if (!latestSession) return { previousSession: null, rows: [], overallProgress: null };
   const normalizeSessionBw = (sess) => {
     if (!sess) return sess;
@@ -257,7 +261,9 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   };
   const normLatest = normalizeSessionBw(latestSession);
   const normAll = (allSessions || []).map(normalizeSessionBw);
-  const previousSession = findPreviousMatchingSession(normLatest, normAll);
+  const previousSession = findPreviousMatchingSession(normLatest, normAll, {
+    strictSameDay: compareScope === 'same_day',
+  });
 
   // Also look up per-movement last completed occurrence across ALL sessions so switched programs still compare every lift!
   const latestDate = normLatest.localDate || '9999-99-99';
@@ -284,7 +290,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     let prevItem = prevMatches[occIdx] || prevMatches[0] || null;
     let prevDate = prevItem ? previousSession?.localDate || null : null;
 
-    if (!prevItem) {
+    if (!prevItem && compareScope === 'all_days') {
       for (const ps of priorCompleted) {
         const hits = (ps.items || []).filter(matchFn);
         if (hits.length > 0) {
@@ -934,11 +940,18 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
 /**
  * Returns chronological points for a single canonical movement across all sessions & programs.
  */
-export function getMovementTimeline(movementName, allSessions, weightUnit = 'kg', distUnit = 'km') {
+export function getMovementTimeline(movementName, allSessions, weightUnit = 'kg', distUnit = 'km', options = {}) {
   const lower = movementName.toLowerCase();
   const points = [];
+  const dayFilter = options?.dayFilter || null;
   const sorted = [...allSessions]
     .filter((s) => s.status === 'completed')
+    .filter((s) => {
+      if (!dayFilter) return true;
+      if (dayFilter.dayId && dayFilter.dayId !== 'freestyle' && s.dayId === dayFilter.dayId) return true;
+      if (dayFilter.dayTitle && (s.dayTitle || '').trim().toLowerCase() === dayFilter.dayTitle.trim().toLowerCase()) return true;
+      return false;
+    })
     .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
 
   for (const s of sorted) {
