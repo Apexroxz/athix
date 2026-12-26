@@ -1,6 +1,17 @@
 import { Play } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
 
+export const BOXING_PUNCH_KEY = {
+  1: 'Jab',
+  2: 'Cross',
+  3: 'Lead Hook',
+  4: 'Rear Hook',
+  5: 'Lead Uppercut',
+  6: 'Rear Uppercut',
+};
+
+const QUICK_COMBOS = ['1-2', '1-1-2', '1-2-3', '1-2-3-2', '1-6-3-2', '2-3-2'];
+
 export default function BoxingCard({ item, idx, mod, updateItem, setClockMode }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
@@ -97,24 +108,51 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
         Start Round Timer ({item.roundsCompleted ?? 6} × {item.roundMin ?? 3}m / {item.roundRestSec ?? 60}s rest)
       </button>
       {mod === 'boxing' && (
-        <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.15rem' }}>
-          {['Shadow', 'Heavy Bag', 'Pads', 'Sparring'].map((drill) => (
-            <button
-              key={drill}
-              type="button"
-              className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
-              style={{ padding: '0.4rem 0.7rem', minBlockSize: '44px', fontSize: '0.82rem' }}
-              onClick={() =>
-                updateItem(idx, {
-                  drillType: item.drillType === drill ? '' : drill,
-                  touched: true,
-                })
-              }
-            >
-              {drill}
-            </button>
-          ))}
-        </div>
+        <>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.15rem' }}>
+            {['Shadow', 'Heavy Bag', 'Pads', 'Sparring'].map((drill) => (
+              <button
+                key={drill}
+                type="button"
+                className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
+                style={{ padding: '0.4rem 0.7rem', minBlockSize: '44px', fontSize: '0.82rem' }}
+                onClick={() =>
+                  updateItem(idx, {
+                    drillType: item.drillType === drill ? '' : drill,
+                    touched: true,
+                  })
+                }
+              >
+                {drill}
+              </button>
+            ))}
+          </div>
+          <div style={{ gridColumn: '1 / -1', marginBlockStart: '0.2rem' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBlockEnd: '0.3rem' }}>
+              Combos · 1 Jab · 2 Cross · 3 L-Hook · 4 R-Hook · 5 L-Up · 6 R-Up
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+              {QUICK_COMBOS.map((combo) => {
+                const active = Array.isArray(item.combos) && item.combos.includes(combo);
+                return (
+                  <button
+                    key={combo}
+                    type="button"
+                    className={`seg-btn ${active ? 'active' : ''}`}
+                    style={{ padding: '0.3rem 0.6rem', minBlockSize: '40px', fontSize: '0.8rem' }}
+                    onClick={() => {
+                      const prev = Array.isArray(item.combos) ? item.combos : [];
+                      const next = active ? prev.filter((c) => c !== combo) : [...prev, combo];
+                      updateItem(idx, { combos: next, touched: true });
+                    }}
+                  >
+                    {combo}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

@@ -1729,14 +1729,31 @@ export default function LogWorkout({
                                 {item.scaling || 'Rx'}
                               </button>
                             </div>
-                            <input
-                              id={`cf-${idx}`}
-                              type="text"
-                              className="clean-input"
-                              value={item.scoreInput || ''}
-                              onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
-                              placeholder={item.wodFormat === 'AMRAP' ? '14+6' : '7:42'}
-                            />
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '0.45rem' }}>
+                              <input
+                                id={`cf-${idx}`}
+                                type="text"
+                                className="clean-input"
+                                value={item.scoreInput || ''}
+                                onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
+                                placeholder={item.wodFormat === 'AMRAP' ? '14+6' : '7:42'}
+                              />
+                              <NumericDraftInput
+                                id={`cf-cap-${idx}`}
+                                inputMode="numeric"
+                                min={0}
+                                className="clean-input"
+                                aria-label="Time cap in minutes"
+                                placeholder="Cap min"
+                                value={item.timeCapMin ?? ''}
+                                onCommit={(cap) =>
+                                  updateItem(idx, {
+                                    timeCapMin: cap ? Math.max(0, Number(cap)) : null,
+                                    touched: true,
+                                  })
+                                }
+                              />
+                            </div>
                           </div>
                         )}
 

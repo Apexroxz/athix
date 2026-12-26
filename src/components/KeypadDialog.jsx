@@ -258,6 +258,29 @@ export default function KeypadDialog({
                 />
               </div>
             </div>
+            {(target.isBodyweight || target.holdSec) && (
+              <div>
+                <div className="field-label">Progression (opt.)</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                  {['Tuck', 'Adv Tuck', 'Straddle', 'Full'].map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      className={`seg-btn ${target.progressionTier === tier ? 'active' : ''}`}
+                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '40px', fontSize: '0.8rem' }}
+                      onClick={() =>
+                        setTarget((p) => ({
+                          ...p,
+                          progressionTier: p.progressionTier === tier ? '' : tier,
+                        }))
+                      }
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div style={{ display: 'grid', gap: '0.6rem' }}>
             <button
@@ -292,6 +315,7 @@ export default function KeypadDialog({
                         ...(target.setType ? { setType: target.setType, isWarmup: target.setType === 'warmup' } : {}),
                         ...(target.holdSec ? { holdSec: target.holdSec } : {}),
                         ...(target.tempo?.trim() ? { tempo: target.tempo.trim() } : {}),
+                        ...(target.progressionTier ? { progressionTier: target.progressionTier } : {}),
                         ...(Array.isArray(target.subSets)
                           ? {
                               subSets: target.subSets

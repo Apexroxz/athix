@@ -233,6 +233,7 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                progressionTier: currSet.progressionTier ?? '',
                 subSets: Array.isArray(currSet.subSets)
                   ? currSet.subSets.map((sub) => ({
                       weightDisplay: String(convertWeightFromKg(sub.weightKg || 0, weightUnit)),
@@ -330,6 +331,7 @@ export default function ExerciseFocusCard({
                 setType: currSet.setType || (currSet.isWarmup ? 'warmup' : 'straight'),
                 holdSec: currSet.holdSec ?? null,
                 tempo: currSet.tempo ?? '',
+                progressionTier: currSet.progressionTier ?? '',
                 subSets: Array.isArray(currSet.subSets)
                   ? currSet.subSets.map((sub) => ({
                       weightDisplay: String(convertWeightFromKg(sub.weightKg || 0, weightUnit)),
