@@ -167,10 +167,12 @@ export default function LogWorkout({
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [items, setItems] = useState([]);
   const plannedItemCountRef = useRef(null);
+  const startRestTimerRef = useRef(null);
 
   const resetSession = useCallback(() => {
     db.drafts.delete(draftKey);
     cancelUnfinishedWorkoutReminder();
+    if (typeof startRestTimerRef.current === 'function') startRestTimerRef.current(0);
     plannedItemCountRef.current = Array.isArray(selectedDay?.items) ? selectedDay.items.length : null;
     setItems(createInitialItemsForDay(selectedDay, allSessions));
     setNotes('');
@@ -232,6 +234,7 @@ export default function LogWorkout({
     restSoundEnabledRef,
     audioCtxRef,
   });
+  startRestTimerRef.current = startRestTimer;
 
   const swapDialogRef = useRef(null);
 
@@ -1190,6 +1193,7 @@ export default function LogWorkout({
           metrics,
         });
         onNotify(`Updated ${editingSession.dayTitle}.`);
+        startRestTimer(0);
         await onSessionSaved(editingSession.id);
         return;
       }
@@ -1226,6 +1230,7 @@ export default function LogWorkout({
       await db.drafts.delete(draftKey);
       cancelUnfinishedWorkoutReminder();
       hideActiveSessionNotification();
+      startRestTimer(0);
       onNotify(`Saved ${sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title))}.`);
       setSessionTitleOverride('');
       setFreestyleMode(false);

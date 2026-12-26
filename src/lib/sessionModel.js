@@ -83,7 +83,7 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
       itemModality: mod,
       roundsCompleted: prevMatch?.roundsCompleted ?? item.rounds ?? null,
       durationMin: prevMatch?.durationMin ?? ((item.rounds || 0) * (item.roundMin || 0) || null),
-      rpe: prevMatch?.rpe ?? null,
+      rpe: null,
       touched: false,
       completed: false,
       prevMatch,

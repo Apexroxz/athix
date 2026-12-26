@@ -89,14 +89,14 @@ test('summarizeCompareExceptions combines multiple protected reasons cleanly', (
   assert.equal(msg, '2 protected from false declines (1 sore/pain · 1 done later).');
 });
 
-test('buildSmartNextTarget never nudges load on deload or later same-day session', () => {
+test('buildSmartNextTarget hides non-actionable same-day message and keeps deload action', () => {
   assert.match(
     buildSmartNextTarget({ latestSession: { status: 'deload' }, rows: [] }),
     /Recovery day/
   );
-  assert.match(
+  assert.equal(
     buildSmartNextTarget({ latestSession: { status: 'completed' }, sameDayNote: '2nd session', rows: [] }),
-    /residual fatigue/
+    null
   );
 });
 

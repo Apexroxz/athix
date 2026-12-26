@@ -97,7 +97,7 @@ export function buildSmartNextTarget({
   }
 
   if (sameDayNote) {
-    return 'Later session today — treat lower numbers as residual fatigue, not lost strength.';
+    return null;
   }
 
   const bumpLabel = weightUnit === 'lbs' ? '+5 lbs' : '+2.5 kg';

@@ -115,7 +115,7 @@ export function computeItemMetrics(item, bodyweightKg = 0) {
       ...item,
       roundsCompleted,
       durationMin,
-      rpe: Number(item.rpe) || 7,
+      rpe: Number(item.rpe) > 0 ? Number(item.rpe) : null,
     };
   }
 
@@ -971,26 +971,30 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     shortNameFn: getShortExerciseName,
   });
 
+  const hasActualLower = rows.some(
+    (r) =>
+      !r.skipped &&
+      (r.isDeclined ||
+        /^not compared:\s*(done later|later session today|return from break|sore\/pain)/i.test(String(r.deltaText || '')))
+  );
   const contextAlerts = [];
-  if (comebackInfo?.headline) {
-    contextAlerts.push(comebackInfo.headline);
-  }
-  const readinessInfo = summarizeReadiness(normLatest.readiness);
-  if (readinessInfo && readinessInfo.avg < 2.6) {
-    contextAlerts.push(`Low readiness (${readinessInfo.avg}/5) logged — likely sleep, stress, or fatigue rather than lost strength.`);
-  }
-  const runInterference = detectPriorDayRunInterference(normLatest, allSessions);
-  if (runInterference) {
-    contextAlerts.push(runInterference);
-  }
-  if (sameDayNote) {
-    contextAlerts.push(sameDayNote);
-  }
-  const orderShiftedCount = rows.filter((r) => !r.skipped && r.contextNote && /fatigue may lower load/i.test(r.contextNote)).length;
-  if (orderShiftedCount > 0) {
-    contextAlerts.push(
-      `${orderShiftedCount} ${orderShiftedCount === 1 ? 'exercise was' : 'exercises were'} done later than last time — intra-session fatigue may lower load.`
-    );
+  if (hasActualLower) {
+    const readinessInfo = summarizeReadiness(normLatest.readiness);
+    const runInterference = detectPriorDayRunInterference(normLatest, allSessions);
+    const orderShiftedCount = rows.filter((r) => !r.skipped && r.contextNote && /fatigue may lower load/i.test(r.contextNote)).length;
+    if (comebackInfo?.headline) {
+      contextAlerts.push(comebackInfo.headline);
+    } else if (sameDayNote) {
+      contextAlerts.push(sameDayNote);
+    } else if (readinessInfo && readinessInfo.avg < 2.6) {
+      contextAlerts.push(`Low readiness (${readinessInfo.avg}/5) logged — likely sleep, stress, or fatigue rather than lost strength.`);
+    } else if (runInterference) {
+      contextAlerts.push(runInterference);
+    } else if (orderShiftedCount > 0) {
+      contextAlerts.push(
+        `${orderShiftedCount} ${orderShiftedCount === 1 ? 'exercise was' : 'exercises were'} done later than last time — intra-session fatigue may lower load.`
+      );
+    }
   }
 
   return { previousSession, rows, overallProgress, disciplineRollups, contextAlerts };
