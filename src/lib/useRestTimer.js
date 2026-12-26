@@ -8,7 +8,14 @@ import { triggerHaptic } from './gymUtilities.js';
  * Extracted verbatim from LogWorkout.
  */
 export function useRestTimer({ setClockMode, restSoundEnabledRef, audioCtxRef }) {
-  const [restPresetSec, setRestPresetSec] = useState(() => {
+  const [hasCustomRestPreset, setHasCustomRestPreset] = useState(() => {
+    try {
+      return localStorage.getItem('athix_rest_preset_custom') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [restPresetSec, setRestPresetSecState] = useState(() => {
     try {
       const saved = Number(localStorage.getItem('athix_rest_preset_sec'));
       return Number.isFinite(saved) && saved > 0 ? saved : 90;
@@ -16,6 +23,23 @@ export function useRestTimer({ setClockMode, restSoundEnabledRef, audioCtxRef })
       return 90;
     }
   });
+  const setRestPresetSec = useCallback((nextVal) => {
+    setRestPresetSecState((prev) => {
+      const resolved = typeof nextVal === 'function' ? nextVal(prev) : nextVal;
+      const num = Number(resolved);
+      if (Number.isFinite(num) && num > 0) {
+        try {
+          localStorage.setItem('athix_rest_preset_sec', String(num));
+          localStorage.setItem('athix_rest_preset_custom', 'true');
+        } catch {
+          // ignore
+        }
+        setHasCustomRestPreset(true);
+        return num;
+      }
+      return prev;
+    });
+  }, []);
   const [restEndsAt, setRestEndsAt] = useState(() => {
     try {
       const saved = Number(localStorage.getItem('athix_rest_ends_at'));
@@ -98,5 +122,5 @@ export function useRestTimer({ setClockMode, restSoundEnabledRef, audioCtxRef })
     };
   }, [restEndsAt, audioCtxRef, restSoundEnabledRef]);
 
-  return { restPresetSec, setRestPresetSec, restEndsAt, restSecondsLeft, startRestTimer };
+  return { restPresetSec, setRestPresetSec, hasCustomRestPreset, restEndsAt, restSecondsLeft, startRestTimer };
 }

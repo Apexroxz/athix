@@ -19,6 +19,7 @@ export default function ExerciseFocusCard({
   weightUnit,
   weightStep,
   restPresetSec,
+  hasCustomRestPreset = false,
   completedCount,
   editingSession,
   freestyleMode,
@@ -423,7 +424,13 @@ export default function ExerciseFocusCard({
           if (isNextAction) {
             setFocusedIndex(focusedIndex + 1);
             setActiveSetIndex(0);
-            startRestTimer(restPresetSec, { exerciseName: items[focusedIndex + 1]?.name || activeItem.name, setNumber: 1 });
+            const nextIsComp = /\b(squat|deadlift|bench|press|row|pull-?ups?|chin-?ups?|dip|rdl)\b/i.test(String(activeItem.name || ''));
+            const nextSugg = computeRestSuggestionSec({
+              modality: activeItem.itemModality || 'weightlifting',
+              targetReps: currSet.reps ?? activeItem.targetReps,
+              isCompound: nextIsComp,
+            });
+            startRestTimer(hasCustomRestPreset ? restPresetSec : nextSugg || restPresetSec, { exerciseName: items[focusedIndex + 1]?.name || activeItem.name, setNumber: 1 });
             return;
           }
           const loggedSet = setsArr[safeSetIdx] || { weightKg: 0, reps: 8 };
@@ -438,7 +445,13 @@ export default function ExerciseFocusCard({
           const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
           const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
           const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
-          startRestTimer(restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
+          const isComp = /\b(squat|deadlift|bench|press|row|pull-?ups?|chin-?ups?|dip|rdl)\b/i.test(String(activeItem.name || ''));
+          const suggSec = computeRestSuggestionSec({
+            modality: activeItem.itemModality || 'weightlifting',
+            targetReps: loggedSet.reps ?? activeItem.targetReps,
+            isCompound: isComp,
+          });
+          startRestTimer(hasCustomRestPreset ? restPresetSec : suggSec || restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
           if (!editingSession) {
             scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDayTitle || 'Workout');
           }

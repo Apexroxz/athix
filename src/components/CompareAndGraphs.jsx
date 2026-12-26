@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../lib/chartSetup.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
-import { buildSessionComparison, computeSessionEffortScore, computeWeekStreak, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
+import { buildSessionComparison, computeWeekStreak, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
@@ -105,8 +105,6 @@ export default function CompareAndGraphs({
   );
 
   const weekStreak = useMemo(() => computeWeekStreak(allSessions), [allSessions]);
-
-  const effortScore = useMemo(() => computeSessionEffortScore(latestSession), [latestSession]);
 
   if (!latestSession) {
     return (
@@ -250,10 +248,8 @@ export default function CompareAndGraphs({
           </h2>
           <p className="small muted">
             {sessionModLabel}
-            {latestSession.effortZone ? ` · ${latestSession.effortZone}` : ''} · Effort {effortScore}/100 ·{' '}
-            {comparison.previousSession
-              ? `Compared to ${comparison.previousSession.localDate}`
-              : 'First workout logged'}
+            {latestSession.effortZone ? ` · ${latestSession.effortZone}` : ''}
+            {comparison.previousSession ? ` · Compared to ${comparison.previousSession.localDate}` : ''}
           </p>
         </div>
 
@@ -275,15 +271,17 @@ export default function CompareAndGraphs({
             ))}
           </select>
 
-          <ShareCardButton
-            session={latestSession}
-            overall={overall}
-            rows={comparison.rows}
-            athleteProfile={athleteProfile}
-            allSessions={allSessions}
-            weekStreak={weekStreak}
-            onNotify={onNotify}
-          />
+          {comparison.previousSession && (
+            <ShareCardButton
+              session={latestSession}
+              overall={overall}
+              rows={comparison.rows}
+              athleteProfile={athleteProfile}
+              allSessions={allSessions}
+              weekStreak={weekStreak}
+              onNotify={onNotify}
+            />
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../lib/chartSetup.js';
 import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
-import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeSessionEffortScore, computeWeekStreak } from '../lib/analytics.js';
+import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeWeekStreak } from '../lib/analytics.js';
 import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend, getFocusDefaults } from '../lib/sportsScience.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
 import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
@@ -351,7 +351,7 @@ export default function RecapView({
                           <div>
                             <div style={{ fontWeight: 650 }}>{s.dayTitle}</div>
                             <div className="small muted num">
-                              {modLabel} · Effort {computeSessionEffortScore(s)}/100
+                              {modLabel}
                               {s.metrics?.totalVolumeKg > 0 ? ` · ${convertWeightFromKg(s.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}` : ''}
                               {s.metrics?.totalDistanceKm > 0 ? ` · ${convertDistanceFromKm(s.metrics.totalDistanceKm, distUnit)} ${distUnit}` : ''}
                               {s.metrics?.totalDurationMin > 0

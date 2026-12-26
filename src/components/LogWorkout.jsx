@@ -193,7 +193,7 @@ export default function LogWorkout({
   const [saving, setSaving] = useState(false);
   const [showTimerPresets, setShowTimerPresets] = useState(false);
   const exerciseRefs = useRef([]);
-  const { restPresetSec, setRestPresetSec, restSecondsLeft, startRestTimer } = useRestTimer({
+  const { restPresetSec, setRestPresetSec, hasCustomRestPreset, restSecondsLeft, startRestTimer } = useRestTimer({
     setClockMode,
     restSoundEnabledRef,
     audioCtxRef,
@@ -1201,16 +1201,16 @@ export default function LogWorkout({
       {restSecondsLeft > 0 && (
         <div
           style={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 40,
-            background: 'var(--bg)',
-            paddingBlock: '0.45rem',
-            marginInline: '-0.25rem',
-            paddingInline: '0.25rem',
+            position: 'fixed',
+            left: '0.75rem',
+            right: '0.75rem',
+            bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+            zIndex: 45,
+            maxWidth: '520px',
+            marginInline: 'auto',
           }}
         >
-          <div className="docked-rest-bar" role="status" aria-live="polite" style={{ position: 'static', boxShadow: 'none', marginBlockEnd: 0 }}>
+          <div className="docked-rest-bar" role="status" aria-live="polite" style={{ position: 'static', boxShadow: '0 8px 24px rgba(14, 20, 36, 0.28)', marginBlockEnd: 0 }}>
           <div>
             <div className="small" style={{ color: '#C5CAD8', lineHeight: 1.1 }}>Rest</div>
             <div className="num" style={{ fontSize: '1.75rem', lineHeight: 1 }}>{formatSecondsToTime(restSecondsLeft)}</div>
@@ -1346,7 +1346,19 @@ export default function LogWorkout({
       )}
 
       {items.length > 0 && (
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap', marginBlockEnd: '0.55rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.35rem',
+            alignItems: 'center',
+            flexWrap: 'nowrap',
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            scrollbarWidth: 'none',
+            paddingBlockEnd: '0.15rem',
+            marginBlockEnd: '0.55rem',
+          }}
+        >
           {items.map((it, eIdx) => {
             const isCurr = !showAllExercises && focusedIndex === eIdx;
             const shortName = getExerciseTabLabel(it.name);
@@ -1413,6 +1425,7 @@ export default function LogWorkout({
           weightUnit={weightUnit}
           weightStep={weightStep}
           restPresetSec={restPresetSec}
+          hasCustomRestPreset={hasCustomRestPreset}
           completedCount={completedCount}
           editingSession={editingSession}
           freestyleMode={freestyleMode}
@@ -2296,6 +2309,7 @@ export default function LogWorkout({
         formatSetsToRaw={formatSetsToRaw}
         startRestTimer={startRestTimer}
         restPresetSec={restPresetSec}
+        hasCustomRestPreset={hasCustomRestPreset}
         editingSession={editingSession}
         freestyleMode={freestyleMode}
         selectedDayTitle={selectedDay?.title}
