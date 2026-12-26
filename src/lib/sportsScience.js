@@ -280,8 +280,10 @@ export function detectSameDayInterference(latestSession, allSessions = []) {
     return latestTs > 0 && sTs > 0 && sTs < latestTs;
   });
   if (earlierToday.length === 0) return null;
+  const n = earlierToday.length + 1;
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
   const titles = earlierToday.map((s) => s.dayTitle || 'earlier workout').join(', ');
-  return `2nd session today (after ${titles}) — earlier fatigue may lower output.`;
+  return `${n}${suffix} session today (after ${titles}) — earlier fatigue may lower output.`;
 }
 
 /**

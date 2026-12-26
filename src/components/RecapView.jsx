@@ -286,7 +286,7 @@ export default function RecapView({
           );
         })()}
 
-        <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
+        <div className="bento-card" style={{ padding: '0.85rem 0.75rem', gridColumn: periodType === 'week' ? '1 / -1' : undefined }}>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
             {weekStreak} wk
           </div>

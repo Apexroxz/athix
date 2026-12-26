@@ -268,6 +268,7 @@ export default function KeypadDialog({
                       key={tier}
                       type="button"
                       className={`seg-btn ${target.progressionTier === tier ? 'active' : ''}`}
+                      aria-pressed={target.progressionTier === tier}
                       style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
                       onClick={() =>
                         setTarget((p) => ({
@@ -299,8 +300,9 @@ export default function KeypadDialog({
                       : Number(weightDisplay) || 0,
                   weightUnit
                 );
-                const r = Math.max(0, Math.round(Number(reps) || 0));
                 const targetItem = items[tIdx];
+                const rawHold = Number(target.holdSec) || 0;
+                const r = targetItem?.isTimedHold && rawHold > 0 ? rawHold : Math.max(0, Math.round(Number(reps) || 0));
                 if (targetItem) {
                   triggerHaptic('setDone');
                   const nextSets = (targetItem.sets || []).map((st, k) => {
@@ -371,8 +373,9 @@ export default function KeypadDialog({
                       : Number(weightDisplay) || 0,
                   weightUnit
                 );
-                const r = Math.max(0, Math.round(Number(reps) || 0));
                 const targetItem = items[tIdx];
+                const rawHold = Number(target.holdSec) || 0;
+                const r = targetItem?.isTimedHold && rawHold > 0 ? rawHold : Math.max(0, Math.round(Number(reps) || 0));
                 if (targetItem) {
                   const nextSets = (targetItem.sets || []).map((st, k) =>
                     k >= tSetIdx ? { ...st, weightKg: weightKg, reps: r, edited: true } : st

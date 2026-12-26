@@ -56,7 +56,7 @@ export default function ExercisePickerDialog({
             </div>
             <div className="toolbar">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(query, 'today')}>
-                Just today
+                {freestyleMode ? 'Add' : 'Just today'}
               </button>
               {!editingSession && (
                 <button
@@ -83,7 +83,7 @@ export default function ExercisePickerDialog({
                 </div>
                 <div className="toolbar">
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(ex.name, 'today')}>
-                    Just today
+                    {freestyleMode ? 'Add' : 'Just today'}
                   </button>
                   {!editingSession && (
                     <button type="button" className="btn btn-sm" onClick={() => onPick(ex.name, 'program')}>
@@ -110,7 +110,7 @@ export default function ExercisePickerDialog({
               )}
               <div className="toolbar">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => onPick(ex.name, 'today')}>
-                  Just today
+                  {freestyleMode ? 'Add' : 'Just today'}
                 </button>
                 {!editingSession && !freestyleMode && (
                   <button

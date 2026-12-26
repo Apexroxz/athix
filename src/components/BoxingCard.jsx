@@ -13,7 +13,8 @@ export const BOXING_PUNCH_KEY = {
 
 const QUICK_COMBOS = ['1-2', '1-1-2', '1-2-3', '1-2-3-2', '1-6-3-2', '2-3-2'];
 
-export default function BoxingCard({ item, idx, mod, updateItem, setClockMode }) {
+export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, clockMode }) {
+  const isRoundTimerRunning = clockMode?.type === 'rounds';
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
       <div>
@@ -89,6 +90,10 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
         className="btn btn-sm"
         style={{ gridColumn: '1 / -1', justifyContent: 'center', marginBlockStart: '0.1rem' }}
         onClick={() => {
+          if (isRoundTimerRunning) {
+            setClockMode(null);
+            return;
+          }
           const totalRounds = Math.max(1, Number(item.roundsCompleted ?? 6));
           const workSec = Math.max(10, Math.round(Number(item.roundMin ?? 3) * 60));
           const restSec = Math.max(0, Math.round(Number(item.roundRestSec ?? 60)));
@@ -106,7 +111,9 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
         }}
       >
         <Play size={14} weight="fill" aria-hidden="true" />
-        Start Round Timer ({item.roundsCompleted ?? 6} × {item.roundMin ?? 3}m / {item.roundRestSec ?? 60}s rest · {computeBoxingWorkRestRatio(item.roundMin ?? 3, item.roundRestSec ?? 60).ratioText})
+        {isRoundTimerRunning
+          ? 'Stop Round Timer'
+          : `Start Round Timer (${item.roundsCompleted ?? 6} × ${item.roundMin ?? 3}m / ${item.roundRestSec ?? 60}s rest · ${computeBoxingWorkRestRatio(item.roundMin ?? 3, item.roundRestSec ?? 60).ratioText})`}
       </button>
       {mod === 'boxing' && (
         <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
@@ -119,6 +126,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
               key={opt.id}
               type="button"
               className={`seg-btn ${(item.roundFade || '') === opt.id ? 'active' : ''}`}
+              aria-pressed={(item.roundFade || '') === opt.id}
               style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
               onClick={() =>
                 updateItem(idx, {
@@ -140,6 +148,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
                 key={drill}
                 type="button"
                 className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
+                aria-pressed={(item.drillType || '') === drill}
                 style={{ padding: '0.4rem 0.7rem', minBlockSize: '44px', fontSize: '0.82rem' }}
                 onClick={() =>
                   updateItem(idx, {
@@ -164,6 +173,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
                     key={combo}
                     type="button"
                     className={`seg-btn ${active ? 'active' : ''}`}
+                    aria-pressed={active}
                     style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
                     onClick={() => {
                       const prev = Array.isArray(item.combos) ? item.combos : [];

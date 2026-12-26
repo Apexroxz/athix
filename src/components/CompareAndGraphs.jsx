@@ -206,7 +206,7 @@ export default function CompareAndGraphs({
     },
     scales: {
       x: {
-        ticks: { color: '#71717a', maxRotation: 0, autoSkip: true },
+        ticks: { color: '#71717a', maxRotation: 0, autoSkip: chartView !== 'delta' },
         grid: { display: false },
       },
       y: {

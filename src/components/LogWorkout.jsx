@@ -193,6 +193,13 @@ export default function LogWorkout({
   const [saving, setSaving] = useState(false);
   const [showTimerPresets, setShowTimerPresets] = useState(false);
   const exerciseRefs = useRef([]);
+  const exerciseTabRefs = useRef([]);
+  useEffect(() => {
+    const el = exerciseTabRefs.current[focusedIndex];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }, [focusedIndex, items.length]);
   const { restPresetSec, setRestPresetSec, hasCustomRestPreset, restSecondsLeft, startRestTimer } = useRestTimer({
     setClockMode,
     restSoundEnabledRef,
@@ -1181,7 +1188,7 @@ export default function LogWorkout({
   }
 
   return (
-    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: '2rem' }}>
+    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '6.5rem' : '2rem' }}>
       {clockMode && (
         <div className="pinned-rest-bar" role="status" aria-live="polite">
           <span className="num" style={{ fontWeight: 700 }}>
@@ -1367,6 +1374,9 @@ export default function LogWorkout({
             return (
               <button
                 key={it.id || eIdx}
+                ref={(el) => {
+                  exerciseTabRefs.current[eIdx] = el;
+                }}
                 type="button"
                 className="btn btn-sm"
                 style={{
@@ -1741,6 +1751,7 @@ export default function LogWorkout({
                             mod={mod}
                             updateItem={updateItem}
                             setClockMode={setClockMode}
+                            clockMode={clockMode}
                           />
                         )}
 
@@ -1751,14 +1762,28 @@ export default function LogWorkout({
                                 {item.movementsText}
                               </div>
                             )}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBlockEnd: '0.3rem' }}>
-                              <label htmlFor={`cf-${idx}`} className="field-label" style={{ marginBlockEnd: 0 }}>
-                                Score ({item.wodFormat || 'WOD'})
-                              </label>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockEnd: '0.4rem' }}>
+                              {['AMRAP', 'EMOM', 'For Time'].map((fmt) => {
+                                const currFmt = item.wodFormat || (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time');
+                                const active = currFmt.toUpperCase() === fmt.toUpperCase();
+                                return (
+                                  <button
+                                    key={fmt}
+                                    type="button"
+                                    className={`seg-btn ${active ? 'active' : ''}`}
+                                    aria-pressed={active}
+                                    style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+                                    onClick={() => updateItem(idx, { wodFormat: fmt, touched: true })}
+                                  >
+                                    {fmt}
+                                  </button>
+                                );
+                              })}
                               <button
                                 type="button"
-                                className="text-link"
-                                style={{ minBlockSize: '20px' }}
+                                className={`seg-btn ${item.scaling === 'Scaled' ? 'active' : ''}`}
+                                aria-pressed={item.scaling === 'Scaled'}
+                                style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem', marginInlineStart: 'auto' }}
                                 onClick={() =>
                                   updateItem(idx, { scaling: item.scaling === 'Scaled' ? 'Rx' : 'Scaled', touched: true })
                                 }
@@ -1767,29 +1792,39 @@ export default function LogWorkout({
                               </button>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '0.45rem' }}>
-                              <input
-                                id={`cf-${idx}`}
-                                type="text"
-                                className="clean-input"
-                                value={item.scoreInput || ''}
-                                onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
-                                placeholder={item.wodFormat === 'AMRAP' ? '14+6' : '7:42'}
-                              />
-                              <NumericDraftInput
-                                id={`cf-cap-${idx}`}
-                                inputMode="numeric"
-                                min={0}
-                                className="clean-input"
-                                aria-label="Time cap in minutes"
-                                placeholder="Cap min"
-                                value={item.timeCapMin ?? ''}
-                                onCommit={(cap) =>
-                                  updateItem(idx, {
-                                    timeCapMin: cap ? Math.max(0, Number(cap)) : null,
-                                    touched: true,
-                                  })
-                                }
-                              />
+                              <div>
+                                <label htmlFor={`cf-${idx}`} className="field-label">
+                                  Score ({item.wodFormat || (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time')})
+                                </label>
+                                <input
+                                  id={`cf-${idx}`}
+                                  type="text"
+                                  className="clean-input"
+                                  value={item.scoreInput || ''}
+                                  onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
+                                  placeholder={(item.wodFormat === 'AMRAP' || /amrap/i.test(item.name || '')) ? '14+6' : '7:42'}
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor={`cf-cap-${idx}`} className="field-label">
+                                  Cap (min)
+                                </label>
+                                <NumericDraftInput
+                                  id={`cf-cap-${idx}`}
+                                  inputMode="numeric"
+                                  min={0}
+                                  className="clean-input"
+                                  aria-label="Time cap in minutes"
+                                  placeholder="20"
+                                  value={item.timeCapMin ?? ''}
+                                  onCommit={(cap) =>
+                                    updateItem(idx, {
+                                      timeCapMin: cap ? Math.max(0, Number(cap)) : null,
+                                      touched: true,
+                                    })
+                                  }
+                                />
+                              </div>
                             </div>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.4rem' }}>
                               <button
@@ -1928,6 +1963,7 @@ export default function LogWorkout({
                                     key={z.zone}
                                     type="button"
                                     className={`seg-btn ${Number(item.runZone) === z.zone ? 'active' : ''}`}
+                                    aria-pressed={Number(item.runZone) === z.zone}
                                     style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
                                     onClick={() =>
                                       updateItem(idx, {

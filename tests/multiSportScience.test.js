@@ -7,6 +7,7 @@ import {
   computeIntervalPaceSecPerKm,
   computeRunningPolarizedMix,
   computeTotalHoldTimeSec,
+  detectSameDayInterference,
 } from '../src/lib/sportsScience.js';
 
 test('calisthenics progression tier level-up is never treated as a decline even with shorter hold time', () => {
@@ -80,4 +81,16 @@ test('running polarized 80/20 mix separates easy, grey zone, and interval minute
 test('running interval pace computes exact sec/km for 5 x 1000m in 20:00', () => {
   const pace = computeIntervalPaceSecPerKm({ repeats: 5, distancePerRepM: 1000, totalWorkSec: 1200 });
   assert.equal(pace, 240); // 4:00 / km
+});
+
+test('detectSameDayInterference uses accurate ordinal count for 3rd and 4th sessions', () => {
+  const msg = detectSameDayInterference(
+    { id: 4, status: 'completed', localDate: '2026-12-26', timestamp: 4000 },
+    [
+      { id: 1, status: 'completed', localDate: '2026-12-26', dayTitle: 'AM Run', timestamp: 1000 },
+      { id: 2, status: 'completed', localDate: '2026-12-26', dayTitle: 'Push', timestamp: 2000 },
+      { id: 3, status: 'completed', localDate: '2026-12-26', dayTitle: 'Boxing', timestamp: 3000 },
+    ]
+  );
+  assert.match(msg, /^4th session today/);
 });
