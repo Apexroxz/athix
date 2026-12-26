@@ -770,6 +770,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   });
 
   const isDeload = latestSession.status === 'deload';
+  const sameDayNote = detectSameDayInterference(normLatest, allSessions);
   const rows = rawRows.map((row, idx) => {
     const disc = getDisciplineMeta(row.modality);
     const movementName = validItems[idx]?.name || row.name;
@@ -799,6 +800,20 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         deltaText: 'Not compared: done later',
+        rawName: movementName,
+        last5,
+        disciplineKey: disc.key,
+        disciplineLabel: disc.label,
+      };
+    }
+    if (sameDayNote && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+      return {
+        ...row,
+        pctDelta: null,
+        pctText: null,
+        isImproved: false,
+        isDeclined: false,
+        deltaText: 'Not compared: later session today',
         rawName: movementName,
         last5,
         disciplineKey: disc.key,
@@ -903,7 +918,6 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   if (runInterference) {
     contextAlerts.push(runInterference);
   }
-  const sameDayNote = detectSameDayInterference(normLatest, allSessions);
   if (sameDayNote) {
     contextAlerts.push(sameDayNote);
   }
@@ -1492,11 +1506,35 @@ export function computeMilestones(allSessions = [], athleteProfile = null) {
   const totalSessions = completed.length;
   const totalVolumeKg = completed.reduce((sum, s) => sum + (s.metrics?.totalVolumeKg || 0), 0);
   const totalDistKm = completed.reduce((sum, s) => sum + (s.metrics?.totalDistanceKm || 0), 0);
+  const totalBoxingRounds = completed.reduce(
+    (sum, s) =>
+      sum +
+      (s.items || []).reduce(
+        (rs, it) => rs + ((it.itemModality || s.modality) === 'boxing' ? Number(it.roundsCompleted) || 0 : 0),
+        0
+      ),
+    0
+  );
+  const totalWods = completed.filter((s) =>
+    (s.items || []).some((it) => (it.itemModality || s.modality) === 'crossfit')
+  ).length;
+  const hasSkillTier = completed.some((s) =>
+    (s.items || []).some((it) =>
+      (it.sets || []).some((st) => st?.progressionTier && !/^tuck$/i.test(String(st.progressionTier).trim()))
+    )
+  );
   const streak = computeWeekStreak(completed);
   const hasHybrid = completed.some((s) => {
     const mods = new Set((s.items || []).map((it) => it.itemModality || s.modality).filter(Boolean));
     return mods.size >= 3;
   });
+
+  const focusStr = [
+    ...(Array.isArray(athleteProfile?.focuses) ? athleteProfile.focuses : []),
+    athleteProfile?.focus || '',
+  ]
+    .join(' ')
+    .toLowerCase();
 
   let bestBenchKg = 0;
   let bestSquatKg = 0;
@@ -1513,24 +1551,37 @@ export function computeMilestones(allSessions = [], athleteProfile = null) {
     { id: 'first', label: 'First Session', earned: totalSessions >= 1, detail: '1 workout' },
     { id: 'ten', label: '10 Sessions', earned: totalSessions >= 10, detail: `${Math.min(10, totalSessions)}/10` },
     { id: 'streak4', label: '4-Week Streak', earned: streak >= 4, detail: `${Math.min(4, streak)}/4 wks` },
-    { id: 'vol50k', label: '50K kg Club', earned: totalVolumeKg >= 50000, detail: `${Math.round(totalVolumeKg / 1000)}k/50k` },
-    { id: 'run25', label: '25 km Club', earned: totalDistKm >= 25, detail: `${totalDistKm.toFixed(1)}/25 km` },
-    { id: 'hybrid', label: 'Multi-Sport', earned: hasHybrid, detail: hasHybrid ? '3+ sports' : '3+ in 1 day' },
   ];
 
-  if (bwKg > 0) {
-    badges.push({
-      id: 'bw-bench',
-      label: '1.0× BW Bench',
-      earned: bestBenchKg >= bwKg,
-      detail: `${(bestBenchKg / bwKg).toFixed(2)}× BW`,
-    });
-    badges.push({
-      id: 'bw-squat',
-      label: '1.5× BW Squat',
-      earned: bestSquatKg >= bwKg * 1.5,
-      detail: `${(bestSquatKg / bwKg).toFixed(2)}× BW`,
-    });
+  const doesLifting = totalVolumeKg > 0 || /\b(lift|strength|power|bodybuild|hypertrophy|hybrid)\b/.test(focusStr);
+  const doesRunning = totalDistKm > 0 || /\b(run|cardio|endurance|hybrid)\b/.test(focusStr);
+  const doesBoxing = totalBoxingRounds > 0 || /\b(box|combat|mma|hybrid)\b/.test(focusStr);
+  const doesCrossFit = totalWods > 0 || /\b(crossfit|wod|functional|hybrid)\b/.test(focusStr);
+  const doesCalisthenics = hasSkillTier || /\b(calisthenics|bodyweight|gymnastic|hybrid)\b/.test(focusStr);
+
+  if (doesLifting) {
+    badges.push({ id: 'vol50k', label: '50K kg Club', earned: totalVolumeKg >= 50000, detail: `${Math.round(totalVolumeKg / 1000)}k/50k` });
+    if (bwKg > 0 && bestBenchKg > 0) {
+      badges.push({ id: 'bw-bench', label: '1.0× BW Bench', earned: bestBenchKg >= bwKg, detail: `${(bestBenchKg / bwKg).toFixed(2)}× BW` });
+    }
+    if (bwKg > 0 && bestSquatKg > 0) {
+      badges.push({ id: 'bw-squat', label: '1.5× BW Squat', earned: bestSquatKg >= bwKg * 1.5, detail: `${(bestSquatKg / bwKg).toFixed(2)}× BW` });
+    }
+  }
+  if (doesRunning) {
+    badges.push({ id: 'run25', label: '25 km Club', earned: totalDistKm >= 25, detail: `${totalDistKm.toFixed(1)}/25 km` });
+  }
+  if (doesBoxing) {
+    badges.push({ id: 'box50', label: '50 Rounds', earned: totalBoxingRounds >= 50, detail: `${Math.min(50, totalBoxingRounds)}/50 rds` });
+  }
+  if (doesCrossFit) {
+    badges.push({ id: 'wod5', label: '5 WODs', earned: totalWods >= 5, detail: `${Math.min(5, totalWods)}/5` });
+  }
+  if (doesCalisthenics) {
+    badges.push({ id: 'cal-tier', label: 'Skill Level-Up', earned: hasSkillTier, detail: hasSkillTier ? 'Unlocked' : 'Adv Tuck+' });
+  }
+  if (hasHybrid || /hybrid/.test(focusStr)) {
+    badges.push({ id: 'hybrid', label: 'Multi-Sport', earned: hasHybrid, detail: hasHybrid ? '3+ sports' : '3+ in 1 day' });
   }
 
   return badges;

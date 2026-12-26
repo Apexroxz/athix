@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSessionComparison } from '../src/lib/analytics.js';
+import { buildSessionComparison, computeMilestones } from '../src/lib/analytics.js';
 import { resolveActiveSetIndex } from '../src/lib/gymUtilities.js';
 
 test('1a. exercise done 2+ positions later with lower performance is not declined and excluded from counts/pct', () => {
@@ -106,4 +106,68 @@ test('2. resolveActiveSetIndex follows exercise id and sets across reorder, swap
   const afterRestore = resolveActiveSetIndex(exA, null);
   assert.equal(afterRestore.setIndex, 2);
   assert.equal(afterRestore.itemKey, 'ex-a');
+});
+
+test('3. same-day 2nd+ session lower performance is not declined and higher still counts', () => {
+  const prevDay = {
+    id: 1,
+    status: 'completed',
+    localDate: '2026-12-20',
+    timestamp: 1000,
+    dayTitle: 'Upper',
+    modality: 'weightlifting',
+    items: [
+      { name: 'Barbell Bench Press', itemModality: 'weightlifting', orderIndex: 0, volumeKg: 800, est1RMKg: 100, topWeightKg: 80, totalReps: 10, sets: [{ weightKg: 80, reps: 5, done: true }, { weightKg: 80, reps: 5, done: true }] },
+      { name: 'Barbell Row', itemModality: 'weightlifting', orderIndex: 1, volumeKg: 600, est1RMKg: 80, topWeightKg: 60, totalReps: 10, sets: [{ weightKg: 60, reps: 5, done: true }, { weightKg: 60, reps: 5, done: true }] },
+    ],
+  };
+  const morningRun = {
+    id: 2,
+    status: 'completed',
+    localDate: '2026-12-26',
+    timestamp: 2000,
+    dayTitle: 'Morning Run',
+    modality: 'running',
+    items: [{ name: '5K Run', itemModality: 'running', distanceKm: 5, durationMin: 25 }],
+  };
+  const pmUpper = {
+    id: 3,
+    status: 'completed',
+    localDate: '2026-12-26',
+    timestamp: 3000,
+    dayTitle: 'Upper',
+    modality: 'weightlifting',
+    items: [
+      { name: 'Barbell Bench Press', itemModality: 'weightlifting', orderIndex: 0, volumeKg: 700, est1RMKg: 88, topWeightKg: 70, totalReps: 10, sets: [{ weightKg: 70, reps: 5, done: true }, { weightKg: 70, reps: 5, done: true }] },
+      { name: 'Barbell Row', itemModality: 'weightlifting', orderIndex: 1, volumeKg: 700, est1RMKg: 93, topWeightKg: 70, totalReps: 10, sets: [{ weightKg: 70, reps: 5, done: true }, { weightKg: 70, reps: 5, done: true }] },
+    ],
+  };
+  const cmp = buildSessionComparison(pmUpper, [prevDay, morningRun, pmUpper], 'kg', 'km');
+  const bench = cmp.rows.find((r) => r.rawName === 'Barbell Bench Press');
+  const row = cmp.rows.find((r) => r.rawName === 'Barbell Row');
+  assert.equal(bench.isDeclined, false);
+  assert.equal(bench.pctDelta, null);
+  assert.equal(bench.deltaText, 'Not compared: later session today');
+  assert.equal(row.isImproved, true);
+  assert.equal(cmp.overallProgress.declinedCount, 0);
+  assert.equal(cmp.overallProgress.improvedCount, 1);
+});
+
+test('4. computeMilestones personalizes trophies for a boxer without irrelevant lifting/running badges', () => {
+  const milestones = computeMilestones(
+    [
+      {
+        id: 1,
+        status: 'completed',
+        localDate: '2026-12-26',
+        modality: 'boxing',
+        metrics: { totalVolumeKg: 0, totalDistanceKm: 0 },
+        items: [{ name: 'Heavy Bag Rounds', itemModality: 'boxing', roundsCompleted: 12 }],
+      },
+    ],
+    { focus: 'boxing' }
+  );
+  assert.ok(milestones.some((m) => m.id === 'box50'));
+  assert.ok(!milestones.some((m) => m.id === 'vol50k'));
+  assert.ok(!milestones.some((m) => m.id === 'run25'));
 });

@@ -51,6 +51,8 @@ export default function App() {
   const [resetNonce, setResetNonce] = useState(0);
   const [athleteProfile, setAthleteProfile] = useState(null);
   const [inActiveWorkout, setInActiveWorkout] = useState(false);
+  const inActiveWorkoutRef = useRef(false);
+  inActiveWorkoutRef.current = inActiveWorkout;
   const [quickStartNonce, setQuickStartNonce] = useState(0);
   const [planInitialMode, setPlanInitialMode] = useState(null);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
@@ -176,6 +178,10 @@ export default function App() {
           if (openDialog) {
             const notCancelled = openDialog.dispatchEvent(new Event('cancel', { cancelable: true }));
             if (notCancelled && openDialog.open) openDialog.close();
+            return;
+          }
+          if (activeTabRef.current === 'log' && inActiveWorkoutRef.current) {
+            window.dispatchEvent(new CustomEvent('athix:exit-workout'));
             return;
           }
           if (activeTabRef.current !== 'log') {

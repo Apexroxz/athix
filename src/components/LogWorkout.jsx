@@ -54,6 +54,14 @@ import { useDraftPersistence } from '../lib/useDraftPersistence.js';
 import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
 import { useActiveSessionNotification } from '../lib/useActiveSessionNotification.js';
 
+export function stripWeekdayPrefix(title = '') {
+  const raw = String(title || '').trim();
+  const stripped = raw
+    .replace(/^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b\s*(?:[-–—:/|]\s*)?/i, '')
+    .trim();
+  return stripped || raw;
+}
+
 export default function LogWorkout({
   activeProgram,
   allSessions,
@@ -74,6 +82,18 @@ export default function LogWorkout({
   const days = activeProgram?.days || [];
   const [selectedDayId, setSelectedDayId] = useState(days[0]?.id || '');
   const [freestyleMode, setFreestyleMode] = useState(false);
+  const [freestyleTitle, setFreestyleTitle] = useState('Quick Workout');
+  const [editingQuickTitle, setEditingQuickTitle] = useState(false);
+
+  useEffect(() => {
+    const onExitWorkout = () => {
+      setSessionStarted(false);
+      setFreestyleMode(false);
+      setEditingQuickTitle(false);
+    };
+    window.addEventListener('athix:exit-workout', onExitWorkout);
+    return () => window.removeEventListener('athix:exit-workout', onExitWorkout);
+  }, []);
   const selectedDay = useMemo(
     () => (freestyleMode ? null : days.find((d) => d.id === selectedDayId) || days[0]),
     [freestyleMode, days, selectedDayId]
@@ -595,7 +615,7 @@ export default function LogWorkout({
             {nextDayMods.length > 1 && <span>{nextDayMods.join(' · ')}</span>}
           </div>
           <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem', overflowWrap: 'anywhere' }}>
-            {nextDay.title}
+            {stripWeekdayPrefix(nextDay.title)}
           </h2>
           <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
             {(nextDay.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
@@ -614,7 +634,7 @@ export default function LogWorkout({
           >
             <Play size={15} weight="fill" aria-hidden="true" />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${nextDay.title}`}
+              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${stripWeekdayPrefix(nextDay.title)}`}
             </span>
           </button>
         </div>
@@ -655,7 +675,7 @@ export default function LogWorkout({
                     >
                       <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-                          {day.title}
+                          {stripWeekdayPrefix(day.title)}
                         </span>
                         <span className="small muted">
                           {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'} · {lastLabel}
@@ -758,8 +778,8 @@ export default function LogWorkout({
   const displayTitle = editingSession
     ? `Edit: ${editingSession.dayTitle}`
     : freestyleMode
-    ? 'Quick Workout'
-    : selectedDay?.title;
+    ? freestyleTitle.trim() || 'Quick Workout'
+    : stripWeekdayPrefix(selectedDay?.title);
   const dayMeta = getModalityMeta(displayModality);
 
   function advanceFocusIfDone(nextItems, changedIdx) {
@@ -1141,7 +1161,7 @@ export default function LogWorkout({
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
         dayId: freestyleMode ? 'freestyle' : selectedDay.id,
-        dayTitle: freestyleMode ? 'Quick Workout' : selectedDay.title,
+        dayTitle: freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title),
         modality: freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay.modality,
         status,
         effortZone,
@@ -1161,7 +1181,7 @@ export default function LogWorkout({
       await db.drafts.delete(draftKey);
       cancelUnfinishedWorkoutReminder();
       hideActiveSessionNotification();
-      onNotify(`Saved ${freestyleMode ? 'Quick Workout' : selectedDay.title}.`);
+      onNotify(`Saved ${freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title)}.`);
       setFreestyleMode(false);
       await onSessionSaved(savedId);
     } finally {
@@ -1250,21 +1270,43 @@ export default function LogWorkout({
 
       <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center', gap: '0.5rem', flexWrap: 'nowrap' }}>
         <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-          <h2
-            id="today-heading"
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: '1.85rem',
-              fontWeight: 700,
-              lineHeight: 1.05,
-              letterSpacing: '-0.02em',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {displayTitle}
-          </h2>
+          {freestyleMode && !editingSession && editingQuickTitle ? (
+            <input
+              type="text"
+              className="clean-input"
+              aria-label="Rename quick workout"
+              value={freestyleTitle}
+              autoFocus
+              onChange={(e) => setFreestyleTitle(e.target.value)}
+              onBlur={() => setEditingQuickTitle(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'Escape') setEditingQuickTitle(false);
+              }}
+              style={{ fontFamily: 'var(--font-display)', fontSize: '1.5rem', fontWeight: 700, padding: '0.25rem 0.5rem', maxWidth: '100%' }}
+            />
+          ) : (
+            <h2
+              id="today-heading"
+              onClick={() => {
+                if (freestyleMode && !editingSession) setEditingQuickTitle(true);
+              }}
+              title={freestyleMode && !editingSession ? 'Tap to rename workout' : undefined}
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: '1.85rem',
+                fontWeight: 700,
+                lineHeight: 1.05,
+                letterSpacing: '-0.02em',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                cursor: freestyleMode && !editingSession ? 'pointer' : 'default',
+              }}
+            >
+              {displayTitle}
+              {freestyleMode && !editingSession ? ' ✎' : ''}
+            </h2>
+          )}
           <p className="small muted num" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {!editingSession ? `${formatSecondsToTime(sessionElapsedSec)} · ` : ''}
             {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}

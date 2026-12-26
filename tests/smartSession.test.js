@@ -92,5 +92,5 @@ test('computeMilestones unlocks offline badges and bodyweight-relative lifts whe
   assert.equal(byId.run25.earned, true);
   assert.equal(byId.hybrid.earned, true);
   assert.equal(byId['bw-bench'].earned, true);
-  assert.equal(byId['bw-squat'].earned, false);
+  assert.equal(byId['bw-squat'], undefined);
 });
