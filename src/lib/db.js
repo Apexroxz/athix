@@ -381,15 +381,24 @@ export function buildSessionsCsv(sessions = [], weightUnit = 'kg') {
       let details = '';
       if (item.sets?.length) {
         details = item.sets
-          .map((st) => `${weightUnit === 'lbs' ? (st.weightKg * 2.20462).toFixed(1) + 'lb' : st.weightKg + 'kg'}x${st.reps}`)
+          .map((st) => {
+            const base = `${weightUnit === 'lbs' ? (st.weightKg * 2.20462).toFixed(1) + 'lb' : st.weightKg + 'kg'}x${st.reps}`;
+            const extra = [
+              st.progressionTier ? st.progressionTier : '',
+              st.holdSec > 0 ? `${st.holdSec}s` : '',
+            ].filter(Boolean).join(' ');
+            return extra ? `${base} (${extra})` : base;
+          })
           .join(' | ');
       } else if (mod === 'running' || mod === 'cardio' || item.distanceKm != null) {
         const distPart = item.distanceKm != null ? `${item.distanceKm}km` : '';
         details = [distPart, timeLabel].filter(Boolean).join(' @ ');
       } else if (item.scoreDisplay) {
-        details = item.scoreDisplay;
+        const capPart = item.timeCapMin ? `Cap ${item.timeCapMin}m` : '';
+        details = [item.scoreDisplay, capPart].filter(Boolean).join(' · ');
       } else if (item.roundsCompleted) {
-        details = `${item.roundsCompleted} rounds`;
+        const comboPart = Array.isArray(item.combos) && item.combos.length > 0 ? ` [${item.combos.join(', ')}]` : '';
+        details = `${item.roundsCompleted} rounds${comboPart}`;
       } else if (timeLabel) {
         details = timeLabel;
       }

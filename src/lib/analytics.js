@@ -6,7 +6,7 @@ import {
   parseTimeToSeconds,
 } from './modalities.js';
 import { parseLocalDate, toLocalDateString } from './db.js';
-import { getShortExerciseName } from './exerciseCatalog.js';
+import { getExerciseMeta, getShortExerciseName } from './exerciseCatalog.js';
 
 /**
  * Computes effective total load per set (bodyweight + added, or minus assist).
@@ -126,10 +126,11 @@ export function computeItemMetrics(item, bodyweightKg = 0) {
 
   if (mod === 'crossfit') {
     const durationSec = item.durationSec ?? parseTimeToSeconds(item.scoreDisplay);
-    const durationMin = durationSec ? Number((durationSec / 60).toFixed(1)) : Number(item.timeCapMin) || 15;
+    const durationMin = durationSec ? Number((durationSec / 60).toFixed(1)) : 0;
     return {
       ...item,
       durationMin,
+      ...(item.timeCapMin ? { timeCapMin: Number(item.timeCapMin) } : {}),
     };
   }
 
@@ -1148,6 +1149,18 @@ export function computeMuscleSetLandmarks(sessions) {
     });
   };
 
+  const mapCatalogMuscleToGroup = (muscle = '') => {
+    const m = String(muscle).toLowerCase();
+    if (m === 'chest') return 'Chest';
+    if (m === 'lats' || m === 'middle back' || m === 'lower back' || m === 'traps' || m === 'neck') return 'Back';
+    if (m === 'quadriceps') return 'Quads';
+    if (m === 'hamstrings' || m === 'glutes' || m === 'adductors' || m === 'abductors') return 'Hamstrings & Glutes';
+    if (m === 'shoulders') return 'Shoulders';
+    if (m === 'biceps' || m === 'triceps' || m === 'forearms') return 'Arms';
+    if (m === 'abdominals') return 'Core';
+    return null;
+  };
+
   for (const s of sessions || []) {
     for (const item of s.items || []) {
       if (item.isWarmup || item.skipped) continue;
@@ -1158,6 +1171,22 @@ export function computeMuscleSetLandmarks(sessions) {
       const workingSetsRaw = (item.sets || []).reduce((sum, st) => sum + getSetVolumeWeight(st), 0);
       const workingSets = Math.max(0.5, Number(workingSetsRaw.toFixed(1)) || 1);
       const helperSets = Number((workingSets * 0.5).toFixed(1));
+
+      const meta = getExerciseMeta(item.name);
+      const primaryGroups = Array.isArray(meta?.primaryMuscles)
+        ? [...new Set(meta.primaryMuscles.map(mapCatalogMuscleToGroup).filter(Boolean))]
+        : [];
+      const secondaryGroups = Array.isArray(meta?.secondaryMuscles)
+        ? [...new Set(meta.secondaryMuscles.map(mapCatalogMuscleToGroup).filter(Boolean))].filter(
+            (g) => !primaryGroups.includes(g)
+          )
+        : [];
+
+      if (primaryGroups.length > 0) {
+        for (const g of primaryGroups) addWork(g, workingSets, shortName, 'primary');
+        for (const g of secondaryGroups) addWork(g, helperSets, shortName, 'helper');
+        continue;
+      }
 
       if (/\b(plank|crunch|ab|core|twist|sit-?up|leg raise|hollow|l-sit)\b/.test(name)) {
         addWork('Core', workingSets, shortName, 'primary');

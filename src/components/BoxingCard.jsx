@@ -139,7 +139,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode })
                     key={combo}
                     type="button"
                     className={`seg-btn ${active ? 'active' : ''}`}
-                    style={{ padding: '0.3rem 0.6rem', minBlockSize: '40px', fontSize: '0.8rem' }}
+                    style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
                     onClick={() => {
                       const prev = Array.isArray(item.combos) ? item.combos : [];
                       const next = active ? prev.filter((c) => c !== combo) : [...prev, combo];

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeItemMetrics, computeMuscleSetLandmarks, computePeriodRecap } from '../src/lib/analytics.js';
 import { buildSessionsCsv } from '../src/lib/db.js';
+import { searchExerciseCatalog } from '../src/lib/exerciseCatalog.js';
 
 test('computeItemMetrics counts drop-set and myorep sub-row volume and reps accurately', () => {
   const res = computeItemMetrics({
@@ -72,4 +73,56 @@ test('buildSessionsCsv neutralizes formula injection and escapes quotes', () => 
   assert.match(csv, /"'=SUM\(A1:A2\)"/);
   assert.match(csv, /"'\+cmd\|calc"/);
   assert.match(csv, /"Felt ""strong"""/);
+});
+
+test('CrossFit computeItemMetrics does not invent duration from timeCapMin', () => {
+  const res = computeItemMetrics({
+    name: 'Cindy',
+    itemModality: 'crossfit',
+    wodFormat: 'AMRAP',
+    timeCapMin: 20,
+    scoreDisplay: '14+6',
+  });
+  assert.equal(res.durationMin, 0);
+  assert.equal(res.timeCapMin, 20);
+});
+
+test('searchExerciseCatalog ranks strength lifts ahead of stretching/SMR unless requested', () => {
+  const hits = searchExerciseCatalog('hamstrings', 5);
+  assert.ok(hits.length > 0);
+  assert.notEqual(hits[0].category, 'stretching');
+  assert.doesNotMatch(hits[0].name, /\bSMR\b/i);
+});
+
+test('buildSessionsCsv exports progressionTier, holdSec, boxing combos, and CrossFit timeCapMin', () => {
+  const csv = buildSessionsCsv([
+    {
+      localDate: '2026-12-26',
+      dayTitle: 'Hybrid Day',
+      modality: 'calisthenics',
+      status: 'completed',
+      items: [
+        {
+          name: 'Front Lever Hold',
+          itemModality: 'calisthenics',
+          sets: [{ weightKg: 0, reps: 1, holdSec: 12, progressionTier: 'Adv Tuck' }],
+        },
+        {
+          name: 'Heavy Bag Rounds',
+          itemModality: 'boxing',
+          roundsCompleted: 6,
+          combos: ['1-2-3-2', '1-1-2'],
+        },
+        {
+          name: 'Fran',
+          itemModality: 'crossfit',
+          scoreDisplay: '6:45',
+          timeCapMin: 12,
+        },
+      ],
+    },
+  ]);
+  assert.match(csv, /Adv Tuck 12s/);
+  assert.match(csv, /6 rounds \[1-2-3-2, 1-1-2\]/);
+  assert.match(csv, /6:45 · Cap 12m/);
 });

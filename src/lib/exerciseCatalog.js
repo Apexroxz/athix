@@ -562,29 +562,39 @@ export function getFocusStarterLifts(focuses = []) {
   return out;
 }
 
+export function getExerciseMeta(name) {
+  const lower = String(name || '').trim().toLowerCase();
+  if (!lower) return null;
+  return byLowerName.get(lower) || customByLowerName.get(lower) || null;
+}
+
 export function searchExerciseCatalog(query, limit = 25) {
   if (!query || !query.trim()) {
     return [...customExercisesList, ...ALL_EXERCISES].slice(0, limit);
   }
   const q = query.trim();
   const qLower = q.toLowerCase();
+  const wantsMobility = /\b(stretch|stretching|smr|mobility|foam|roll|warmup|warm-up)\b/.test(qLower);
   const aliasMatch = ALIAS_MAP[qLower];
   const aliasItem = aliasMatch ? byLowerName.get(aliasMatch.toLowerCase()) : null;
   const customHits = customFuse ? customFuse.search(q, { limit }).map((r) => r.item) : [];
-  const baseHits = fuse.search(q, { limit: limit * 2 }).map((r) => r.item);
+  const baseHits = fuse.search(q, { limit: limit * 3 }).map((r) => r.item);
   // Prioritize alias canonical match, custom exercises, and exact word matches
   const wordRegex = new RegExp(`\\b${qLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
   const exactWordHits = ALL_EXERCISES.filter((ex) => wordRegex.test(ex.name)).slice(0, limit);
   const seen = new Set();
-  const merged = [];
+  const primary = [];
+  const mobility = [];
   for (const item of [...(aliasItem ? [aliasItem] : []), ...customHits, ...exactWordHits, ...baseHits]) {
     const key = item.name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    merged.push(item);
-    if (merged.length >= limit) break;
+    const isStretch = !wantsMobility && (item.category === 'stretching' || /\bsmr\b|\bstretch\b/i.test(item.name));
+    if (isStretch) mobility.push(item);
+    else primary.push(item);
+    if (primary.length >= limit) break;
   }
-  return merged;
+  return [...primary, ...mobility].slice(0, limit);
 }
 
 export function getMovementPattern(name = '', category = '') {

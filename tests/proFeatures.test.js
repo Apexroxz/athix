@@ -22,7 +22,7 @@ test('computeMuscleSetLandmarks counts working sets per anatomical muscle group'
   assert.equal(landmarks.Chest, 3);
   assert.equal(landmarks.Shoulders, 1.5); // Bench helper
   assert.equal(landmarks.Arms, 2.5); // Bench (1.5) + Row (1) helpers
-  assert.equal(landmarks.Back, 3); // Row (2) + RDL helper (1)
+  assert.equal(landmarks.Back, 4); // Row (2) + RDL lower-back helper (1) + Squat lower-back helper (1)
   assert.equal(landmarks.Quads, 2);
   assert.equal(landmarks['Hamstrings & Glutes'], 3); // RDL (2) + Squat helper (1)
   const chestEntry = rawLandmarks.find((m) => m.label === 'Chest');

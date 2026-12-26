@@ -1,5 +1,5 @@
 import { getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
-import { getShortExerciseName } from '../lib/exerciseCatalog.js';
+import { getExerciseMeta, getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg, convertWeightToKg, formatSecondsToTime } from '../lib/modalities.js';
 import { scheduleUnfinishedWorkoutReminder } from '../lib/notifications.js';
 import { computeRestSuggestionSec } from '../lib/sportsScience.js';
@@ -82,13 +82,14 @@ export default function ExerciseFocusCard({
           ) : (
             <>
               Set {safeSetIdx + 1} of {setsArr.length}
+              {getExerciseMeta(activeItem.name)?.unilateral ? ' · per side' : ''}
               {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
               {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
               {` · ${lastHint}`}
             </>
           )}
         </div>
-        {!activeItem.skipped && (currSet.setType && currSet.setType !== 'straight' || currSet.rir != null || currSet.rpe != null || currSet.holdSec > 0 || currSet.tempo) && (
+        {!activeItem.skipped && (currSet.setType && currSet.setType !== 'straight' || currSet.rir != null || currSet.rpe != null || currSet.holdSec > 0 || currSet.tempo || currSet.progressionTier) && (
           <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBlockStart: '0.25rem' }}>
             {currSet.setType && currSet.setType !== 'straight' && (
               <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>
@@ -100,6 +101,9 @@ export default function ExerciseFocusCard({
             )}
             {currSet.rpe != null && currSet.rpe !== '' && (
               <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>RPE {currSet.rpe}</span>
+            )}
+            {currSet.progressionTier && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>{currSet.progressionTier}</span>
             )}
             {currSet.holdSec > 0 && (
               <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>{currSet.holdSec}s hold</span>

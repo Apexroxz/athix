@@ -267,7 +267,7 @@ export default function KeypadDialog({
                       key={tier}
                       type="button"
                       className={`seg-btn ${target.progressionTier === tier ? 'active' : ''}`}
-                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '40px', fontSize: '0.8rem' }}
+                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
                       onClick={() =>
                         setTarget((p) => ({
                           ...p,
