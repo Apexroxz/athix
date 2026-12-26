@@ -196,11 +196,44 @@ export default function ExerciseFocusCard({
               ? `Assisted − ${weightUnit} (tap number to type)`
               : activeItem.isAddedWeight
               ? `Added weight, ${weightUnit} (tap number to type)`
-              : 'Bodyweight — optional added / assisted weight below'
+              : 'Bodyweight (choose +Weight or Assisted below)'
             : activeItem.targetPercent != null
             ? `Weight, ${weightUnit} · Target ${activeItem.targetPercent}%`
             : `Weight, ${weightUnit} (tap number to type)`}
         </div>
+        {activeItem.isBodyweight && (
+          <div style={{ display: 'flex', gap: '0.3rem', marginBlockEnd: '0.35rem' }} role="group" aria-label="Bodyweight load mode">
+            {[
+              { id: 'bw', label: 'BW', isAddedWeight: false, isAssisted: false },
+              { id: 'add', label: '+Weight', isAddedWeight: true, isAssisted: false },
+              { id: 'assist', label: 'Assisted', isAddedWeight: true, isAssisted: true },
+            ].map((mode) => {
+              const active =
+                mode.id === 'bw'
+                  ? !activeItem.isAddedWeight && !activeItem.isAssisted
+                  : mode.id === 'add'
+                  ? Boolean(activeItem.isAddedWeight && !activeItem.isAssisted)
+                  : Boolean(activeItem.isAssisted);
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={`seg-btn ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  style={{ flex: 1, justifyContent: 'center', minBlockSize: '36px', fontSize: '0.78rem', padding: '0.2rem 0.45rem' }}
+                  onClick={() =>
+                    updateItem(focusedIndex, {
+                      isAddedWeight: mode.isAddedWeight,
+                      isAssisted: mode.isAssisted,
+                    })
+                  }
+                >
+                  {mode.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
           <button
             type="button"

@@ -126,9 +126,69 @@ export function buildInitialLoggedItem(item, fallbackModality, sortedPrev) {
   };
 }
 
+/**
+ * Finds the most recent `completedAt` epoch ms across all done sets in the session
+ * (excluding the set currently being updated, if provided).
+ */
+export function findLastDoneSetTimestamp(items, excludeItemIdx = null, excludeSetIdx = null) {
+  let latest = null;
+  const list = Array.isArray(items) ? items : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const sets = Array.isArray(list[i]?.sets) ? list[i].sets : [];
+    for (let j = 0; j < sets.length; j += 1) {
+      if (i === excludeItemIdx && j === excludeSetIdx) continue;
+      const st = sets[j];
+      if (!st?.done) continue;
+      const ts = Number(st.completedAt);
+      if (Number.isFinite(ts) && ts > 0 && (latest === null || ts > latest)) {
+        latest = ts;
+      }
+    }
+  }
+  return latest;
+}
+
+/**
+ * Stamps optional completion timestamp and derived rest duration on a set.
+ * Leaves `actualRestSec` omitted when there is no prior done set timestamp.
+ * Preserves optional `isFailure` if already set on the record.
+ */
+export function stampSetDoneState(set, nowDone, { now = Date.now(), prevCompletedAt = null } = {}) {
+  const base = { ...(set || {}), done: Boolean(nowDone) };
+  if (!nowDone) {
+    delete base.completedAt;
+    delete base.actualRestSec;
+    return base;
+  }
+  const ts = Number.isFinite(Number(now)) && Number(now) > 0 ? Math.round(Number(now)) : Date.now();
+  base.completedAt = ts;
+  const prevTs = Number(prevCompletedAt);
+  if (Number.isFinite(prevTs) && prevTs > 0 && ts >= prevTs) {
+    base.actualRestSec = Math.round((ts - prevTs) / 1000);
+  } else {
+    delete base.actualRestSec;
+  }
+  return base;
+}
+
+/**
+ * Snapshots the original planned day item targets before any mid-workout edits.
+ */
+export function buildPlannedTargetsSnapshot(item, orderIndex) {
+  return {
+    targetSets: item?.targetSets ?? null,
+    targetReps: item?.targetReps ?? null,
+    targetWeightKg: item?.targetWeightKg ?? null,
+    orderIndex,
+  };
+}
+
 export function createInitialItemsForDay(day, allSessions) {
   const sortedPrev = getSortedCompletedSessions(allSessions);
-  return (day?.items || []).map((item) => buildInitialLoggedItem(item, day.modality, sortedPrev));
+  return (day?.items || []).map((item, idx) => ({
+    ...buildInitialLoggedItem(item, day.modality, sortedPrev),
+    plannedTargets: buildPlannedTargetsSnapshot(item, idx),
+  }));
 }
 
 export function hydrateItemsFromSession(session, weightUnit) {

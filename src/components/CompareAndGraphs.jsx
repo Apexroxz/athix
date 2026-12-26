@@ -256,8 +256,8 @@ export default function CompareAndGraphs({
 
   return (
     <section aria-labelledby="compare-heading">
-      <div className="sheet-header">
-        <div>
+      <div className="sheet-header" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div style={{ minWidth: 0 }}>
           <h2 id="compare-heading" className="sheet-title">
             {latestSession.dayTitle}
           </h2>
@@ -268,7 +268,7 @@ export default function CompareAndGraphs({
           </p>
         </div>
 
-        <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
           <label htmlFor="compare-session-select" className="visually-hidden">
             Select workout session
           </label>

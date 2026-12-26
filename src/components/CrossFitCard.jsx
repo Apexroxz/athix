@@ -1,12 +1,13 @@
-import { Play } from '@phosphor-icons/react';
+import { Play, Stop } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
 
-export default function CrossFitCard({ item, idx, updateItem, setClockMode }) {
+export default function CrossFitCard({ item, idx, updateItem, setClockMode, clockMode }) {
   const currFmt =
     item.wodFormat ||
     (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time');
   const isAmrap = currFmt.toUpperCase() === 'AMRAP';
   const isEmom = currFmt.toUpperCase() === 'EMOM';
+  const isClockRunning = clockMode?.type === 'wod' || (isEmom && clockMode?.type === 'rounds');
 
   return (
     <div>
@@ -54,7 +55,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode }) {
             className="clean-input"
             value={item.scoreInput || ''}
             onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
-            placeholder={isAmrap ? '14+6' : '7:42'}
+            placeholder={isAmrap ? '14+6' : isEmom ? '12/12' : '7:42'}
           />
         </div>
         <div>
@@ -84,6 +85,10 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode }) {
           className="btn btn-sm"
           style={{ flex: '1 1 auto', justifyContent: 'center', minBlockSize: '44px' }}
           onClick={() => {
+            if (isClockRunning) {
+              setClockMode(null);
+              return;
+            }
             const capMin = Math.max(1, Number(item.timeCapMin) || 12);
             if (isEmom) {
               setClockMode({
@@ -107,8 +112,12 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode }) {
             }
           }}
         >
-          <Play size={14} weight="fill" aria-hidden="true" />
-          Start {currFmt} Clock
+          {isClockRunning ? (
+            <Stop size={14} weight="fill" aria-hidden="true" />
+          ) : (
+            <Play size={14} weight="fill" aria-hidden="true" />
+          )}
+          {isClockRunning ? 'Stop Clock' : `Start ${currFmt} Clock`}
         </button>
         {isAmrap && (
           <button

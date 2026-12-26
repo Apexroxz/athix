@@ -1,7 +1,16 @@
 import NumericDraftInput from './NumericDraftInput.jsx';
-import { convertDistanceFromKm, convertDistanceToKm } from '../lib/modalities.js';
+import {
+  convertDistanceFromKm,
+  convertDistanceToKm,
+  formatSecondsToTime,
+  parseTimeToSeconds,
+} from '../lib/modalities.js';
 
 export default function RunningCard({ item, idx, mod, distUnit, updateItem }) {
+  const dispDist = convertDistanceFromKm(item.distanceKm || 0, distUnit);
+  const parsedSec = parseTimeToSeconds(item.durationInput);
+  const livePaceSec =
+    dispDist > 0 && parsedSec > 0 ? Math.round(parsedSec / dispDist) : null;
   return (
     <div
       style={{
@@ -44,8 +53,17 @@ export default function RunningCard({ item, idx, mod, distUnit, updateItem }) {
           placeholder="25:30"
         />
       </div>
+      {livePaceSec !== null && (
+        <div className="small muted num" style={{ gridColumn: '1 / -1' }}>
+          Pace: <strong style={{ color: 'var(--text)' }}>{formatSecondsToTime(livePaceSec)}/{distUnit}</strong>
+        </div>
+      )}
       {mod === 'running' && (
-        <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
+        <div
+          role="group"
+          aria-label="Run effort zone"
+          style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.15rem' }}
+        >
           {[
             { zone: 1, label: 'Easy', runType: 'easy' },
             { zone: 2, label: 'Steady', runType: 'tempo' },

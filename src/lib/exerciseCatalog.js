@@ -310,6 +310,26 @@ const EXTRA_MOVEMENTS = [
   { id: 'gym-hlr', name: 'Hanging Leg Raise', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['abdominals'], force: 'pull', mechanic: 'compound' },
   { id: 'cal-weighted-dips', name: 'Weighted Dips', category: 'calisthenics', equipment: 'other', primaryMuscles: ['chest'], secondaryMuscles: ['triceps', 'shoulders'], force: 'push', mechanic: 'compound' },
   { id: 'cal-front-lever', name: 'Front Lever Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['lats'], secondaryMuscles: ['abdominals', 'middle back'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-back-lever', name: 'Back Lever Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['chest', 'biceps', 'abdominals'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-planche', name: 'Planche Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['chest', 'triceps', 'abdominals'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-planche-lean', name: 'Planche Lean', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['chest', 'abdominals'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-hspu', name: 'Handstand Push-Up', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['triceps', 'traps'], force: 'push', mechanic: 'compound' },
+  { id: 'cal-handstand-hold', name: 'Handstand Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['abdominals', 'triceps'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-ring-dip', name: 'Ring Dip', category: 'calisthenics', equipment: 'rings', primaryMuscles: ['chest'], secondaryMuscles: ['triceps', 'shoulders'], force: 'push', mechanic: 'compound' },
+  { id: 'cal-ring-row', name: 'Ring Row', category: 'calisthenics', equipment: 'rings', primaryMuscles: ['middle back'], secondaryMuscles: ['lats', 'biceps'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-ring-mu', name: 'Ring Muscle-Up', category: 'calisthenics', equipment: 'rings', primaryMuscles: ['lats'], secondaryMuscles: ['chest', 'triceps', 'biceps'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-weighted-pullup', name: 'Weighted Pull-Up', category: 'calisthenics', equipment: 'pull-up bar', primaryMuscles: ['lats'], secondaryMuscles: ['biceps', 'middle back'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-lsit-pullup', name: 'L-Sit Pull-Up', category: 'calisthenics', equipment: 'pull-up bar', primaryMuscles: ['lats'], secondaryMuscles: ['abdominals', 'biceps'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-archer-pushup', name: 'Archer Push-Up', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['chest'], secondaryMuscles: ['triceps', 'shoulders'], force: 'push', mechanic: 'compound', unilateral: true },
+  { id: 'cal-pseudo-planche-pushup', name: 'Pseudo Planche Push-Up', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['chest', 'triceps'], force: 'push', mechanic: 'compound' },
+  { id: 'cal-pike-pushup', name: 'Pike Push-Up', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['shoulders'], secondaryMuscles: ['triceps'], force: 'push', mechanic: 'compound' },
+  { id: 'cal-dragon-flag', name: 'Dragon Flag', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['abdominals'], secondaryMuscles: ['lats'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-toes-to-bar', name: 'Toes to Bar', category: 'calisthenics', equipment: 'pull-up bar', primaryMuscles: ['abdominals'], secondaryMuscles: ['lats'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-skin-the-cat', name: 'Skin the Cat', category: 'calisthenics', equipment: 'rings', primaryMuscles: ['lats'], secondaryMuscles: ['shoulders', 'abdominals'], force: 'pull', mechanic: 'compound' },
+  { id: 'cal-human-flag', name: 'Human Flag Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['abdominals'], secondaryMuscles: ['lats', 'shoulders'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-hollow-hold', name: 'Hollow Body Hold', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['abdominals'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-dead-hang', name: 'Dead Hang', category: 'calisthenics', equipment: 'pull-up bar', primaryMuscles: ['forearms'], secondaryMuscles: ['lats'], force: 'static', mechanic: 'compound' },
+  { id: 'cal-nordic-curl', name: 'Nordic Hamstring Curl', category: 'calisthenics', equipment: 'body only', primaryMuscles: ['hamstrings'], secondaryMuscles: ['glutes'], force: 'pull', mechanic: 'compound' },
   { id: 'gym-machshoulder', name: 'Machine Shoulder Press', category: 'weightlifting', equipment: 'machine', primaryMuscles: ['shoulders'], secondaryMuscles: ['triceps'], force: 'push', mechanic: 'compound' },
   { id: 'gym-smithsquat', name: 'Smith Machine Squat', category: 'weightlifting', equipment: 'machine', primaryMuscles: ['quadriceps'], secondaryMuscles: ['glutes', 'hamstrings'], force: 'push', mechanic: 'compound' },
   { id: 'gym-smithbench', name: 'Smith Machine Bench Press', category: 'weightlifting', equipment: 'machine', primaryMuscles: ['chest'], secondaryMuscles: ['shoulders', 'triceps'], force: 'push', mechanic: 'compound' },
@@ -322,11 +342,14 @@ const EXTRA_MOVEMENTS = [
   { id: 'mob-flow', name: 'Full Body Mobility Flow', category: 'mobility', equipment: 'body only' },
 ];
 
-export const ALL_EXERCISES = [...rawExercises, ...EXTRA_MOVEMENTS];
+// Deduplicate by lowercase name giving EXTRA_MOVEMENTS priority so curated tags (e.g. Hanging Leg Raise) win cleanly.
+const dedupedMap = new Map();
+for (const ex of [...rawExercises, ...EXTRA_MOVEMENTS]) {
+  dedupedMap.set(ex.name.toLowerCase(), ex);
+}
+export const ALL_EXERCISES = Array.from(dedupedMap.values());
 
-const byLowerName = new Map(
-  ALL_EXERCISES.map((ex) => [ex.name.toLowerCase(), ex])
-);
+const byLowerName = dedupedMap;
 
 const fuse = new Fuse(ALL_EXERCISES, {
   keys: [

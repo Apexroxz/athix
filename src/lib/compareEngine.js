@@ -46,20 +46,23 @@ export function summarizeCompareExceptions(rows = []) {
   let sameDayCount = 0;
   let painCount = 0;
   let deloadCount = 0;
+  let comebackCount = 0;
 
   for (const r of rows || []) {
     const dt = String(r?.deltaText || '').toLowerCase();
     if (dt === 'not compared: done later') laterCount += 1;
     else if (dt === 'not compared: later session today') sameDayCount += 1;
     else if (dt === 'not compared: sore/pain') painCount += 1;
+    else if (dt === 'not compared: return from break') comebackCount += 1;
     else if (dt === 'deload') deloadCount += 1;
   }
 
-  const total = laterCount + sameDayCount + painCount;
+  const total = laterCount + sameDayCount + painCount + comebackCount;
   if (total === 0) return deloadCount > 0 ? 'Recovery day — excluded from declines.' : null;
 
   const parts = [];
   if (painCount > 0) parts.push(`${painCount} sore/pain`);
+  if (comebackCount > 0) parts.push(`${comebackCount} return from break`);
   if (laterCount > 0) parts.push(`${laterCount} done later`);
   if (sameDayCount > 0) parts.push(`${sameDayCount} later session today`);
   return `${total} protected from false ${total === 1 ? 'decline' : 'declines'} (${parts.join(' · ')}).`;
@@ -73,6 +76,7 @@ export function buildSmartNextTarget({
   rows = [],
   latestSession = null,
   sameDayNote = null,
+  comebackNote = null,
   weightUnit = 'kg',
   shortNameFn = (n) => n,
 } = {}) {
@@ -81,9 +85,15 @@ export function buildSmartNextTarget({
     return 'Recovery day — keep loads light until your next build session.';
   }
 
-  const soreRow = rows.find((r) => String(r?.deltaText || '').toLowerCase() === 'not compared: sore/pain');
+  const soreRow = rows.find(
+    (r) => Boolean(r?.hasPain) || String(r?.deltaText || '').toLowerCase() === 'not compared: sore/pain'
+  );
   if (soreRow) {
     return `Pause load jumps on ${shortNameFn(soreRow.rawName || soreRow.name)} until soreness/pain clears.`;
+  }
+
+  if (comebackNote) {
+    return comebackNote;
   }
 
   if (sameDayNote) {

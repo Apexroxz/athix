@@ -18,9 +18,11 @@ db.version(2).stores({
   memory: 'key',
 });
 
-// v3 documents optional sports-science fields (sessionRpe, sRpeLoad, readiness,
-// phaseTag, energySystem on sessions; orderIndex/avgHr on items; rir/rpe/setType/
-// holdSec/tempo on sets). All indexes stay backwards-compatible with v1/v2 data.
+// v3 documents optional sports-science & additive capture fields (sessionRpe,
+// sRpeLoad, readiness, phaseTag, energySystem, plannedItemCount, breakReason on
+// sessions; orderIndex/avgHr/swappedFrom/editOrigin/plannedTargets on items;
+// rir/rpe/setType/holdSec/tempo/completedAt/actualRestSec/isFailure on sets).
+// All indexes stay backwards-compatible with v1/v2 data.
 db.version(3).stores({
   programs: '++id, name, version, isActive, createdAt',
   sessions: '++id, localDate, timestamp, programId, dayId, modality, status',

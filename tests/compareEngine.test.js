@@ -99,3 +99,52 @@ test('buildSmartNextTarget never nudges load on deload or later same-day session
     /residual fatigue/
   );
 });
+
+test('buildSessionComparison pauses Next Target even when a PR or improved lift is tagged Sore / Pain', () => {
+  const day1 = {
+    id: 1,
+    status: 'completed',
+    localDate: '2026-12-20',
+    timestamp: 1000,
+    dayId: 'push',
+    dayTitle: 'Push',
+    modality: 'weightlifting',
+    items: [
+      {
+        name: 'Bench Press',
+        itemModality: 'weightlifting',
+        orderIndex: 0,
+        volumeKg: 1000,
+        est1RMKg: 116.7,
+        topWeightKg: 100,
+        totalReps: 10,
+        sets: [{ weightKg: 100, reps: 5, done: true }, { weightKg: 100, reps: 5, done: true }],
+      },
+    ],
+  };
+  const day2PrWithPain = {
+    id: 2,
+    status: 'completed',
+    localDate: '2026-12-26',
+    timestamp: 2000,
+    dayId: 'push',
+    dayTitle: 'Push',
+    modality: 'weightlifting',
+    items: [
+      {
+        name: 'Bench Press',
+        itemModality: 'weightlifting',
+        orderIndex: 0,
+        setTag: 'Sore / Pain',
+        volumeKg: 1050,
+        est1RMKg: 122.5,
+        topWeightKg: 105,
+        totalReps: 10,
+        sets: [{ weightKg: 105, reps: 5, done: true }, { weightKg: 105, reps: 5, done: true }],
+      },
+    ],
+  };
+  const cmp = buildSessionComparison(day2PrWithPain, [day1, day2PrWithPain], 'kg', 'km');
+  assert.equal(cmp.rows[0].hasPain, true);
+  assert.match(cmp.overallProgress.smartNextTarget, /Pause load jumps on Bench/i);
+});

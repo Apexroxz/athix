@@ -29,11 +29,13 @@ import {
   LIFTING_MODS,
   buildInitialLoggedItem,
   createInitialItemsForDay,
+  findLastDoneSetTimestamp,
   getExerciseTabLabel,
   getSortedCompletedSessions,
   hydrateItemsFromSession,
   isItemCompleted,
   isLiftingItem,
+  stampSetDoneState,
 } from '../lib/sessionModel.js';
 import NumericDraftInput from './NumericDraftInput.jsx';
 import ExerciseFocusCard from './ExerciseFocusCard.jsx';
@@ -164,10 +166,12 @@ export default function LogWorkout({
   const [reopenedDoneRows, setReopenedDoneRows] = useState({});
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [items, setItems] = useState([]);
+  const plannedItemCountRef = useRef(null);
 
   const resetSession = useCallback(() => {
     db.drafts.delete(draftKey);
     cancelUnfinishedWorkoutReminder();
+    plannedItemCountRef.current = Array.isArray(selectedDay?.items) ? selectedDay.items.length : null;
     setItems(createInitialItemsForDay(selectedDay, allSessions));
     setNotes('');
     setSessionStartedAt(null);
@@ -339,11 +343,15 @@ export default function LogWorkout({
         return;
       }
       if (!selectedDay) {
+        plannedItemCountRef.current = null;
         setItems([]);
         return;
       }
       const existingDraft = await db.drafts.get(draftKey);
       if (!cancelled && existingDraft?.data?.items?.length) {
+        if (plannedItemCountRef.current === null) {
+          plannedItemCountRef.current = Array.isArray(selectedDay.items) ? selectedDay.items.length : null;
+        }
         setItems(existingDraft.data.items);
         setNotes(existingDraft.data.notes || '');
         setPhotos(Array.isArray(existingDraft.data.photos) ? existingDraft.data.photos : []);
@@ -359,6 +367,7 @@ export default function LogWorkout({
         );
         setFocusedIndex(firstIncomplete === -1 ? 0 : firstIncomplete);
       } else if (!cancelled) {
+        plannedItemCountRef.current = Array.isArray(selectedDay.items) ? selectedDay.items.length : null;
         setItems(createInitialItemsForDay(selectedDay, allSessions));
         setNotes('');
         setPhotos([]);
@@ -849,11 +858,18 @@ export default function LogWorkout({
       target.isBodyweight
     );
     if (parsedSets.length > 0) {
-      const marked = parsedSets.map((s, sIdx) => ({
-        ...s,
-        isWarmup: Boolean(target.sets?.[sIdx]?.isWarmup || target.isWarmup),
-        done: true,
-      }));
+      const now = Date.now();
+      const prevCompletedAt = findLastDoneSetTimestamp(items, idx, null);
+      const marked = parsedSets.map((s, sIdx) =>
+        stampSetDoneState(
+          {
+            ...s,
+            isWarmup: Boolean(target.sets?.[sIdx]?.isWarmup || target.isWarmup),
+          },
+          true,
+          { now, prevCompletedAt: sIdx === 0 ? prevCompletedAt : null }
+        )
+      );
       updateItem(idx, { sets: marked, rawQuickInput: rawValue, touched: true });
     } else {
       updateItem(idx, { rawQuickInput: rawValue, touched: rawValue.trim().length > 0 });
@@ -864,7 +880,10 @@ export default function LogWorkout({
     const item = items[idx];
     const targetSet = item.sets[sIdx];
     const nowDone = !targetSet.done;
-    const nextSets = item.sets.map((s, k) => (k === sIdx ? { ...s, done: nowDone } : s));
+    const prevCompletedAt = nowDone ? findLastDoneSetTimestamp(items, idx, sIdx) : null;
+    const nextSets = item.sets.map((s, k) =>
+      k === sIdx ? stampSetDoneState(s, nowDone, { now: Date.now(), prevCompletedAt }) : s
+    );
     if (nowDone) {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate(25);
@@ -926,8 +945,15 @@ export default function LogWorkout({
         targetSets: parsedItem?.targetSets || existing?.targetSets || 3,
         targetReps: parsedItem?.targetReps || existing?.targetReps || 8,
       };
+      const effectiveEditOrigin =
+        applyMode === 'program' && activeProgram && selectedDay && !editingSession && !freestyleMode
+          ? 'updatedPlan'
+          : 'justToday';
       const swappedLogged = {
         ...buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted),
+        ...(existing?.plannedTargets ? { plannedTargets: existing.plannedTargets } : {}),
+        ...(existing?.name ? { swappedFrom: { canonicalId: existing.canonicalId ?? null, name: existing.name } } : {}),
+        editOrigin: effectiveEditOrigin,
         touched: true,
       };
       setItems((prev) => prev.map((it, i) => (i === targetIdx ? swappedLogged : it)));
@@ -976,8 +1002,13 @@ export default function LogWorkout({
         targetSets: parsedItem?.targetSets || 3,
         targetReps: parsedItem?.targetReps || 8,
       };
+      const effectiveEditOrigin =
+        applyMode === 'program' && activeProgram && selectedDay && !editingSession && !freestyleMode
+          ? 'updatedPlan'
+          : 'justToday';
       const newLogged = {
         ...buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted),
+        editOrigin: effectiveEditOrigin,
         touched: true,
       };
       const newIndex = items.length;
@@ -1130,6 +1161,13 @@ export default function LogWorkout({
         triggerHaptic('pr');
       }
 
+      const plannedItemCount = editingSession
+        ? (editingSession.plannedItemCount ?? null)
+        : freestyleMode
+        ? null
+        : (plannedItemCountRef.current ?? (Array.isArray(selectedDay?.items) ? selectedDay.items.length : null));
+      const breakReason = editingSession?.breakReason ?? null;
+
       if (editingSession) {
         await db.sessions.update(editingSession.id, {
           localDate,
@@ -1146,6 +1184,8 @@ export default function LogWorkout({
           startedAt: resolvedTiming.startedAt,
           finishedAt: resolvedTiming.finishedAt,
           manualDurationMin: resolvedTiming.manualDurationMin,
+          ...(plannedItemCount !== null ? { plannedItemCount } : {}),
+          ...(breakReason ? { breakReason } : {}),
           items: computedItems,
           metrics,
         });
@@ -1173,6 +1213,8 @@ export default function LogWorkout({
         phaseTag,
         readiness,
         energySystem,
+        ...(plannedItemCount !== null ? { plannedItemCount } : {}),
+        ...(breakReason ? { breakReason } : {}),
         notes: notes.trim(),
         photos,
         items: computedItems,
@@ -1734,10 +1776,17 @@ export default function LogWorkout({
                           className="text-link"
                           onClick={() => {
                             const copied = formatSetsToRaw(prev.sets, item.isBodyweight);
+                            const now = Date.now();
+                            const prevCompletedAt = findLastDoneSetTimestamp(items, idx, null);
                             updateItem(
                               idx,
                               {
-                                sets: prev.sets.map((s) => ({ ...s, done: true })),
+                                sets: prev.sets.map((s, sIdx) =>
+                                  stampSetDoneState(s, true, {
+                                    now,
+                                    prevCompletedAt: sIdx === 0 ? prevCompletedAt : null,
+                                  })
+                                ),
                                 rawQuickInput: copied,
                                 touched: true,
                               },
@@ -1812,6 +1861,7 @@ export default function LogWorkout({
                             idx={idx}
                             updateItem={updateItem}
                             setClockMode={setClockMode}
+                            clockMode={clockMode}
                           />
                         )}
 
@@ -2043,8 +2093,19 @@ export default function LogWorkout({
                         value={convertWeightFromKg(s.weightKg || 0, weightUnit)}
                         onCommit={(val) => {
                           const kg = convertWeightToKg(val, weightUnit);
+                          const now = Date.now();
+                          const prevCompletedAt = !item.sets[sIdx]?.done
+                            ? findLastDoneSetTimestamp(items, idx, sIdx)
+                            : null;
                           const nextSets = item.sets.map((st, k) =>
-                            k === sIdx ? { ...st, weightKg: kg, edited: true, done: true } : st
+                            k === sIdx
+                              ? st.done
+                                ? { ...st, weightKg: kg, edited: true, done: true }
+                                : stampSetDoneState({ ...st, weightKg: kg, edited: true }, true, {
+                                    now,
+                                    prevCompletedAt,
+                                  })
+                              : st
                           );
                           updateItem(idx, {
                             sets: nextSets,
@@ -2060,8 +2121,19 @@ export default function LogWorkout({
                         className="num"
                         value={s.reps}
                         onCommit={(reps) => {
+                          const now = Date.now();
+                          const prevCompletedAt = !item.sets[sIdx]?.done
+                            ? findLastDoneSetTimestamp(items, idx, sIdx)
+                            : null;
                           const nextSets = item.sets.map((st, k) =>
-                            k === sIdx ? { ...st, reps, edited: true, done: true } : st
+                            k === sIdx
+                              ? st.done
+                                ? { ...st, reps, edited: true, done: true }
+                                : stampSetDoneState({ ...st, reps, edited: true }, true, {
+                                    now,
+                                    prevCompletedAt,
+                                  })
+                              : st
                           );
                           updateItem(idx, {
                             sets: nextSets,

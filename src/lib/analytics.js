@@ -23,6 +23,7 @@ import {
   computeBoxingWorkRestRatio,
   computeCrossFitMetrics,
   detectPriorDayRunInterference,
+  detectReturnToBaseline,
   detectSameDayInterference,
   getOrderShiftNotice,
   getSetVolumeWeight,
@@ -783,6 +784,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
 
   const isDeload = latestSession.status === 'deload';
   const sameDayNote = detectSameDayInterference(normLatest, allSessions);
+  const comebackInfo = detectReturnToBaseline(normLatest, allSessions);
   const rows = rawRows.map((row, idx) => {
     const disc = getDisciplineMeta(row.modality);
     const movementName = validItems[idx]?.name || row.name;
@@ -812,6 +814,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         isHighRep: isHighRepWork(validItems[idx]),
+        hasPain: true,
         deltaText: 'Not compared: sore/pain',
         rawName: movementName,
         last5,
@@ -827,7 +830,24 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         isHighRep: isHighRepWork(validItems[idx]),
+        hasPain: hasPainOrSoreness(validItems[idx]),
         deltaText: 'Not compared: done later',
+        rawName: movementName,
+        last5,
+        disciplineKey: disc.key,
+        disciplineLabel: disc.label,
+      };
+    }
+    if (comebackInfo?.isComeback && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+      return {
+        ...row,
+        pctDelta: null,
+        pctText: null,
+        isImproved: false,
+        isDeclined: false,
+        isHighRep: isHighRepWork(validItems[idx]),
+        hasPain: hasPainOrSoreness(validItems[idx]),
+        deltaText: 'Not compared: return from break',
         rawName: movementName,
         last5,
         disciplineKey: disc.key,
@@ -842,6 +862,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isImproved: false,
         isDeclined: false,
         isHighRep: isHighRepWork(validItems[idx]),
+        hasPain: hasPainOrSoreness(validItems[idx]),
         deltaText: 'Not compared: later session today',
         rawName: movementName,
         last5,
@@ -852,6 +873,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     return {
       ...row,
       isHighRep: isHighRepWork(validItems[idx]),
+      hasPain: hasPainOrSoreness(validItems[idx]),
       rawName: movementName,
       last5,
       disciplineKey: disc.key,
@@ -944,11 +966,15 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     rows,
     latestSession: normLatest,
     sameDayNote,
+    comebackNote: comebackInfo?.rampNote || null,
     weightUnit,
     shortNameFn: getShortExerciseName,
   });
 
   const contextAlerts = [];
+  if (comebackInfo?.headline) {
+    contextAlerts.push(comebackInfo.headline);
+  }
   const readinessInfo = summarizeReadiness(normLatest.readiness);
   if (readinessInfo && readinessInfo.avg < 2.6) {
     contextAlerts.push(`Low readiness (${readinessInfo.avg}/5) logged — likely sleep, stress, or fatigue rather than lost strength.`);
@@ -993,29 +1019,35 @@ export function getMovementTimeline(movementName, allSessions, weightUnit = 'kg'
     const mod = match.itemModality || s.modality;
     let value = 0;
     let label = '';
+    let unit = weightUnit;
     if (mod === 'running' || mod === 'cardio') {
       const paceFactor = distUnit === 'mi' ? 1.60934 : 1;
       const dispPace = match.paceSecPerKm ? Math.round(match.paceSecPerKm * paceFactor) : null;
       value = dispPace ? Number((dispPace / 60).toFixed(2)) : match.durationMin || 0;
+      unit = dispPace ? `min/${distUnit}` : 'min';
       label = dispPace
         ? `${formatSecondsToTime(dispPace)}/${distUnit}`
         : `${match.durationMin || 0} min`;
     } else if (mod === 'boxing' || mod === 'hiit') {
       value = match.roundsCompleted || 0;
+      unit = 'rds';
       label = `${value} rounds`;
     } else if (mod === 'crossfit') {
       value = match.numericScore && match.numericScore > 200 && match.scoreDirection !== 'lower_is_better'
         ? Number((match.numericScore / 100).toFixed(2))
         : match.numericScore || 0;
+      unit = match.scoreDirection === 'lower_is_better' ? 'sec' : 'pts';
       label = match.scoreDisplay || String(value);
     } else if (match.isBodyweight && !match.volumeKg) {
       value = match.totalReps || 0;
+      unit = 'reps';
       label = `${value} reps`;
     } else {
       value = convertWeightFromKg(match.topWeightKg || 0, weightUnit);
+      unit = weightUnit;
       label = `${value} ${weightUnit} (Vol ${convertWeightFromKg(match.volumeKg || 0, weightUnit)} ${weightUnit})`;
     }
-    points.push({ date: s.localDate, value, label, modality: mod, programName: s.dayTitle });
+    points.push({ date: s.localDate, value, label, unit, modality: mod, programName: s.dayTitle });
   }
   return points;
 }

@@ -4,8 +4,9 @@ import { Doughnut } from 'react-chartjs-2';
 import { CaretDown, CaretLeft, CaretRight, DownloadSimple, X, ArrowRight, Images, ShareNetwork, Trophy } from '@phosphor-icons/react';
 import { computeAllTimePRs, computeMilestones, computePeriodRecap, computeWeekStreak } from '../lib/analytics.js';
 import { DEFAULT_MUSCLE_LANDMARKS, computeRollingLoadTrend, computeRunningPolarizedMix, getFocusDefaults } from '../lib/sportsScience.js';
+import { buildAthleticResume, computeBehavioralGaps } from '../lib/trainingInsights.js';
 import { generateWrapPosterCard } from './ShareCardButton.jsx';
-import { downloadJsonBackupFile, getSetting, setSetting } from '../lib/db.js';
+import { downloadJsonBackupFile, exportTextFile, getSetting, setSetting } from '../lib/db.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import { ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
@@ -40,6 +41,7 @@ export default function RecapView({
   const [showMuscleMap, setShowMuscleMap] = useState(false);
   const [showTrophies, setShowTrophies] = useState(false);
   const [showPrVault, setShowPrVault] = useState(false);
+  const [showPlanVsReality, setShowPlanVsReality] = useState(false);
   const daySheetRef = useRef(null);
 
   useEffect(() => {
@@ -90,6 +92,12 @@ export default function RecapView({
     [allSessions, athleteProfile]
   );
   const loadTrend = useMemo(() => computeRollingLoadTrend(allSessions), [allSessions]);
+  const behavioralGaps = useMemo(() => {
+    const inPeriod = (allSessions || []).filter(
+      (s) => s.status === 'completed' && s.localDate >= recap.bounds.startStr && s.localDate <= recap.bounds.endStr
+    );
+    return computeBehavioralGaps(inPeriod);
+  }, [allSessions, recap.bounds]);
 
   const doughnutData = {
     labels: recap.modalityLabels.map((m) => m.label),
@@ -687,6 +695,47 @@ export default function RecapView({
           )}
         </div>
       )}
+      <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
+        <button
+          type="button"
+          aria-expanded={showPlanVsReality}
+          onClick={() => setShowPlanVsReality((v) => !v)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: 'transparent',
+            border: 0,
+            padding: '0.2rem 0',
+            color: 'inherit',
+            cursor: 'pointer',
+            fontWeight: 700,
+            fontSize: '0.98rem',
+          }}
+        >
+          <span>Plan vs. Reality</span>
+          <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            {behavioralGaps.hasData ? `${behavioralGaps.insights.length} ${behavioralGaps.insights.length === 1 ? 'pattern' : 'patterns'}` : 'Quiet'}
+            {showPlanVsReality ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
+          </span>
+        </button>
+        {showPlanVsReality && (
+          <div style={{ marginBlockStart: '0.55rem', display: 'grid', gap: '0.4rem' }}>
+            {behavioralGaps.hasData ? (
+              behavioralGaps.insights.map((line, i) => (
+                <p key={i} className="small muted" style={{ margin: 0 }}>
+                  {line}
+                </p>
+              ))
+            ) : (
+              <p className="small muted" style={{ margin: 0 }}>
+                {behavioralGaps.emptyNote}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
       {prVault.length > 0 && (
         <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
           <button
@@ -816,6 +865,27 @@ export default function RecapView({
             }}
           >
             Square Card (1080×1080)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              setShareSheetOpen(false);
+              const resume = buildAthleticResume({
+                allSessions,
+                allPrograms,
+                athleteProfile,
+                weightUnit,
+                distUnit,
+              });
+              const ok = await exportTextFile(resume.text, resume.filename, 'text/markdown;charset=utf-8');
+              if (onNotify) {
+                onNotify(ok ? 'Coach summary exported (.md).' : 'Could not export summary.');
+              }
+            }}
+          >
+            <DownloadSimple size={15} weight="bold" aria-hidden="true" />
+            Coach / Physio Summary (.md)
           </button>
         </div>
       </dialog>

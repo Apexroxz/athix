@@ -121,6 +121,47 @@ export function computeRollingLoadTrend(allSessions = [], refDateStr = null) {
     else note = 'Steady with your 4-week average.';
   }
 
+  // Descriptive uncoupled EWMA (42-day CTL / 7-day ATL) gated behind >=70% sRPE tagging.
+  // Intentionally NOT a calibrated Banister PR predictor or ACWR injury alarm.
+  let ewma = null;
+  let completed42d = 0;
+  let tagged42d = 0;
+  const loadByDayOffset = new Map();
+  for (const s of completed) {
+    const d = parseLocal(s.localDate);
+    if (!d) continue;
+    const diffDays = Math.round((ref.getTime() - d.getTime()) / 86400000);
+    if (diffDays < 0 || diffDays >= 42) continue;
+    completed42d += 1;
+    const load =
+      Number.isFinite(Number(s.sRpeLoad)) && Number(s.sRpeLoad) > 0
+        ? Number(s.sRpeLoad)
+        : computeSessionRpeLoad(s.sessionRpe, s.manualDurationMin ?? s.summary?.durationMin ?? s.durationMin);
+    if (load !== null) {
+      tagged42d += 1;
+      loadByDayOffset.set(diffDays, (loadByDayOffset.get(diffDays) || 0) + load);
+    }
+  }
+  const taggedPct42d = completed42d > 0 ? Math.round((tagged42d / completed42d) * 100) : 0;
+  if (tagged42d >= 6 && taggedPct42d >= 70) {
+    const alphaCtl = 2 / (42 + 1);
+    const alphaAtl = 2 / (7 + 1);
+    let ctl = 0;
+    let atl = 0;
+    for (let offset = 41; offset >= 0; offset -= 1) {
+      const dayLoad = loadByDayOffset.get(offset) || 0;
+      ctl = ctl + alphaCtl * (dayLoad - ctl);
+      atl = atl + alphaAtl * (dayLoad - atl);
+    }
+    ewma = {
+      ctl: Math.round(ctl),
+      atl: Math.round(atl),
+      balance: Math.round(ctl - atl),
+      taggedSessions: tagged42d,
+      taggedPct: taggedPct42d,
+    };
+  }
+
   return {
     hasData: true,
     acute7d: Math.round(acute7d),
@@ -130,6 +171,7 @@ export function computeRollingLoadTrend(allSessions = [], refDateStr = null) {
     sessionsWithLoad28d,
     deltaPct,
     note,
+    ewma,
   };
 }
 
@@ -583,4 +625,406 @@ export function computeIntervalPaceSecPerKm({ repeats, distancePerRepM, totalWor
   const sec = Number(totalWorkSec);
   if (!(totalKm > 0) || !(sec > 0)) return null;
   return Math.round(sec / totalKm);
+}
+
+/**
+ * Computes objective intra-session work density and same-exercise rest drift
+ * from per-set `completedAt` epoch ms timestamps.
+ * Returns null for batch-logged sets (identical timestamps), <2 done sets,
+ * or missing timestamp data — zero invented values.
+ */
+export function computeIntraSessionDensity(item, { bodyweightKg = 0, maxRestSec = 600 } = {}) {
+  if (!item || item.skipped || item.isWarmup || !Array.isArray(item.sets)) return null;
+
+  const capSec = Number.isFinite(Number(maxRestSec)) && Number(maxRestSec) > 0 ? Number(maxRestSec) : 600;
+  const validSets = item.sets
+    .filter((s) => {
+      if (!s || !s.done || s.isWarmup || s.setType === 'warmup') return false;
+      const ts = Number(s.completedAt);
+      return Number.isFinite(ts) && ts > 0;
+    })
+    .map((s) => ({ ...s, _ts: Math.round(Number(s.completedAt)) }))
+    .sort((a, b) => a._ts - b._ts);
+
+  const uniqueTs = new Set(validSets.map((s) => s._ts));
+  if (uniqueTs.size < 2) return null;
+
+  const validRestIntervals = [];
+  let excludedOutlierCount = 0;
+  for (let i = 1; i < validSets.length; i += 1) {
+    const deltaSec = (validSets[i]._ts - validSets[i - 1]._ts) / 1000;
+    if (deltaSec <= 0) continue; // ignore simultaneous batch stamps
+    if (deltaSec > capSec) {
+      excludedOutlierCount += 1;
+      continue;
+    }
+    validRestIntervals.push(Math.round(deltaSec));
+  }
+
+  const activeSpanSec = validRestIntervals.reduce((sum, sec) => sum + sec, 0);
+  const bw = Number(bodyweightKg) || Number(item.bodyweightKg) || 0;
+  const getSetLoad = (s) => {
+    const rawW = Number(s?.weightKg) || 0;
+    if (item.isBodyweight) return Math.max(0, bw + rawW);
+    return Math.max(0, rawW);
+  };
+
+  let totalReps = 0;
+  let totalVolumeKg = 0;
+  for (const s of validSets) {
+    const reps = Number(s.reps) || 0;
+    const subReps = Array.isArray(s.subSets) ? s.subSets.reduce((a, sub) => a + (Number(sub?.reps) || 0), 0) : 0;
+    const subVol = Array.isArray(s.subSets)
+      ? s.subSets.reduce((a, sub) => a + getSetLoad(sub) * (Number(sub?.reps) || 0), 0)
+      : 0;
+    totalReps += reps + subReps;
+    totalVolumeKg += getSetLoad(s) * reps + subVol;
+  }
+
+  const activeMin = activeSpanSec / 60;
+  const kgPerMin = activeMin > 0 && totalVolumeKg > 0 ? Number((totalVolumeKg / activeMin).toFixed(1)) : null;
+  const repsPerMin = activeMin > 0 && totalReps > 0 ? Number((totalReps / activeMin).toFixed(1)) : null;
+
+  const avgRestSec =
+    validRestIntervals.length > 0
+      ? Math.round(validRestIntervals.reduce((sum, sec) => sum + sec, 0) / validRestIntervals.length)
+      : null;
+
+  let restDriftSec = null;
+  if (validRestIntervals.length >= 2) {
+    const half = Math.floor(validRestIntervals.length / 2);
+    const firstHalf = validRestIntervals.slice(0, half);
+    const secondHalf = validRestIntervals.slice(validRestIntervals.length - half);
+    const mean = (arr) => arr.reduce((sum, sec) => sum + sec, 0) / arr.length;
+    restDriftSec = Math.round(mean(secondHalf) - mean(firstHalf));
+  }
+
+  return {
+    activeSpanSec,
+    kgPerMin,
+    repsPerMin,
+    avgRestSec,
+    restDriftSec,
+    setCountWithTimestamps: validSets.length,
+    excludedOutlierCount,
+  };
+}
+
+/**
+ * Detects a return from a break (>= gapThresholdDays since previous completed session).
+ * Returns null if no gap qualifies. Never invents a personalized rebound rate
+ * unless the user has >= 2 prior recorded breaks.
+ */
+export function detectReturnToBaseline(latestSession, allSessions = [], { gapThresholdDays = 10 } = {}) {
+  if (!latestSession?.localDate) return null;
+  const parseDate = (str) => {
+    const [y, m, d] = String(str || '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d, 12, 0, 0, 0) : null;
+  };
+  const latestDt = parseDate(latestSession.localDate);
+  if (!latestDt || Number.isNaN(latestDt.getTime())) return null;
+
+  // Include deload sessions so a planned recovery week is never mistaken for a break/layoff.
+  const sortedAll = (allSessions || [])
+    .filter((s) => s && (s.status === 'completed' || s.status === 'deload') && s.localDate)
+    .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
+
+  const latestTs = Number(latestSession.timestamp || latestSession.finishedAt || 0);
+  const prior = sortedAll.filter((s) => {
+    if (s.id && latestSession.id && s.id === latestSession.id) return false;
+    if (s.localDate < latestSession.localDate) return true;
+    if (s.localDate === latestSession.localDate) {
+      return latestTs > 0 && Number(s.timestamp || s.finishedAt || 0) < latestTs;
+    }
+    return false;
+  });
+
+  if (prior.length === 0) return null;
+  const prevSession = prior[prior.length - 1];
+  const prevDt = parseDate(prevSession.localDate);
+  if (!prevDt || Number.isNaN(prevDt.getTime())) return null;
+
+  const gapDays = Math.round((latestDt.getTime() - prevDt.getTime()) / 86400000);
+  if (gapDays < gapThresholdDays) return null;
+
+  let priorBreakCount = 0;
+  for (let i = 1; i < prior.length; i += 1) {
+    const a = parseDate(prior[i - 1].localDate);
+    const b = parseDate(prior[i].localDate);
+    if (a && b && Math.round((b.getTime() - a.getTime()) / 86400000) >= gapThresholdDays) {
+      priorBreakCount += 1;
+    }
+  }
+
+  let rampNote;
+  if (gapDays >= 42) {
+    rampNote = `First session back after ${gapDays} days — start around 65–70% load and ~60% sets this week.`;
+  } else if (gapDays >= 21) {
+    rampNote = `First session back after ${gapDays} days — ease in around 75–80% load and ~70% sets this week.`;
+  } else {
+    rampNote = `First session back after ${gapDays} days — ease in around 85–90% load and ~80% sets this week.`;
+  }
+
+  const breakReason = latestSession.breakReason ? String(latestSession.breakReason).trim() : null;
+  const reasonSuffix = breakReason ? ` (${breakReason})` : '';
+  const isPersonalized = priorBreakCount >= 2;
+  const headline = `Return after ${gapDays}-day break${reasonSuffix} — lower numbers excluded from declines.`;
+
+  return {
+    isComeback: true,
+    gapDays,
+    previousDate: prevSession.localDate,
+    breakReason,
+    priorBreakCount,
+    isPersonalized,
+    rampNote,
+    headline,
+  };
+}
+
+/**
+ * Early-warning fatigue drift check combining non-medical signals:
+ * readiness dips, Sore/Pain tags, and (once >=4 sessions carry timestamps/warm-up RPE)
+ * intra-session rest compression & creeping warm-up RPE.
+ */
+export function detectFatigueDrift(allSessions = [], refDateStr = null) {
+  const parseDate = (str) => {
+    const [y, m, d] = String(str || '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d, 12, 0, 0, 0) : null;
+  };
+  const ref = refDateStr ? parseDate(refDateStr) : new Date();
+  if (!ref || Number.isNaN(ref.getTime())) {
+    return { hasWarning: false, signalCount: 0, signals: [], gating: { sessions28d: 0, timestampedSessions: 0, warmupRpeSessions: 0 } };
+  }
+  ref.setHours(12, 0, 0, 0);
+
+  const recent = (allSessions || [])
+    .filter((s) => s && s.status === 'completed' && s.phaseTag !== 'deload' && s.localDate)
+    .filter((s) => {
+      const d = parseDate(s.localDate);
+      if (!d) return false;
+      const diff = Math.round((ref.getTime() - d.getTime()) / 86400000);
+      return diff >= 0 && diff < 28;
+    })
+    .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
+
+  let timestampedSessions = 0;
+  let warmupRpeSessions = 0;
+  let lowReadinessCount = 0;
+  let painTagCount = 0;
+  const restDrifts = [];
+  const warmupRpes = [];
+
+  for (const s of recent) {
+    const rSum = summarizeReadiness(s.readiness);
+    if (rSum && rSum.avg < 2.6) lowReadinessCount += 1;
+
+    let sessionHasTimestamps = false;
+    let sessionHasWarmupRpe = false;
+    for (const it of s.items || []) {
+      if (!it || it.skipped) continue;
+      if (it.injuryFlag === true || /\b(sore|pain|injury|hurt|tweaked)\b/i.test(String(it.setTag || ''))) {
+        painTagCount += 1;
+      }
+      const density = computeIntraSessionDensity(it);
+      if (density && density.restDriftSec !== null) {
+        sessionHasTimestamps = true;
+        restDrifts.push(density.restDriftSec);
+      }
+      for (const st of it.sets || []) {
+        if ((st?.isWarmup || st?.setType === 'warmup') && Number.isFinite(Number(st?.rpe)) && Number(st.rpe) > 0) {
+          sessionHasWarmupRpe = true;
+          warmupRpes.push(Number(st.rpe));
+        }
+      }
+    }
+    if (sessionHasTimestamps) timestampedSessions += 1;
+    if (sessionHasWarmupRpe) warmupRpeSessions += 1;
+  }
+
+  const gating = {
+    sessions28d: recent.length,
+    timestampedSessions,
+    warmupRpeSessions,
+  };
+
+  if (recent.length < 4) {
+    return { hasWarning: false, signalCount: 0, signals: [], gating };
+  }
+
+  const signals = [];
+  if (lowReadinessCount >= 2) {
+    signals.push({
+      type: 'readiness',
+      text: `${lowReadinessCount} recent sessions logged low readiness — consider an extra easy day.`,
+    });
+  }
+  if (painTagCount >= 2) {
+    signals.push({
+      type: 'sore_pain',
+      text: `${painTagCount} Sore / Pain tags in the last 4 weeks — keep load jumps paused on those lifts.`,
+    });
+  }
+  if (timestampedSessions >= 4 && restDrifts.length >= 4) {
+    const recentDrifts = restDrifts.slice(-4);
+    const avgDrift = Math.round(recentDrifts.reduce((a, b) => a + b, 0) / recentDrifts.length);
+    if (avgDrift <= -25) {
+      signals.push({
+        type: 'rest_compression',
+        text: `Rest between sets has shortened (~${Math.abs(avgDrift)}s faster late in exercises) — watch pacing and recovery.`,
+      });
+    } else if (avgDrift >= 45) {
+      signals.push({
+        type: 'rest_expansion',
+        text: `Late-set rest has crept up (~+${avgDrift}s) — may reflect accumulated fatigue.`,
+      });
+    }
+  }
+  if (warmupRpeSessions >= 4 && warmupRpes.length >= 6) {
+    const half = Math.floor(warmupRpes.length / 2);
+    const earlyMean = warmupRpes.slice(0, half).reduce((a, b) => a + b, 0) / half;
+    const lateMean = warmupRpes.slice(warmupRpes.length - half).reduce((a, b) => a + b, 0) / half;
+    if (lateMean - earlyMean >= 1.0) {
+      signals.push({
+        type: 'warmup_rpe_drift',
+        text: `Warm-up RPE has crept up (+${(lateMean - earlyMean).toFixed(1)} points) — a lighter week may help restore freshness.`,
+      });
+    }
+  }
+
+  return {
+    hasWarning: signals.length > 0,
+    signalCount: signals.length,
+    signals,
+    gating,
+  };
+}
+
+/**
+ * Lagged 24–72h concurrent-training interference analysis (boxing/running/CrossFit/HIIT -> lifting e1RM).
+ * Uses finishedAt -> startedAt elapsed hours when available, otherwise localDate diff.
+ * Strictly gated behind >= 56 days span and >= 10 paired observations (with >=3 fatigued & >=3 fresh).
+ */
+export function computeConcurrentInterference(allSessions = [], { minSpanDays = 56, minPairs = 10 } = {}) {
+  const parseDate = (str) => {
+    const [y, m, d] = String(str || '').split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d, 12, 0, 0, 0) : null;
+  };
+  const completed = (allSessions || [])
+    .filter((s) => s && s.status === 'completed' && s.phaseTag !== 'deload' && s.localDate)
+    .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
+
+  if (completed.length < 2) {
+    return { ready: false, pairedCount: 0, spanDays: 0, findings: [], note: 'Needs 8+ weeks of mixed-sport logs.' };
+  }
+
+  const firstDt = parseDate(completed[0].localDate);
+  const lastDt = parseDate(completed[completed.length - 1].localDate);
+  const spanDays = firstDt && lastDt ? Math.round((lastDt.getTime() - firstDt.getTime()) / 86400000) : 0;
+
+  const COND_MODS = new Set(['boxing', 'running', 'crossfit', 'hiit']);
+  const LIFT_MODS = new Set(['weightlifting', 'hypertrophy']);
+
+  const isConditioningSession = (s) =>
+    COND_MODS.has(s.modality) || (s.items || []).some((it) => !it?.skipped && COND_MODS.has(it?.itemModality));
+
+  const hoursBetween = (prior, curr) => {
+    const endMs = Number(prior?.finishedAt || prior?.timestamp || 0);
+    const startMs = Number(curr?.startedAt || curr?.timestamp || 0);
+    if (endMs > 0 && startMs > 0 && startMs >= endMs) {
+      return (startMs - endMs) / 3600000;
+    }
+    const a = parseDate(prior?.localDate);
+    const b = parseDate(curr?.localDate);
+    if (!a || !b) return null;
+    return Math.round((b.getTime() - a.getTime()) / 86400000) * 24;
+  };
+
+  // Group clean lifting observations by canonical movement
+  const byLift = new Map();
+  let pairedCount = 0;
+
+  for (let i = 0; i < completed.length; i += 1) {
+    const s = completed[i];
+    let hasPriorCond24to72 = false;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      const p = completed[j];
+      if (!isConditioningSession(p)) continue;
+      const hrs = hoursBetween(p, s);
+      if (hrs === null) continue;
+      if (hrs > 72) break;
+      if (hrs >= 0 && hrs <= 72) {
+        hasPriorCond24to72 = true;
+        break;
+      }
+    }
+
+    for (const it of s.items || []) {
+      if (!it || it.skipped || it.isWarmup) continue;
+      if (!LIFT_MODS.has(it.itemModality || s.modality)) continue;
+      if (!(Number(it.est1RMKg) > 0)) continue;
+      if (it.injuryFlag === true || /\b(sore|pain|injury|hurt|tweaked)\b/i.test(String(it.setTag || ''))) continue;
+      // Exclude items pushed 2+ spots later than planned
+      if (
+        Number.isFinite(Number(it.plannedTargets?.orderIndex)) &&
+        Number.isFinite(Number(it.orderIndex)) &&
+        Number(it.orderIndex) - Number(it.plannedTargets.orderIndex) >= 2
+      ) {
+        continue;
+      }
+
+      const key = it.canonicalId || String(it.name || '').toLowerCase();
+      if (!key) continue;
+      if (!byLift.has(key)) byLift.set(key, { name: it.name, fatigued: [], fresh: [] });
+      const bucket = byLift.get(key);
+      if (hasPriorCond24to72) bucket.fatigued.push(Number(it.est1RMKg));
+      else bucket.fresh.push(Number(it.est1RMKg));
+      pairedCount += 1;
+    }
+  }
+
+  let comparableMovements = 0;
+  for (const { fatigued, fresh } of byLift.values()) {
+    if (fatigued.length >= 3 && fresh.length >= 3) comparableMovements += 1;
+  }
+
+  if (spanDays < minSpanDays || pairedCount < minPairs || comparableMovements === 0) {
+    return {
+      ready: false,
+      pairedCount,
+      spanDays,
+      findings: [],
+      note: 'Building baseline — needs 8+ weeks and both fresh and post-conditioning lifting logs.',
+    };
+  }
+
+  const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const findings = [];
+  for (const { name, fatigued, fresh } of byLift.values()) {
+    if (fatigued.length < 3 || fresh.length < 3) continue;
+    const fMean = mean(fatigued);
+    const rMean = mean(fresh);
+    if (rMean <= 0) continue;
+    const deltaPct = Math.round(((fMean - rMean) / rMean) * 100);
+    if (deltaPct <= -4) {
+      findings.push({
+        name,
+        deltaPct,
+        fatiguedCount: fatigued.length,
+        freshCount: fresh.length,
+        note: `${name} averages ${deltaPct}% lower e1RM within 72h of conditioning (${fatigued.length} vs ${fresh.length} logs).`,
+      });
+    }
+  }
+
+  return {
+    ready: true,
+    pairedCount,
+    spanDays,
+    findings: findings.sort((a, b) => a.deltaPct - b.deltaPct),
+    note:
+      findings.length > 0
+        ? 'Concurrent-training lag detected across clean logs.'
+        : 'No consistent 24–72h conditioning drag detected yet.',
+  };
 }
