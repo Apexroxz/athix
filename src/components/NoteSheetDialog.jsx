@@ -39,11 +39,12 @@ export default function NoteSheetDialog({ dialogRef, index, setIndex, items, upd
             <div>
               <div className="field-label">Effort / Tag</div>
               <div className="day-strip" style={{ marginBlockEnd: 0 }}>
-                {['', 'Easy', 'Solid', 'RPE 9', 'PR attempt'].map((tag) => (
+                {['', 'Easy', 'Solid', 'RPE 9', 'PR attempt', 'Sore / Pain'].map((tag) => (
                   <button
                     key={tag || 'none'}
                     type="button"
                     className={`seg-btn ${(nItem.setTag || '') === tag ? 'active' : ''}`}
+                    aria-pressed={(nItem.setTag || '') === tag}
                     onClick={() => updateItem(nIdx, { setTag: tag, touched: true })}
                   >
                     {tag || 'None'}

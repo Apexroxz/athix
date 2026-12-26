@@ -445,15 +445,16 @@ export default function CompareAndGraphs({
               <div style={{ fontSize: '0.95rem', opacity: 0.85 }}>
                 {`${overall.improvedCount} up · ${overall.matchedCount} held · ${overall.declinedCount} lighter`}
               </div>
-              {overall.direction !== 'down' && latestSession.status !== 'deload' && (() => {
-                const candidate = comparison.rows.find((r) => !r.skipped && r.isImproved && r.modality !== 'running' && r.modality !== 'cardio');
-                if (!candidate) return null;
-                return (
-                  <div className="small muted" style={{ marginBlockStart: '0.35rem' }}>
-                    Next target: add a little load or 1 rep on <strong>{getShortExerciseName(candidate.name)}</strong> next time.
-                  </div>
-                );
-              })()}
+              {overall.exceptionSummary && (
+                <div className="small muted" style={{ marginBlockStart: '0.3rem' }}>
+                  {overall.exceptionSummary}
+                </div>
+              )}
+              {overall.smartNextTarget ? (
+                <div className="small muted" style={{ marginBlockStart: '0.35rem' }}>
+                  Next target: {overall.smartNextTarget}
+                </div>
+              ) : null}
             </>
           ) : (
             <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>

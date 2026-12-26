@@ -12,6 +12,13 @@ import { getExerciseMeta, getShortExerciseName } from './exerciseCatalog.js';
  * Computes effective total load per set (bodyweight + added, or minus assist).
  */
 import {
+  buildSmartNextTarget,
+  computeSafeEst1RMKg,
+  hasPainOrSoreness,
+  isHighRepWork,
+  summarizeCompareExceptions,
+} from './compareEngine.js';
+import {
   compareCalisthenicsProgression,
   computeBoxingWorkRestRatio,
   computeCrossFitMetrics,
@@ -85,8 +92,7 @@ export function computeItemMetrics(item, bodyweightKg = 0) {
     const est1RMKg = sets.reduce((max, s) => {
       const w = getEffectiveSetLoadKg(s, item, bw);
       const r = Number(s.reps) || 0;
-      if (w <= 0 || r <= 0) return max;
-      const epley = r === 1 ? w : w * (1 + r / 30);
+      const epley = computeSafeEst1RMKg(w, r);
       return Math.max(max, epley);
     }, 0);
     return {
@@ -798,6 +804,21 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         disciplineLabel: disc.label,
       };
     }
+    if (hasPainOrSoreness(validItems[idx]) && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+      return {
+        ...row,
+        pctDelta: null,
+        pctText: null,
+        isImproved: false,
+        isDeclined: false,
+        isHighRep: isHighRepWork(validItems[idx]),
+        deltaText: 'Not compared: sore/pain',
+        rawName: movementName,
+        last5,
+        disciplineKey: disc.key,
+        disciplineLabel: disc.label,
+      };
+    }
     if (orderShiftByIdx[idx]?.direction === 'later' && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
       return {
         ...row,
@@ -805,6 +826,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         pctText: null,
         isImproved: false,
         isDeclined: false,
+        isHighRep: isHighRepWork(validItems[idx]),
         deltaText: 'Not compared: done later',
         rawName: movementName,
         last5,
@@ -819,6 +841,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         pctText: null,
         isImproved: false,
         isDeclined: false,
+        isHighRep: isHighRepWork(validItems[idx]),
         deltaText: 'Not compared: later session today',
         rawName: movementName,
         last5,
@@ -828,6 +851,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     }
     return {
       ...row,
+      isHighRep: isHighRepWork(validItems[idx]),
       rawName: movementName,
       last5,
       disciplineKey: disc.key,
@@ -914,6 +938,15 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       disciplineRollups,
     };
   }
+
+  overallProgress.exceptionSummary = summarizeCompareExceptions(rows);
+  overallProgress.smartNextTarget = buildSmartNextTarget({
+    rows,
+    latestSession: normLatest,
+    sameDayNote,
+    weightUnit,
+    shortNameFn: getShortExerciseName,
+  });
 
   const contextAlerts = [];
   const readinessInfo = summarizeReadiness(normLatest.readiness);
