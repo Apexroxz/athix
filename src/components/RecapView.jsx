@@ -591,7 +591,7 @@ export default function RecapView({
           {loadTrend && loadTrend.hasData && (
             <div style={{ marginBlockStart: '0.9rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
-                <span className="small" style={{ fontWeight: 600 }}>Training Load (sRPE)</span>
+                <span className="small" style={{ fontWeight: 600 }}>Weekly load</span>
                 <span className="small num muted">
                   7d: {loadTrend.acute7d} AU · 4-wk avg: {loadTrend.chronicWeeklyAvg} AU
                   {loadTrend.deltaPct !== null ? ` (${loadTrend.deltaPct > 0 ? '+' : ''}${loadTrend.deltaPct}%)` : ''}

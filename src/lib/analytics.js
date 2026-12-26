@@ -464,7 +464,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       if (orderNote) notes.push(orderNote);
       if (item.roundMin || item.roundRestSec != null) {
         const wr = computeBoxingWorkRestRatio(item.roundMin ?? 3, item.roundRestSec ?? 60);
-        notes.push(`W:R ${wr.ratioText}`);
+        notes.push(`Work/Rest ${wr.ratioText}`);
       }
       if (Array.isArray(item.combos) && item.combos.length > 0) {
         notes.push(`Combos: ${item.combos.join(', ')}`);

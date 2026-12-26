@@ -1955,9 +1955,9 @@ export default function LogWorkout({
                             {mod === 'running' && (
                               <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
                                 {[
-                                  { zone: 1, label: 'Easy · Z1', runType: 'easy' },
-                                  { zone: 2, label: 'Tempo · Z2', runType: 'tempo' },
-                                  { zone: 3, label: 'Intervals · Z3', runType: 'intervals' },
+                                  { zone: 1, label: 'Easy', runType: 'easy' },
+                                  { zone: 2, label: 'Steady', runType: 'tempo' },
+                                  { zone: 3, label: 'Hard intervals', runType: 'intervals' },
                                 ].map((z) => (
                                   <button
                                     key={z.zone}

@@ -114,10 +114,28 @@ export default function KeypadDialog({
               </button>
             </div>
           )}
-          <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
+          <details
+            open={Boolean(
+              (target.setType && target.setType !== 'straight') ||
+              target.rir != null ||
+              target.rpe != null ||
+              target.holdSec > 0 ||
+              target.tempo ||
+              target.progressionTier ||
+              (Array.isArray(target.subSets) && target.subSets.length > 0)
+            )}
+            style={{ marginBlockEnd: '0.75rem' }}
+          >
+            <summary
+              className="small muted"
+              style={{ cursor: 'pointer', fontWeight: 600, paddingBlock: '0.35rem', userSelect: 'none' }}
+            >
+              More options (effort, set type, hold, tempo)
+            </summary>
+          <div style={{ display: 'grid', gap: '0.5rem', marginBlockStart: '0.45rem' }}>
             <div>
               <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>
-                {getEffortScale() === 'rpe' ? 'RPE (optional)' : 'Reps in Reserve (optional)'}
+                {getEffortScale() === 'rpe' ? 'Hardness 6–10 (optional)' : 'Reps left (optional)'}
               </div>
               <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                 {(getEffortScale() === 'rpe' ? [6, 7, 8, 9, 10] : [0, 1, 2, 3, 4]).map((val) => {
@@ -284,6 +302,7 @@ export default function KeypadDialog({
               </div>
             )}
           </div>
+          </details>
           <div style={{ display: 'grid', gap: '0.6rem' }}>
             <button
               type="button"
