@@ -38,6 +38,8 @@ import {
 import NumericDraftInput from './NumericDraftInput.jsx';
 import ExerciseFocusCard from './ExerciseFocusCard.jsx';
 import BoxingCard from './BoxingCard.jsx';
+import CrossFitCard from './CrossFitCard.jsx';
+import RunningCard from './RunningCard.jsx';
 import ForTimeDialog from './ForTimeDialog.jsx';
 import PartialSaveDialog from './PartialSaveDialog.jsx';
 import NoteSheetDialog from './NoteSheetDialog.jsx';
@@ -1756,229 +1758,22 @@ export default function LogWorkout({
                         )}
 
                         {mod === 'crossfit' && (
-                          <div>
-                            {item.movementsText && (
-                              <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
-                                {item.movementsText}
-                              </div>
-                            )}
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockEnd: '0.4rem' }}>
-                              {['AMRAP', 'EMOM', 'For Time'].map((fmt) => {
-                                const currFmt = item.wodFormat || (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time');
-                                const active = currFmt.toUpperCase() === fmt.toUpperCase();
-                                return (
-                                  <button
-                                    key={fmt}
-                                    type="button"
-                                    className={`seg-btn ${active ? 'active' : ''}`}
-                                    aria-pressed={active}
-                                    style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
-                                    onClick={() => updateItem(idx, { wodFormat: fmt, touched: true })}
-                                  >
-                                    {fmt}
-                                  </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                className={`seg-btn ${item.scaling === 'Scaled' ? 'active' : ''}`}
-                                aria-pressed={item.scaling === 'Scaled'}
-                                style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem', marginInlineStart: 'auto' }}
-                                onClick={() =>
-                                  updateItem(idx, { scaling: item.scaling === 'Scaled' ? 'Rx' : 'Scaled', touched: true })
-                                }
-                              >
-                                {item.scaling || 'Rx'}
-                              </button>
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '0.45rem' }}>
-                              <div>
-                                <label htmlFor={`cf-${idx}`} className="field-label">
-                                  Score ({item.wodFormat || (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time')})
-                                </label>
-                                <input
-                                  id={`cf-${idx}`}
-                                  type="text"
-                                  className="clean-input"
-                                  value={item.scoreInput || ''}
-                                  onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
-                                  placeholder={(item.wodFormat === 'AMRAP' || /amrap/i.test(item.name || '')) ? '14+6' : '7:42'}
-                                />
-                              </div>
-                              <div>
-                                <label htmlFor={`cf-cap-${idx}`} className="field-label">
-                                  Cap (min)
-                                </label>
-                                <NumericDraftInput
-                                  id={`cf-cap-${idx}`}
-                                  inputMode="numeric"
-                                  min={0}
-                                  className="clean-input"
-                                  aria-label="Time cap in minutes"
-                                  placeholder="20"
-                                  value={item.timeCapMin ?? ''}
-                                  onCommit={(cap) =>
-                                    updateItem(idx, {
-                                      timeCapMin: cap ? Math.max(0, Number(cap)) : null,
-                                      touched: true,
-                                    })
-                                  }
-                                />
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.4rem' }}>
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                style={{ flex: '1 1 auto', justifyContent: 'center', minBlockSize: '44px' }}
-                                onClick={() => {
-                                  const fmt = String(item.wodFormat || 'For Time').toUpperCase();
-                                  const capMin = Math.max(1, Number(item.timeCapMin) || 12);
-                                  if (fmt === 'EMOM') {
-                                    setClockMode({
-                                      type: 'rounds',
-                                      round: 1,
-                                      totalRounds: capMin,
-                                      workSec: 60,
-                                      restSec: 0,
-                                      phase: 'work',
-                                      phaseEndsAt: Date.now() + 60000,
-                                      secLeft: 60,
-                                      startedAt: Date.now(),
-                                    });
-                                  } else {
-                                    setClockMode({
-                                      type: 'wod',
-                                      startedAt: Date.now(),
-                                      durationSec: capMin * 60,
-                                      secLeft: capMin * 60,
-                                    });
-                                  }
-                                }}
-                              >
-                                <Play size={14} weight="fill" aria-hidden="true" />
-                                Start {item.wodFormat || 'WOD'} Clock
-                              </button>
-                              {String(item.wodFormat || '').toUpperCase() === 'AMRAP' && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm"
-                                  style={{ minBlockSize: '44px' }}
-                                  onClick={() => {
-                                    const raw = String(item.scoreInput || '').trim();
-                                    const m = raw.match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
-                                    const nextRounds = m ? Number(m[1]) + 1 : 1;
-                                    const extra = m && m[2] ? `+${m[2]}` : '';
-                                    updateItem(idx, { scoreInput: `${nextRounds}${extra}`, touched: true });
-                                  }}
-                                >
-                                  +1 Round
-                                </button>
-                              )}
-                              {String(item.wodFormat || '').toUpperCase() === 'EMOM' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm"
-                                    style={{ minBlockSize: '44px' }}
-                                    onClick={() => {
-                                      const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
-                                      updateItem(idx, { emomHits: [...prev, true], touched: true });
-                                    }}
-                                  >
-                                    Hit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm"
-                                    style={{ minBlockSize: '44px' }}
-                                    onClick={() => {
-                                      const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
-                                      updateItem(idx, { emomHits: [...prev, false], touched: true });
-                                    }}
-                                  >
-                                    Miss
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                            {Array.isArray(item.emomHits) && item.emomHits.length > 0 && (
-                              <div className="small muted" style={{ marginBlockStart: '0.25rem' }}>
-                                EMOM consistency: {item.emomHits.filter(Boolean).length}/{item.emomHits.length} min hit
-                              </div>
-                            )}
-                          </div>
+                          <CrossFitCard
+                            item={item}
+                            idx={idx}
+                            updateItem={updateItem}
+                            setClockMode={setClockMode}
+                          />
                         )}
 
                         {(mod === 'running' || mod === 'cardio') && (
-                          <div
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: mod === 'running' || item.targetDistanceKm != null ? '1fr 1fr' : '1fr',
-                              gap: '0.45rem',
-                            }}
-                          >
-                            {(mod === 'running' || item.targetDistanceKm != null) && (
-                              <div>
-                                <label htmlFor={`dist-${idx}`} className="field-label">
-                                  {distUnit}
-                                </label>
-                                <NumericDraftInput
-                                  id={`dist-${idx}`}
-                                  inputMode="decimal"
-                                  step="0.1"
-                                  min={0}
-                                  className="clean-input"
-                                  value={convertDistanceFromKm(item.distanceKm || 0, distUnit)}
-                                  onCommit={(val) =>
-                                    updateItem(idx, {
-                                      distanceKm: convertDistanceToKm(val, distUnit),
-                                      touched: true,
-                                    })
-                                  }
-                                />
-                              </div>
-                            )}
-                            <div>
-                              <label htmlFor={`time-${idx}`} className="field-label">
-                                Time
-                              </label>
-                              <input
-                                id={`time-${idx}`}
-                                type="text"
-                                className="clean-input"
-                                value={item.durationInput || ''}
-                                onChange={(e) => updateItem(idx, { durationInput: e.target.value, touched: true })}
-                                placeholder="25:30"
-                              />
-                            </div>
-                            {mod === 'running' && (
-                              <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.15rem' }}>
-                                {[
-                                  { zone: 1, label: 'Easy', runType: 'easy' },
-                                  { zone: 2, label: 'Steady', runType: 'tempo' },
-                                  { zone: 3, label: 'Hard intervals', runType: 'intervals' },
-                                ].map((z) => (
-                                  <button
-                                    key={z.zone}
-                                    type="button"
-                                    className={`seg-btn ${Number(item.runZone) === z.zone ? 'active' : ''}`}
-                                    aria-pressed={Number(item.runZone) === z.zone}
-                                    style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
-                                    onClick={() =>
-                                      updateItem(idx, {
-                                        runZone: Number(item.runZone) === z.zone ? null : z.zone,
-                                        runType: Number(item.runZone) === z.zone ? '' : z.runType,
-                                        touched: true,
-                                      })
-                                    }
-                                  >
-                                    {z.label}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                          <RunningCard
+                            item={item}
+                            idx={idx}
+                            mod={mod}
+                            distUnit={distUnit}
+                            updateItem={updateItem}
+                          />
                         )}
 
                         {mod === 'mobility' && (

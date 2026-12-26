@@ -1,0 +1,163 @@
+import { Play } from '@phosphor-icons/react';
+import NumericDraftInput from './NumericDraftInput.jsx';
+
+export default function CrossFitCard({ item, idx, updateItem, setClockMode }) {
+  const currFmt =
+    item.wodFormat ||
+    (/amrap/i.test(item.name || '') ? 'AMRAP' : /emom/i.test(item.name || '') ? 'EMOM' : 'For Time');
+  const isAmrap = currFmt.toUpperCase() === 'AMRAP';
+  const isEmom = currFmt.toUpperCase() === 'EMOM';
+
+  return (
+    <div>
+      {item.movementsText && (
+        <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
+          {item.movementsText}
+        </div>
+      )}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockEnd: '0.4rem' }}>
+        {['AMRAP', 'EMOM', 'For Time'].map((fmt) => {
+          const active = currFmt.toUpperCase() === fmt.toUpperCase();
+          return (
+            <button
+              key={fmt}
+              type="button"
+              className={`seg-btn ${active ? 'active' : ''}`}
+              aria-pressed={active}
+              style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+              onClick={() => updateItem(idx, { wodFormat: fmt, touched: true })}
+            >
+              {fmt}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`seg-btn ${item.scaling === 'Scaled' ? 'active' : ''}`}
+          aria-pressed={item.scaling === 'Scaled'}
+          style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem', marginInlineStart: 'auto' }}
+          onClick={() =>
+            updateItem(idx, { scaling: item.scaling === 'Scaled' ? 'Rx' : 'Scaled', touched: true })
+          }
+        >
+          {item.scaling || 'Rx'}
+        </button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '0.45rem' }}>
+        <div>
+          <label htmlFor={`cf-${idx}`} className="field-label">
+            Score ({currFmt})
+          </label>
+          <input
+            id={`cf-${idx}`}
+            type="text"
+            className="clean-input"
+            value={item.scoreInput || ''}
+            onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
+            placeholder={isAmrap ? '14+6' : '7:42'}
+          />
+        </div>
+        <div>
+          <label htmlFor={`cf-cap-${idx}`} className="field-label">
+            Cap (min)
+          </label>
+          <NumericDraftInput
+            id={`cf-cap-${idx}`}
+            inputMode="numeric"
+            min={0}
+            className="clean-input"
+            aria-label="Time cap in minutes"
+            placeholder="20"
+            value={item.timeCapMin ?? ''}
+            onCommit={(cap) =>
+              updateItem(idx, {
+                timeCapMin: cap ? Math.max(0, Number(cap)) : null,
+                touched: true,
+              })
+            }
+          />
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ flex: '1 1 auto', justifyContent: 'center', minBlockSize: '44px' }}
+          onClick={() => {
+            const capMin = Math.max(1, Number(item.timeCapMin) || 12);
+            if (isEmom) {
+              setClockMode({
+                type: 'rounds',
+                round: 1,
+                totalRounds: capMin,
+                workSec: 60,
+                restSec: 0,
+                phase: 'work',
+                phaseEndsAt: Date.now() + 60000,
+                secLeft: 60,
+                startedAt: Date.now(),
+              });
+            } else {
+              setClockMode({
+                type: 'wod',
+                startedAt: Date.now(),
+                durationSec: capMin * 60,
+                secLeft: capMin * 60,
+              });
+            }
+          }}
+        >
+          <Play size={14} weight="fill" aria-hidden="true" />
+          Start {currFmt} Clock
+        </button>
+        {isAmrap && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ minBlockSize: '44px' }}
+            onClick={() => {
+              const raw = String(item.scoreInput || '').trim();
+              const m = raw.match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
+              const nextRounds = m ? Number(m[1]) + 1 : 1;
+              const extra = m && m[2] ? `+${m[2]}` : '';
+              updateItem(idx, { scoreInput: `${nextRounds}${extra}`, touched: true });
+            }}
+          >
+            +1 Round
+          </button>
+        )}
+        {isEmom && (
+          <>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ minBlockSize: '44px' }}
+              onClick={() => {
+                const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
+                updateItem(idx, { emomHits: [...prev, true], touched: true });
+              }}
+            >
+              Hit
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ minBlockSize: '44px' }}
+              onClick={() => {
+                const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
+                updateItem(idx, { emomHits: [...prev, false], touched: true });
+              }}
+            >
+              Miss
+            </button>
+          </>
+        )}
+      </div>
+      {Array.isArray(item.emomHits) && item.emomHits.length > 0 && (
+        <div className="small muted" style={{ marginBlockStart: '0.25rem' }}>
+          EMOM consistency: {item.emomHits.filter(Boolean).length}/{item.emomHits.length} min hit
+        </div>
+      )}
+    </div>
+  );
+}
