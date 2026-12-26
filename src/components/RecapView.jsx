@@ -220,10 +220,25 @@ export default function RecapView({
         const goalHit = daysTrainedThisWeek >= weeklyGoalDays;
         const isStreakMilestone = [4, 8, 12, 24, 52].includes(weekStreak);
         const remaining = Math.max(0, weeklyGoalDays - daysTrainedThisWeek);
+        const periodSessions = (allSessions || []).filter(
+          (s) => s.localDate >= recap.bounds.startStr && s.localDate <= recap.bounds.endStr && s.status === 'completed'
+        );
+        const runMix = computeRunningPolarizedMix(periodSessions);
+        const topMuscle = (recap.muscleSetLandmarks || [])[0];
+        let takeaway = null;
+        if (runMix.totalMin >= 20 && runMix.isPolarized) {
+          takeaway = `${runMix.zone1Pct}% easy running this week — right in the 80/20 sweet spot.`;
+        } else if (recap.curr.totalRounds >= 10) {
+          takeaway = `${recap.curr.totalRounds} boxing rounds logged this week.`;
+        } else if (topMuscle && topMuscle.sets >= 6) {
+          takeaway = `Most trained: ${topMuscle.label} (${topMuscle.sets} sets).`;
+        }
         const summaryText = goalHit
-          ? 'Weekly goal hit.'
+          ? takeaway ? `Weekly goal hit. ${takeaway}` : 'Weekly goal hit.'
           : isStreakMilestone
           ? `${weekStreak}-week milestone · ${remaining} more ${remaining === 1 ? 'day' : 'days'} to go.`
+          : takeaway
+          ? `${remaining} more ${remaining === 1 ? 'day' : 'days'} to go · ${takeaway}`
           : `${remaining} more ${remaining === 1 ? 'day' : 'days'} to hit your weekly goal.`;
         return (
           <div className="bento-card" style={{ marginBlockEnd: '0.9rem', padding: '0.95rem 1rem' }}>

@@ -341,11 +341,20 @@ function drawCard(ctx, { width, height, size, style, cardType, showBwRatio, sess
 
     const matchItem = (session?.items || []).find((it) => (it.name || '').toLowerCase() === (prRow.rawName || prRow.name || '').toLowerCase());
     const topSet = (matchItem?.sets || []).filter((s) => !s.isWarmup).sort((a, b) => (Number(b.weightKg) || 0) - (Number(a.weightKg) || 0))[0];
-    const heroVal = topSet
+    const isLevelUp = /^level up:/i.test(String(prRow.deltaText || ''));
+    const heroVal = isLevelUp
+      ? String(prRow.deltaText).replace(/^level up:\s*/i, '').toUpperCase().slice(0, 20)
+      : prRow.modality === 'running' && prRow.latestText
+      ? String(prRow.latestText).toUpperCase().slice(0, 18)
+      : prRow.modality === 'boxing' && matchItem?.roundsCompleted
+      ? `${matchItem.roundsCompleted} × ${matchItem.roundMin || 3}M`
+      : prRow.modality === 'crossfit' && (matchItem?.scoreDisplay || matchItem?.scoreInput)
+      ? `${matchItem.scoreDisplay || matchItem.scoreInput} ${matchItem.scaling || 'Rx'}`.toUpperCase()
+      : topSet && (Number(topSet.weightKg) > 0 || Number(topSet.reps) > 0)
       ? `${Math.max(0, Number(topSet.weightKg) || 0)} × ${topSet.reps ?? 0}`
       : cleanDelta(prRow.deltaText) || 'NEW BEST';
     ctx.fillStyle = p.pr;
-    ctx.font = `700 ${story ? 148 : 112}px ` + fontDisplay;
+    ctx.font = `700 ${story ? (heroVal.length > 10 ? 98 : 148) : (heroVal.length > 10 ? 78 : 112)}px ` + fontDisplay;
     ctx.fillText(heroVal, 72, topPad + (story ? 390 : 300));
 
     const deltaClean = cleanDelta(prRow.deltaText);

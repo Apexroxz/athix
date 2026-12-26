@@ -83,6 +83,7 @@ export default function LogWorkout({
   const [selectedDayId, setSelectedDayId] = useState(days[0]?.id || '');
   const [freestyleMode, setFreestyleMode] = useState(false);
   const [freestyleTitle, setFreestyleTitle] = useState('Quick Workout');
+  const [sessionTitleOverride, setSessionTitleOverride] = useState('');
   const [editingQuickTitle, setEditingQuickTitle] = useState(false);
 
   useEffect(() => {
@@ -775,7 +776,9 @@ export default function LogWorkout({
     );
   }
 
-  const displayTitle = editingSession
+  const displayTitle = sessionTitleOverride.trim()
+    ? sessionTitleOverride.trim()
+    : editingSession
     ? `Edit: ${editingSession.dayTitle}`
     : freestyleMode
     ? freestyleTitle.trim() || 'Quick Workout'
@@ -1161,7 +1164,7 @@ export default function LogWorkout({
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
         dayId: freestyleMode ? 'freestyle' : selectedDay.id,
-        dayTitle: freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title),
+        dayTitle: sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title)),
         modality: freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay.modality,
         status,
         effortZone,
@@ -1181,7 +1184,8 @@ export default function LogWorkout({
       await db.drafts.delete(draftKey);
       cancelUnfinishedWorkoutReminder();
       hideActiveSessionNotification();
-      onNotify(`Saved ${freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title)}.`);
+      onNotify(`Saved ${sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title))}.`);
+      setSessionTitleOverride('');
       setFreestyleMode(false);
       await onSessionSaved(savedId);
     } finally {
@@ -1270,14 +1274,17 @@ export default function LogWorkout({
 
       <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center', gap: '0.5rem', flexWrap: 'nowrap' }}>
         <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-          {freestyleMode && !editingSession && editingQuickTitle ? (
+          {!editingSession && editingQuickTitle ? (
             <input
               type="text"
               className="clean-input"
-              aria-label="Rename quick workout"
-              value={freestyleTitle}
+              aria-label="Rename workout session"
+              value={freestyleMode ? freestyleTitle : (sessionTitleOverride || stripWeekdayPrefix(selectedDay?.title || ''))}
               autoFocus
-              onChange={(e) => setFreestyleTitle(e.target.value)}
+              onChange={(e) => {
+                if (freestyleMode) setFreestyleTitle(e.target.value);
+                else setSessionTitleOverride(e.target.value);
+              }}
               onBlur={() => setEditingQuickTitle(false)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === 'Escape') setEditingQuickTitle(false);
@@ -1288,9 +1295,9 @@ export default function LogWorkout({
             <h2
               id="today-heading"
               onClick={() => {
-                if (freestyleMode && !editingSession) setEditingQuickTitle(true);
+                if (!editingSession) setEditingQuickTitle(true);
               }}
-              title={freestyleMode && !editingSession ? 'Tap to rename workout' : undefined}
+              title={!editingSession ? 'Tap to rename session' : undefined}
               style={{
                 fontFamily: 'var(--font-display)',
                 fontSize: '1.85rem',
@@ -1300,11 +1307,11 @@ export default function LogWorkout({
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                cursor: freestyleMode && !editingSession ? 'pointer' : 'default',
+                cursor: !editingSession ? 'pointer' : 'default',
               }}
             >
               {displayTitle}
-              {freestyleMode && !editingSession ? ' ✎' : ''}
+              {!editingSession ? ' ✎' : ''}
             </h2>
           )}
           <p className="small muted num" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

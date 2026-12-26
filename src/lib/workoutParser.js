@@ -129,6 +129,20 @@ export function detectModalityFromText(text, userModalityMemory = {}) {
 }
 
 function isDayHeader(line) {
+  const s = String(line || '').trim();
+  if (!s || s.length > 60) return false;
+  // Recognize weekday + AM/PM session headers (e.g. "Monday AM - Run", "Tuesday PM: Lifting")
+  if (/^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\s+(?:am|pm|morning|evening|afternoon)\b/i.test(s)) {
+    return true;
+  }
+  // Recognize short split/block headers without sets/load/distance numbers
+  if (
+    !/\d/.test(s) &&
+    /^(?:(?:heavy|light|max|dynamic|speed|volume|strength|hypertrophy|skills?|fight|running|cardio|boxing|crossfit|full\s*body|upper|lower|push|pull|legs?|arms?|core|conditioning)\s*(?:&|\/|-|\+|\s)*\s*)+(?:day|week|camp|session|block|lower|upper|push|pull|legs?|run|lifting|boxing|cardio)?$/i.test(s) &&
+    !/\b(plank|squat|bench|deadlift|press|curl|row|pulldown|pull-?up|push-?up|dip|fly|lunge|run|jog|sprint|walk|skipping|shadowboxing|sparring|heavy\s*bag|pad\s*work|mitts|muscle\s*up|front\s*lever|l-sit)\b/i.test(s)
+  ) {
+    return true;
+  }
   return classifyLineRole(line).label === 'header';
 }
 
@@ -305,11 +319,22 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
     .replace(/\b\d+\s*reps?\b/gi, '')
     .replace(/\b(?:max\s*weight|weight\s*increase\b.*|update\s*progression\b.*)\b/gi, '')
     .replace(/\s*[-–—]\s*(?:max|amrap|failure)\b/gi, '')
-    .replace(/\brpe\s*\d+(?:\.\d+)?\b/gi, '')
+    .replace(/\bdrop\s*sets?\b/gi, '')
+    .replace(/@?\s*\brpe\s*\d+(?:\.\d+)?\b/gi, '')
     .replace(/\btempo\s*[\d-]+\b/gi, '')
     .replace(/[:\-–—|]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+  const rpeMatch = line.match(/@?\s*\brpe\s*(\d+(?:\.\d+)?)\b/i);
+  const targetRpe = rpeMatch ? Number(rpeMatch[1]) : null;
+  const isDropSet = /\bdrop\s*sets?\b/i.test(line);
+  const tierMatch = line.match(/\b(adv(?:anced)?\s*tuck|tuck|single\s*leg|one\s*leg|straddle|full)\b/i);
+  const progressionTier = tierMatch
+    ? tierMatch[1].toLowerCase().startsWith('adv')
+      ? 'Adv Tuck'
+      : tierMatch[1].replace(/\b\w/g, (c) => c.toUpperCase())
+    : null;
 
   const resolved = resolveMovementName(namePart || line);
   const isBodyweight =
@@ -331,7 +356,10 @@ function parseSetRepWeight(rawInput, defaultUnit = 'kg') {
     targetRepScheme,
     targetHoldSec,
     targetPercent,
+    targetRpe,
     targetWeightKg,
+    ...(isDropSet ? { setType: 'drop' } : {}),
+    ...(progressionTier ? { progressionTier } : {}),
     isAddedWeight,
     isAssisted,
     supersetGroup,
@@ -348,7 +376,8 @@ function parseBoxingLine(line) {
   const roundMatch = line.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:min|mins|minutes?|m\b)/i) ||
     line.match(/(\d+)\s*rounds?/i);
   const explicitMinMatch = line.match(/(\d+(?:\.\d+)?)\s*(?:min|mins|minutes?)\b/i);
-  const restMatch = line.match(/(\d+)\s*(?:s|sec)\s*rest|rest\s*(\d+)\s*(?:s|sec)/i);
+  const restSecMatch = line.match(/(\d+)\s*(?:s|sec|secs|seconds?)\s*rest|rest\s*(\d+)\s*(?:s|sec|secs|seconds?)/i);
+  const restMinMatch = line.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins|minutes?)\s*rest|rest\s*(\d+(?:\.\d+)?)\s*(?:m|min|mins|minutes?)/i);
   const rounds = roundMatch ? Number(roundMatch[1]) : 6;
   const roundMin =
     roundMatch && roundMatch[2]
@@ -356,13 +385,17 @@ function parseBoxingLine(line) {
       : explicitMinMatch
       ? Number(explicitMinMatch[1])
       : 3;
-  const restSec = restMatch ? Number(restMatch[1] || restMatch[2]) : 60;
+  const restSec = restSecMatch
+    ? Number(restSecMatch[1] || restSecMatch[2])
+    : restMinMatch
+    ? Math.round(Number(restMinMatch[1] || restMinMatch[2]) * 60)
+    : 60;
 
   const cleanName = line
     .replace(/\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:min|mins|minutes?|m\b)/gi, '')
     .replace(/\d+\s*rounds?/gi, '')
+    .replace(/\d+(?:\.\d+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?)\s*rest|rest\s*\d+(?:\.\d+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?)/gi, '')
     .replace(/\d+(?:\.\d+)?\s*(?:min|mins|minutes?)\b/gi, '')
-    .replace(/\d+\s*(?:s|sec)\s*rest|rest\s*\d+\s*(?:s|sec)/gi, '')
     .replace(/[:\-–,]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -462,8 +495,8 @@ function parseRunningOrCardioLine(line, modality) {
     name: resolved.canonicalName.length < 40 ? resolved.canonicalName : cleanName.slice(0, 48),
     rawLine: line,
     canonicalId: resolved.canonicalId,
-    targetDistanceKm: targetDistanceKm ?? (modality === 'running' ? 5 : null),
-    targetDurationMin: targetDurationMin ?? (modality === 'cardio' ? 20 : 25),
+    targetDistanceKm,
+    targetDurationMin,
     targetDurationSec,
     targetDurationInput,
     targetPace,
@@ -570,7 +603,7 @@ export function parseWorkoutPlan(rawText, options = {}) {
       continue;
     }
 
-    if (role.label === 'header' && !restoredLinesSet.has(trimmed.toLowerCase()) && !restoredLinesSet.has(cleaned.toLowerCase())) {
+    if ((isDayHeader(cleaned) || role.label === 'header') && !restoredLinesSet.has(trimmed.toLowerCase()) && !restoredLinesSet.has(cleaned.toLowerCase())) {
       if (current.lines.length > 0 || current.title) {
         rawBlocks.push(current);
       }
