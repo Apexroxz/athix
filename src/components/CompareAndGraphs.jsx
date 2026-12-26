@@ -601,34 +601,6 @@ export default function CompareAndGraphs({
                   )}
                 </div>
 
-                {comparison.previousSession && !row.skipped && !['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(row.modality) && (
-                  <div
-                    className="compare-row-meta"
-                    style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.75rem', fontSize: '0.82rem', marginBlockStart: '0.25rem' }}
-                  >
-                    <span className="meta-item">
-                      <span className="muted">Vol</span>{' '}
-                      {rowVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}
-                    </span>
-                    {rowBestSet && (
-                      <span className="meta-item">
-                        <span className="muted">Best</span>{' '}
-                        {rowBestSet}
-                      </span>
-                    )}
-                    <span className="meta-item">
-                      <span className="muted">e1RM</span>{' '}
-                      {rowE1rm.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}
-                    </span>
-                    {row.last5 && row.last5.length > 0 && (
-                      <span className="meta-item">
-                        <span className="muted">Last 5</span>{' '}
-                        {last5Trend(row.last5)}
-                      </span>
-                    )}
-                  </div>
-                )}
-
                 <div className="compare-row-sub">
                   {row.skipped ? (
                     !comparison.previousSession ? <span className="muted">Skipped</span> : null
@@ -668,6 +640,24 @@ export default function CompareAndGraphs({
 
                 {expandedRow === row.name && comparison.previousSession && !row.skipped && (
                   <div className="compare-row-details">
+                    {!['running', 'cardio', 'boxing', 'hiit', 'crossfit', 'mobility'].includes(row.modality) && (
+                      <div className="details-section" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1.1rem', fontSize: '0.88rem' }}>
+                        <span>
+                          <span className="muted">Total lifted </span>
+                          <strong className="num">{rowVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}</strong>
+                        </span>
+                        {rowBestSet && (
+                          <span>
+                            <span className="muted">Best set </span>
+                            <strong className="num">{rowBestSet}</strong>
+                          </span>
+                        )}
+                        <span>
+                          <span className="muted">Estimated max </span>
+                          <strong className="num">{rowE1rm.toLocaleString(undefined, { maximumFractionDigits: 0 })} {weightUnit}</strong>
+                        </span>
+                      </div>
+                    )}
                     {currentSets.length > 0 && (
                       <div className="details-section">
                         <div className="details-title">Set by set vs {row.prevDate || 'previous'}</div>
@@ -692,7 +682,7 @@ export default function CompareAndGraphs({
                       </div>
                     )}
                     <div className="details-section">
-                      <div className="details-title">Last 5 sessions</div>
+                      <div className="details-title">Recent trend</div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBlockStart: '0.25rem' }}>
                         <Sparkline points={row.last5} improved={row.isImproved} declined={row.isDeclined} />
                         <span className="small muted">{last5Trend(row.last5) || '—'}</span>

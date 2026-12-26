@@ -611,51 +611,53 @@ export default function LogWorkout({
         </div>
 
         <div className="bento-card" style={{ padding: '0.85rem' }}>
-          <div className="field-label" style={{ marginBlockEnd: '0.5rem' }}>
-            What are you training today?
-          </div>
-          <div style={{ display: 'grid', gap: '0.45rem', marginBlockEnd: '0.65rem' }}>
-            {[nextDay, ...otherDays].map((day) => {
-              const isSuggested = day.id === nextDay.id;
-              const lastHit = (allSessions || [])
-                .filter((s) => s.status === 'completed' && (s.dayId === day.id || (s.dayTitle || '').toLowerCase() === (day.title || '').toLowerCase()))
-                .sort((a, b) => (b.localDate || '').localeCompare(a.localDate || '') || (b.timestamp || 0) - (a.timestamp || 0))[0];
-              const lastLabel = !lastHit
-                ? 'Not logged yet'
-                : lastHit.localDate === localDate
-                ? 'Last: Today'
-                : `Last: ${formatFriendlyDate(lastHit.localDate)}`;
-              return (
-                <button
-                  key={day.id}
-                  type="button"
-                  className="btn"
-                  style={{
-                    justifyContent: 'space-between',
-                    background: isSuggested ? 'var(--surface-subtle)' : 'var(--bg)',
-                    gap: '0.5rem',
-                    textAlign: 'left',
-                  }}
-                  onClick={() => {
-                    setSelectedDayId(day.id);
-                    setFreestyleMode(false);
-                    setSessionStartedAt(null); setLastActivityAt(null);
-                    setSessionStarted(true);
-                  }}
-                >
-                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: isSuggested ? 700 : 500 }}>
-                      {day.title}
-                      {isSuggested ? ' · Suggested' : ''}
-                    </span>
-                    <span className="small muted">
-                      {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'} · {lastLabel}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {otherDays.length > 0 && (
+            <>
+              <div className="field-label" style={{ marginBlockEnd: '0.5rem' }}>
+                Choose another workout
+              </div>
+              <div style={{ display: 'grid', gap: '0.45rem', marginBlockEnd: '0.65rem' }}>
+                {otherDays.map((day) => {
+                  const lastHit = (allSessions || [])
+                    .filter((s) => s.status === 'completed' && (s.dayId === day.id || (s.dayTitle || '').toLowerCase() === (day.title || '').toLowerCase()))
+                    .sort((a, b) => (b.localDate || '').localeCompare(a.localDate || '') || (b.timestamp || 0) - (a.timestamp || 0))[0];
+                  const lastLabel = !lastHit
+                    ? 'Not logged yet'
+                    : lastHit.localDate === localDate
+                    ? 'Last: Today'
+                    : `Last: ${formatFriendlyDate(lastHit.localDate)}`;
+                  return (
+                    <button
+                      key={day.id}
+                      type="button"
+                      className="btn"
+                      style={{
+                        justifyContent: 'space-between',
+                        background: 'var(--bg)',
+                        gap: '0.5rem',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => {
+                        setSelectedDayId(day.id);
+                        setFreestyleMode(false);
+                        setSessionStartedAt(null); setLastActivityAt(null);
+                        setSessionStarted(true);
+                      }}
+                    >
+                      <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
+                          {day.title}
+                        </span>
+                        <span className="small muted">
+                          {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'} · {lastLabel}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
           <button
             type="button"
             className="btn"

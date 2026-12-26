@@ -215,15 +215,38 @@ export default function RecapView({
         {recap.curr.sessionsCount > 0 ? 'On track.' : 'Ready when you are.'}
       </div>
 
-      {periodType === 'week' && (
-        <div className="notice-line" style={{ marginBlockEnd: '0.9rem', border: '1px solid var(--border-strong)', background: 'var(--good-bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
-          <span style={{ color: 'var(--good)', fontWeight: 600 }}>
-            {weekStreak > 0
-              ? `You've logged ${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row — amazing consistency.`
-              : `Every session counts. You're off to a great start.`}
-          </span>
-        </div>
-      )}
+      {periodType === 'week' && (() => {
+        const goalPct = Math.min(100, Math.round((daysTrainedThisWeek / Math.max(1, weeklyGoalDays)) * 100));
+        const goalHit = daysTrainedThisWeek >= weeklyGoalDays;
+        const isStreakMilestone = [4, 8, 12, 24, 52].includes(weekStreak);
+        const remaining = Math.max(0, weeklyGoalDays - daysTrainedThisWeek);
+        const summaryText = goalHit
+          ? 'Weekly goal hit.'
+          : isStreakMilestone
+          ? `${weekStreak}-week milestone · ${remaining} more ${remaining === 1 ? 'day' : 'days'} to go.`
+          : `${remaining} more ${remaining === 1 ? 'day' : 'days'} to hit your weekly goal.`;
+        return (
+          <div className="bento-card" style={{ marginBlockEnd: '0.9rem', padding: '0.95rem 1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBlockEnd: '0.5rem' }}>
+              <span style={{ fontWeight: 650, fontSize: '0.95rem' }}>Weekly goal</span>
+              <span className="num" style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', fontWeight: 700, color: goalHit ? 'var(--good)' : 'var(--signal)' }}>
+                {daysTrainedThisWeek} / {weeklyGoalDays} days
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={daysTrainedThisWeek}
+              aria-valuemin={0}
+              aria-valuemax={weeklyGoalDays}
+              aria-label="Weekly workout goal progress"
+              style={{ width: '100%', height: '8px', borderRadius: '999px', background: 'var(--surface-subtle)', overflow: 'hidden', marginBlockEnd: '0.45rem' }}
+            >
+              <div style={{ width: `${goalPct}%`, height: '100%', borderRadius: '999px', background: goalHit ? 'var(--good)' : 'var(--signal)', transition: 'width 0.25s ease' }} />
+            </div>
+            <div className="small muted">{summaryText}</div>
+          </div>
+        );
+      })()}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.65rem', marginBlockEnd: '0.9rem' }}>
           <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
@@ -270,23 +293,6 @@ export default function RecapView({
           <div className="small muted">Streak</div>
         </div>
 
-        {periodType === 'week' && (
-          <div className="bento-card" style={{ padding: '0.85rem 0.75rem' }}>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05, color: 'var(--signal)' }}>
-              {daysTrainedThisWeek} / {weeklyGoalDays}
-            </div>
-            <div className="small muted">Days this week (excl. deload)</div>
-            {daysTrainedThisWeek >= weeklyGoalDays ? (
-              <div className="small muted" style={{ marginBlockStart: '0.2rem', color: 'var(--good)' }}>
-                Weekly goal hit — amazing work!
-              </div>
-            ) : (
-              <div className="small muted" style={{ marginBlockStart: '0.2rem' }}>
-                {weeklyGoalDays - daysTrainedThisWeek} more day{weeklyGoalDays - daysTrainedThisWeek !== 1 ? 's' : ''} to go
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {periodType === 'week' && (

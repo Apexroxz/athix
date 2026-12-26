@@ -544,40 +544,13 @@ export default function ProgramStudio({
               {saveBadge}
             </span>
           )}
-          {onWeightUnitChange && (
-            <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.2rem', paddingInlineEnd: 0, WebkitMaskImage: 'none', maskImage: 'none' }}>
-              {['kg', 'lbs'].map((u) => (
-                <button
-                  key={u}
-                  type="button"
-                  className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
-                  style={{ minBlockSize: '48px', padding: '0.2rem 0.65rem' }}
-                  onClick={() => onWeightUnitChange(u)}
-                >
-                  {u}
-                </button>
-              ))}
-            </div>
-          )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <span className="field-label" style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-              Days per week
-            </span>
-            <select
-              id="weekly-goal-days"
-              aria-label="Weekly goal days per week"
-              className="compact-select"
-              value={weeklyGoalDaysPerWeek}
-              onChange={(e) => setWeeklyGoalDaysPerWeek(Number(e.target.value) || 3)}
-              style={{ minBlockSize: '48px', padding: '0.2rem 0.65rem', fontSize: '0.9rem' }}
-            >
-              {[3, 4, 5, 6, 7].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setPlanOptionsOpen(true)}
+          >
+            Plan options
+          </button>
         </div>
       </div>
 
@@ -931,6 +904,43 @@ export default function ProgramStudio({
           </button>
         </div>
         <div style={{ display: 'grid', gap: '0.65rem' }}>
+          {onWeightUnitChange && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+              <span className="field-label" style={{ marginBlockEnd: 0 }}>Weight unit</span>
+              <div className="day-strip" role="group" aria-label="Default weight unit" style={{ marginBlockEnd: 0, gap: '0.25rem', paddingInlineEnd: 0, WebkitMaskImage: 'none', maskImage: 'none' }}>
+                {['kg', 'lbs'].map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    className={`seg-btn ${weightUnit === u ? 'active' : ''}`}
+                    style={{ minBlockSize: '48px', padding: '0.2rem 0.75rem' }}
+                    onClick={() => onWeightUnitChange(u)}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+            <label htmlFor="weekly-goal-days" className="field-label" style={{ marginBlockEnd: 0 }}>
+              Days per week
+            </label>
+            <select
+              id="weekly-goal-days"
+              aria-label="Weekly goal days per week"
+              className="compact-select"
+              value={weeklyGoalDaysPerWeek}
+              onChange={(e) => setWeeklyGoalDaysPerWeek(Number(e.target.value) || 3)}
+              style={{ minBlockSize: '48px', padding: '0.2rem 0.75rem', fontSize: '0.95rem' }}
+            >
+              {[3, 4, 5, 6, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
           {activeProgram && (
             <>
               <button
