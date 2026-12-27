@@ -1231,7 +1231,7 @@ export default function LogWorkout({
       cancelUnfinishedWorkoutReminder();
       hideActiveSessionNotification();
       startRestTimer(0);
-      onNotify(`Saved ${sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title))}.`);
+      onNotify(`Done. You showed up.`);
       setSessionTitleOverride('');
       setFreestyleMode(false);
       await onSessionSaved(savedId);

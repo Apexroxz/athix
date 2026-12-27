@@ -3,6 +3,7 @@ import '../lib/chartSetup.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { ArrowUp, ArrowDown, Minus, PencilSimple, Trash, Copy, DotsThree } from '@phosphor-icons/react';
 import { buildSessionComparison, computeWeekStreak, formatBodyweightSetLabel, getMovementTimeline } from '../lib/analytics.js';
+import { detectReturnToBaseline } from '../lib/sportsScience.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
@@ -430,13 +431,18 @@ export default function CompareAndGraphs({
                 }}
               >
                 {overall.direction === 'up'
-                  ? `You got stronger.${bestWin ? ` Best win: ${bestWin}` : ''}`
+                  ? (bestWin ? `${bestWin} since last time.` : 'Progress since last time.')
                   : overall.direction === 'down' || (overall.improvedCount === 0 && overall.declinedCount > 0)
-                  ? 'Lighter day — keep showing up.'
+                  ? 'Lighter today. It still counts.'
                   : overall.isHybrid
                   ? 'Mixed day — compare each sport below.'
                   : 'Held steady.'}
               </div>
+              {detectReturnToBaseline(latestSession, allSessions, { gapThresholdDays: 14 })?.isComeback && (
+                <div className="small muted" style={{ marginBlockEnd: '0.2rem' }}>
+                  Good to have you back.
+                </div>
+              )}
               {overall.direction !== 'up' && bestWin && (
                 <div style={{ fontSize: '0.95rem', opacity: 0.9, marginBlockEnd: '0.2rem' }}>
                   Best win: <strong>{bestWin}</strong>
@@ -455,11 +461,23 @@ export default function CompareAndGraphs({
                   Next target: {overall.smartNextTarget}
                 </div>
               ) : null}
+              {overall.consistencyMessage ? (
+                <div className="small muted" style={{ marginBlockStart: '0.3rem' }}>
+                  {overall.consistencyMessage}
+                </div>
+              ) : null}
             </>
           ) : (
-            <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
-              Baseline saved — repeat this workout next time to see your % progress.
-            </div>
+            <>
+              <div style={{ fontSize: '1.05rem', opacity: 0.95 }}>
+                Done. You showed up. Repeat this session to compare next time.
+              </div>
+              {detectReturnToBaseline(latestSession, allSessions, { gapThresholdDays: 14 })?.isComeback && (
+                <div className="small muted" style={{ marginBlockStart: '0.25rem' }}>
+                  Good to have you back.
+                </div>
+              )}
+            </>
           )}
           {overall.isHybrid && overall.disciplineRollups?.length > 1 && (
             <div className="rollup-chips" style={{ marginBlockStart: '0.5rem' }}>
@@ -627,6 +645,8 @@ export default function CompareAndGraphs({
                           `Up · ${row.deltaText}`
                         ) : row.isDeclined ? (
                           `${row.modality === 'running' || row.modality === 'cardio' ? 'Slower' : 'Lighter'} · ${row.deltaText}`
+                        ) : /^not compared:/i.test(String(row.deltaText || '')) ? (
+                          row.deltaText
                         ) : (
                           'Held'
                         )}

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelRoundNotifications, hideActiveSessionNotification, scheduleRoundNotifications } from './notifications.js';
-import { playRestCompleteChime } from './restAudio.js';
+import { playBoxingBell, playTenSecClapper } from './restAudio.js';
 
 /**
  * Session elapsed clock + interval ("WOD" / rounds) timer.
@@ -38,6 +38,7 @@ export function useSessionClock({ editingSession, sessionStarted, freestyleMode,
   const [lastActivityAt, setLastActivityAt] = useState(() => editingSession?.finishedAt || editingSession?.startedAt || null);
   const [sessionElapsedSec, setSessionElapsedSec] = useState(0);
   const [clockMode, setClockMode] = useState(() => (editingSession ? null : loadPersistedClockMode())); // null | { type: 'rounds', ... } | { type: 'wod', startedAt, elapsedSec }
+  const warnedRoundRef = useRef('');
 
   useEffect(() => {
     try {
@@ -102,8 +103,22 @@ export function useSessionClock({ editingSession, sessionStarted, freestyleMode,
           return { ...prev, elapsedSec: Math.max(0, Math.floor((Date.now() - prev.startedAt) / 1000)) };
         }
         const rem = Math.max(0, Math.ceil((prev.phaseEndsAt - Date.now()) / 1000));
-        if (rem > 0) return { ...prev, secLeft: rem };
-        if (restSoundEnabledRef.current) playRestCompleteChime(audioCtxRef);
+        if (rem > 0) {
+          if (
+            prev.phase === 'work' &&
+            rem === 10 &&
+            prev.workSec >= 30 &&
+            restSoundEnabledRef.current
+          ) {
+            const key = `${prev.startedAt}-${prev.round}`;
+            if (warnedRoundRef.current !== key) {
+              warnedRoundRef.current = key;
+              playTenSecClapper(audioCtxRef);
+            }
+          }
+          return { ...prev, secLeft: rem };
+        }
+        if (restSoundEnabledRef.current) playBoxingBell(audioCtxRef);
         if (prev.phase === 'work') {
           return {
             ...prev,
@@ -113,7 +128,7 @@ export function useSessionClock({ editingSession, sessionStarted, freestyleMode,
           };
         }
         if (prev.round >= prev.totalRounds) {
-          onNotify('All rounds complete!');
+          onNotify('All rounds done.');
           return null;
         }
         return {

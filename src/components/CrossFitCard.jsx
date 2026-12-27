@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Play, Stop } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
+import { BENCHMARK_WODS } from '../data/benchmarkWods.js';
 
 export default function CrossFitCard({ item, idx, updateItem, setClockMode, clockMode }) {
   const currFmt =
@@ -8,6 +10,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
   const isAmrap = currFmt.toUpperCase() === 'AMRAP';
   const isEmom = currFmt.toUpperCase() === 'EMOM';
   const isClockRunning = clockMode?.type === 'wod' || (isEmom && clockMode?.type === 'rounds');
+  const [showBenchmarks, setShowBenchmarks] = useState(false);
 
   return (
     <div>
@@ -167,6 +170,40 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
           EMOM consistency: {item.emomHits.filter(Boolean).length}/{item.emomHits.length} min hit
         </div>
       )}
+      <div style={{ marginBlockStart: '0.45rem' }}>
+        <button
+          type="button"
+          className="text-link small"
+          onClick={() => setShowBenchmarks((v) => !v)}
+        >
+          {showBenchmarks ? 'Hide benchmarks' : 'Benchmarks'}
+        </button>
+        {showBenchmarks && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.35rem', maxBlockSize: '150px', overflowY: 'auto' }}>
+            {BENCHMARK_WODS.map((wod) => (
+              <button
+                key={wod.name}
+                type="button"
+                className="seg-btn"
+                style={{ padding: '0.25rem 0.55rem', minBlockSize: '36px', fontSize: '0.78rem' }}
+                onClick={() => {
+                  updateItem(idx, {
+                    name: wod.name,
+                    wodFormat: wod.wodFormat,
+                    movementsText: wod.movementsText,
+                    timeCapMin: wod.timeCapMin,
+                    ...(wod.repsPerRound ? { repsPerRound: wod.repsPerRound } : {}),
+                    touched: true,
+                  });
+                  setShowBenchmarks(false);
+                }}
+              >
+                {wod.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -265,7 +265,7 @@ export function ConsistencyStrip({ startStr, endStr, allSessions, selectedDate, 
                         style={{
                           width: '5px',
                           height: '5px',
-                          borderRadius: '999px',
+                          borderRadius: '1px',
                           background: getModalityMeta(m).color,
                         }}
                       />
@@ -282,7 +282,7 @@ export function ConsistencyStrip({ startStr, endStr, allSessions, selectedDate, 
           const meta = getModalityMeta(m);
           return (
             <span key={m} className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-              <span style={{ width: '7px', height: '7px', borderRadius: '999px', background: meta.color }} aria-hidden="true" />
+              <span style={{ width: '7px', height: '7px', borderRadius: '1px', background: meta.color }} aria-hidden="true" />
               {meta.shortLabel}
             </span>
           );

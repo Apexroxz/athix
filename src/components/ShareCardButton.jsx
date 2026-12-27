@@ -129,9 +129,19 @@ export async function generateWrapPosterCard({
       y += story ? 120 : 96;
     }
 
+    // One square per training day motif
+    const sqCount = Math.min(14, Math.max(0, Number(recap.curr.sessionsCount) || 0));
+    if (sqCount > 0) {
+      const sqSize = 18;
+      const sqGap = 8;
+      for (let i = 0; i < sqCount; i += 1) {
+        ctx.fillStyle = '#2f5bff';
+        ctx.fillRect(72 + i * (sqSize + sqGap), height - 122, sqSize, sqSize);
+      }
+    }
     ctx.fillStyle = '#8b93a8';
     ctx.font = '600 22px "Barlow", system-ui, sans-serif';
-    ctx.fillText('OFFLINE WORKOUT LOG · ATHIX', 72, height - 72);
+    ctx.fillText('SAME WORK. BETTER YOU. · ATHIX', 72, height - 68);
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (blob) {
@@ -507,10 +517,13 @@ function drawCard(ctx, { width, height, size, style, cardType, showBwRatio, sess
   ctx.fillStyle = p.muted;
   ctx.fillText(nameLine, 72, height - 118);
 
-  // Athix footer branding
+  // One square per training day motif + Athix signature footer
+  const sqY = height - 102;
+  ctx.fillStyle = p.accent || '#2f5bff';
+  ctx.fillRect(72, sqY, 14, 14);
   ctx.fillStyle = p.footer;
   ctx.font = '600 22px ' + fontSans;
-  ctx.fillText('OFFLINE WORKOUT LOG · ATHIX', 72, height - 68);
+  ctx.fillText('SAME WORK. BETTER YOU. · ATHIX', 72, height - 64);
 }
 
 export default function ShareCardButton({

@@ -171,7 +171,7 @@ export default function AthleteOnboarding({ weightUnit = 'kg', onComplete }) {
           Make Athix Yours
         </h2>
         <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
-          Used for ×BW ratios, HR zones, and share cards. Stored 100% offline.
+          Same work. Better you. Log it. Beat it. Stored 100% offline.
         </p>
 
         <div style={{ display: 'grid', gap: '0.8rem' }}>

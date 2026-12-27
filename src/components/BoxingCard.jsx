@@ -1,6 +1,13 @@
+import { useRef, useState } from 'react';
 import { Play, Stop } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
 import { computeBoxingWorkRestRatio } from '../lib/sportsScience.js';
+import {
+  BELL_SOUNDS,
+  getBoxingBellSound,
+  playBoxingBell,
+  setBoxingBellSound,
+} from '../lib/restAudio.js';
 
 export const BOXING_PUNCH_KEY = {
   1: 'Jab',
@@ -29,6 +36,8 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
   const restSec = item.roundRestSec ?? 60;
   const wr = computeBoxingWorkRestRatio(roundMin, restSec);
   const exerciseNamesDrill = NAMED_DRILL_RE.test(String(item.name || ''));
+  const [bellSound, setBellSound] = useState(() => getBoxingBellSound());
+  const audioRef = useRef(null);
 
   const toggleDrill = (drill) =>
     updateItem(idx, {
@@ -228,6 +237,32 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                   {drill}
                 </button>
               ))}
+            </div>
+          )}
+
+          {mod === 'boxing' && (
+            <div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBlockEnd: '0.3rem' }}>
+                Round bell sound
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', alignItems: 'center' }}>
+                {BELL_SOUNDS.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`seg-btn ${bellSound === b.id ? 'active' : ''}`}
+                    aria-pressed={bellSound === b.id}
+                    style={{ padding: '0.3rem 0.55rem', minBlockSize: '40px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      const next = setBoxingBellSound(b.id);
+                      setBellSound(next);
+                      playBoxingBell(audioRef, next);
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

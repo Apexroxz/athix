@@ -11,6 +11,7 @@ import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
 import { ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
 import MuscleHeatMap from './MuscleHeatMap.jsx';
+import CalisthenicsSkillTree from './CalisthenicsSkillTree.jsx';
 
 export default function RecapView({
   allSessions,
@@ -695,47 +696,44 @@ export default function RecapView({
           )}
         </div>
       )}
-      <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
-        <button
-          type="button"
-          aria-expanded={showPlanVsReality}
-          onClick={() => setShowPlanVsReality((v) => !v)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'transparent',
-            border: 0,
-            padding: '0.2rem 0',
-            color: 'inherit',
-            cursor: 'pointer',
-            fontWeight: 700,
-            fontSize: '0.98rem',
-          }}
-        >
-          <span>Plan vs. Reality</span>
-          <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-            {behavioralGaps.hasData ? `${behavioralGaps.insights.length} ${behavioralGaps.insights.length === 1 ? 'pattern' : 'patterns'}` : 'Quiet'}
-            {showPlanVsReality ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
-          </span>
-        </button>
-        {showPlanVsReality && (
-          <div style={{ marginBlockStart: '0.55rem', display: 'grid', gap: '0.4rem' }}>
-            {behavioralGaps.hasData ? (
-              behavioralGaps.insights.map((line, i) => (
+      {behavioralGaps.hasData && (
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
+          <button
+            type="button"
+            aria-expanded={showPlanVsReality}
+            onClick={() => setShowPlanVsReality((v) => !v)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'transparent',
+              border: 0,
+              padding: '0.2rem 0',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: '0.98rem',
+            }}
+          >
+            <span>Plan vs. Reality</span>
+            <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              {behavioralGaps.insights.length} {behavioralGaps.insights.length === 1 ? 'pattern' : 'patterns'}
+              {showPlanVsReality ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
+            </span>
+          </button>
+          {showPlanVsReality && (
+            <div style={{ marginBlockStart: '0.55rem', display: 'grid', gap: '0.4rem' }}>
+              {behavioralGaps.insights.map((line, i) => (
                 <p key={i} className="small muted" style={{ margin: 0 }}>
                   {line}
                 </p>
-              ))
-            ) : (
-              <p className="small muted" style={{ margin: 0 }}>
-                {behavioralGaps.emptyNote}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <CalisthenicsSkillTree allSessions={allSessions} />
       {prVault.length > 0 && (
         <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
           <button
@@ -812,6 +810,9 @@ export default function RecapView({
         </div>
       )}
 
+      <div className="small muted" style={{ textAlign: 'center', marginBlockStart: '1.25rem' }}>
+        Same work. Better you.
+      </div>
       <dialog
         ref={shareDialogRef}
         className="app-dialog"

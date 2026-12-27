@@ -43,6 +43,7 @@ export function isHighRepWork(item) {
  */
 export function summarizeCompareExceptions(rows = []) {
   let laterCount = 0;
+  let musclesWorkedCount = 0;
   let sameDayCount = 0;
   let painCount = 0;
   let deloadCount = 0;
@@ -51,18 +52,20 @@ export function summarizeCompareExceptions(rows = []) {
   for (const r of rows || []) {
     const dt = String(r?.deltaText || '').toLowerCase();
     if (dt === 'not compared: done later') laterCount += 1;
+    else if (dt === 'not compared: muscles already worked') musclesWorkedCount += 1;
     else if (dt === 'not compared: later session today') sameDayCount += 1;
     else if (dt === 'not compared: sore/pain') painCount += 1;
     else if (dt === 'not compared: return from break') comebackCount += 1;
     else if (dt === 'deload') deloadCount += 1;
   }
 
-  const total = laterCount + sameDayCount + painCount + comebackCount;
+  const total = laterCount + musclesWorkedCount + sameDayCount + painCount + comebackCount;
   if (total === 0) return deloadCount > 0 ? 'Recovery day — excluded from declines.' : null;
 
   const parts = [];
   if (painCount > 0) parts.push(`${painCount} sore/pain`);
   if (comebackCount > 0) parts.push(`${comebackCount} return from break`);
+  if (musclesWorkedCount > 0) parts.push(`${musclesWorkedCount} muscles worked`);
   if (laterCount > 0) parts.push(`${laterCount} done later`);
   if (sameDayCount > 0) parts.push(`${sameDayCount} later session today`);
   return `${total} protected from false ${total === 1 ? 'decline' : 'declines'} (${parts.join(' · ')}).`;

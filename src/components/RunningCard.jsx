@@ -11,6 +11,7 @@ export default function RunningCard({ item, idx, mod, distUnit, updateItem }) {
   const parsedSec = parseTimeToSeconds(item.durationInput);
   const livePaceSec =
     dispDist > 0 && parsedSec > 0 ? Math.round(parsedSec / dispDist) : null;
+
   return (
     <div
       style={{

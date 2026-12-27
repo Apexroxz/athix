@@ -52,7 +52,7 @@ test('lifting comparison uses Est. 1RM so fewer heavy sets show strength improve
   assert.equal(row.isImproved, true, '80x5 (e1RM 93.3) beats 60x8 (e1RM 76) even with lower total volume');
   assert.equal(row.isPr, true);
   assert.match(row.contextNote, /2 sets vs 4 last time/);
-  assert.match(row.contextNote, /Order #3 \(was #1\)/);
+  assert.doesNotMatch(row.contextNote, /Order #3 \(was #1\)/);
 });
 
 test('running pace skips misleading % delta across very different distances', () => {

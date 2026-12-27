@@ -30,6 +30,46 @@ import {
   summarizeReadiness,
 } from './sportsScience.js';
 
+export const PRIOR_MUSCLE_SETS_THRESHOLD = 3;
+
+const LIFT_FATIGUE_MODS = new Set(['weightlifting', 'hypertrophy', 'calisthenics']);
+
+function getPrimaryMusclesForItem(item) {
+  if (Array.isArray(item?.primaryMuscles) && item.primaryMuscles.length > 0) {
+    return item.primaryMuscles.map((m) => String(m || '').toLowerCase().trim()).filter(Boolean);
+  }
+  const meta = getExerciseMeta(item?.name || '');
+  if (Array.isArray(meta?.primaryMuscles) && meta.primaryMuscles.length > 0) {
+    return meta.primaryMuscles.map((m) => String(m || '').toLowerCase().trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function countPriorSameMuscleSets(items, targetIdx, targetMuscles) {
+  if (!Array.isArray(items) || !targetMuscles.length) return 0;
+  const targetSet = new Set(targetMuscles);
+  const targetItem = items[targetIdx];
+  const targetOrder = typeof targetItem?.orderIndex === 'number' ? targetItem.orderIndex : targetIdx;
+  let total = 0;
+
+  for (let i = 0; i < items.length; i += 1) {
+    if (i === targetIdx) continue;
+    const it = items[i];
+    if (!it || it.skipped || it.isWarmup) continue;
+    const itOrder = typeof it.orderIndex === 'number' ? it.orderIndex : i;
+    if (itOrder >= targetOrder) continue;
+    const itMod = it.itemModality || 'weightlifting';
+    if (!LIFT_FATIGUE_MODS.has(itMod)) continue;
+    const itMuscles = getPrimaryMusclesForItem(it);
+    if (!itMuscles.some((m) => targetSet.has(m))) continue;
+    const workingSets = (it.sets || []).filter(
+      (s) => s && !s.isWarmup && s.setType !== 'warmup' && s.done !== false
+    ).length;
+    total += workingSets;
+  }
+  return total;
+}
+
 export function getEffectiveSetLoadKg(set, item, bodyweightKg = 0) {
   const rawW = Number(set?.weightKg) || 0;
   if (item?.isBodyweight) {
@@ -281,8 +321,10 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
 
   const validItems = (normLatest.items || []).filter((item) => !item.isWarmup);
+  const prevValidItems = (previousSession?.items || []).filter((item) => !item.isWarmup);
   const occurrenceCounts = new Map();
   const orderShiftByIdx = [];
+  const fatigueByIdx = [];
   const rawRows = validItems.map((item, rowIdx) => {
     const mod = item.itemModality || latestSession.modality || 'weightlifting';
     const matchKey = (item.canonicalId || item.name || '').toLowerCase();
@@ -350,12 +392,38 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       }
     }
 
-    // Order context note (only surfaced when movement order shifted meaningfully)
+    // Fatigue context: for lifting & calisthenics, compare prior working sets on the same primary muscle.
+    // Fall back to the position-only rule only when the primary muscle is unknown or for other sports.
     const currOrder = typeof item.orderIndex === 'number' ? item.orderIndex : rowIdx;
     const prevOrder = prevItem && typeof prevItem.orderIndex === 'number' ? prevItem.orderIndex : null;
     const orderShift = getOrderShiftNotice(currOrder, prevOrder);
+    let fatigueInfo = null;
+    let orderNote = null;
+
+    if (LIFT_FATIGUE_MODS.has(mod) && prevItem) {
+      const targetMuscles = getPrimaryMusclesForItem(item);
+      if (targetMuscles.length > 0) {
+        const prevItemIdx = prevValidItems.indexOf(prevItem);
+        if (prevItemIdx >= 0) {
+          const currPrior = countPriorSameMuscleSets(validItems, rowIdx, targetMuscles);
+          const prevPrior = countPriorSameMuscleSets(prevValidItems, prevItemIdx, targetMuscles);
+          const priorDiff = currPrior - prevPrior;
+          if (priorDiff >= PRIOR_MUSCLE_SETS_THRESHOLD) {
+            fatigueInfo = { kind: 'muscle', direction: 'later', priorDiff };
+          } else if (priorDiff <= -PRIOR_MUSCLE_SETS_THRESHOLD) {
+            fatigueInfo = { kind: 'muscle', direction: 'earlier', priorDiff };
+          }
+        }
+      } else {
+        fatigueInfo = orderShift ? { kind: 'position', direction: orderShift.direction } : null;
+        orderNote = orderShift ? orderShift.label : null;
+      }
+    } else {
+      fatigueInfo = orderShift ? { kind: 'position', direction: orderShift.direction } : null;
+      orderNote = orderShift ? orderShift.label : null;
+    }
     orderShiftByIdx[rowIdx] = orderShift;
-    const orderNote = orderShift ? orderShift.label : null;
+    fatigueByIdx[rowIdx] = fatigueInfo;
 
     if (mod === 'running' || mod === 'cardio') {
       const latestPace = item.paceSecPerKm;
@@ -822,7 +890,11 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         disciplineLabel: disc.label,
       };
     }
-    if (orderShiftByIdx[idx]?.direction === 'later' && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+    if (fatigueByIdx[idx]?.direction === 'later' && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
+      const reasonLabel =
+        fatigueByIdx[idx].kind === 'muscle'
+          ? 'Not compared: muscles already worked'
+          : 'Not compared: done later';
       return {
         ...row,
         pctDelta: null,
@@ -831,7 +903,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         isDeclined: false,
         isHighRep: isHighRepWork(validItems[idx]),
         hasPain: hasPainOrSoreness(validItems[idx]),
-        deltaText: 'Not compared: done later',
+        deltaText: reasonLabel,
         rawName: movementName,
         last5,
         disciplineKey: disc.key,
@@ -870,8 +942,20 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         disciplineLabel: disc.label,
       };
     }
+    const fresherNote =
+      fatigueByIdx[idx]?.kind === 'muscle' &&
+      fatigueByIdx[idx]?.direction === 'earlier' &&
+      (row.isImproved || (row.pctDelta !== null && row.pctDelta > 0))
+        ? 'Fresher than last time'
+        : null;
+    const mergedNote = fresherNote
+      ? row.contextNote
+        ? `${row.contextNote} · ${fresherNote}`
+        : fresherNote
+      : row.contextNote;
     return {
       ...row,
+      contextNote: mergedNote,
       isHighRep: isHighRepWork(validItems[idx]),
       hasPain: hasPainOrSoreness(validItems[idx]),
       rawName: movementName,
@@ -971,14 +1055,52 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     shortNameFn: getShortExerciseName,
   });
 
+  const hasOrderExcluded = rows.some(
+    (r) => !r.skipped && /^not compared:\s*(muscles already worked|done later)/i.test(String(r.deltaText || ''))
+  );
+  let consistencyMessage = null;
+  if (hasOrderExcluded) {
+    consistencyMessage = "Some lifts aren't compared today. A similar order next time gives a clearer view.";
+  } else {
+    const mainKeys = new Set(
+      validItems
+        .filter((it) => !it.skipped && !it.isWarmup)
+        .map((it) => String(it.canonicalId || it.name || '').toLowerCase())
+        .filter(Boolean)
+    );
+    if (mainKeys.size > 0) {
+      const sameWorkoutSessions = normAll.filter((s) => {
+        if (!s || s.status !== 'completed') return false;
+        const sameDay =
+          normLatest.dayId && normLatest.dayId !== 'freestyle'
+            ? s.dayId === normLatest.dayId
+            : (s.dayTitle || '').trim().toLowerCase() === (normLatest.dayTitle || '').trim().toLowerCase();
+        if (!sameDay) return false;
+        const sKeys = new Set(
+          (s.items || [])
+            .filter((it) => it && !it.skipped && !it.isWarmup)
+            .map((it) => String(it.canonicalId || it.name || '').toLowerCase())
+            .filter(Boolean)
+        );
+        let overlap = 0;
+        for (const k of mainKeys) if (sKeys.has(k)) overlap += 1;
+        return overlap / mainKeys.size >= 0.5;
+      });
+      if (sameWorkoutSessions.length >= 4) {
+        consistencyMessage = `${sameWorkoutSessions.length} similar sessions. Your trend is getting clearer.`;
+      }
+    }
+  }
+  overallProgress.consistencyMessage = consistencyMessage;
+
   const hasActualLower = rows.some(
     (r) =>
       !r.skipped &&
       (r.isDeclined ||
-        /^not compared:\s*(done later|later session today|return from break|sore\/pain)/i.test(String(r.deltaText || '')))
+        /^not compared:\s*(muscles already worked|done later|later session today|return from break|sore\/pain)/i.test(String(r.deltaText || '')))
   );
   const contextAlerts = [];
-  if (hasActualLower) {
+  if (hasActualLower && !hasOrderExcluded) {
     const readinessInfo = summarizeReadiness(normLatest.readiness);
     const runInterference = detectPriorDayRunInterference(normLatest, allSessions);
     const orderShiftedCount = rows.filter((r) => !r.skipped && r.contextNote && /fatigue may lower load/i.test(r.contextNote)).length;

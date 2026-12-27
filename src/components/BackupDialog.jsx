@@ -610,6 +610,9 @@ export default function BackupDialog({
           </button>
         )}
       </div>
+      <div className="small muted" style={{ textAlign: 'center', marginBlockStart: '1rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>
+        <strong style={{ color: 'var(--text)' }}>Athix</strong> · Same work. Better you. · Log it. Beat it.
+      </div>
     </dialog>
   );
 }

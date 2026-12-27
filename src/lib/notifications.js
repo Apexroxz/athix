@@ -130,7 +130,7 @@ export async function scheduleRoundNotifications({ totalRounds, workSec, restSec
           id: id++,
           channelId: 'rest-timer-v2',
           title: 'Athix',
-          body: r === rounds ? `Round ${r} complete — all rounds done!` : `Round ${r} complete — rest!`,
+          body: r === rounds ? `Round ${r} done. All rounds complete.` : `Round ${r} done. Rest.`,
           schedule: { at: new Date(cursor), allowWhileIdle: true },
           isExactNotification: true,
         });
@@ -142,7 +142,7 @@ export async function scheduleRoundNotifications({ totalRounds, workSec, restSec
             id: id++,
             channelId: 'rest-timer-v2',
             title: 'Athix',
-            body: `Rest over — Round ${r + 1} START!`,
+            body: `Rest over. Round ${r + 1}.`,
             schedule: { at: new Date(cursor), allowWhileIdle: true },
             isExactNotification: true,
           });
