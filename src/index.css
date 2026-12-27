@@ -1206,7 +1206,8 @@ textarea {
   overflow-x: auto;
   gap: 0.45rem;
   margin-block-end: 1rem;
-  padding-inline-end: 1.25rem;
+  padding-block: 4px;
+  padding-inline: 4px 1.25rem;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);

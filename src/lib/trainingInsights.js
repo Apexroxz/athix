@@ -16,6 +16,7 @@ export function computeBehavioralGaps(sessions = []) {
   const completed = (sessions || []).filter((s) => s && s.status === 'completed');
 
   let plannedSessionsCount = 0;
+  let plannedSetSessionsCount = 0;
   let plannedSetsTotal = 0;
   let completedSetsTotal = 0;
   const swapCounts = new Map();
@@ -28,6 +29,7 @@ export function computeBehavioralGaps(sessions = []) {
       (Number.isFinite(Number(s.plannedItemCount)) && Number(s.plannedItemCount) > 0) ||
       items.some((it) => it?.plannedTargets && typeof it.plannedTargets === 'object');
     if (hasPlannedMeta) plannedSessionsCount += 1;
+    let sessionHasPlannedSets = false;
 
     for (const it of items) {
       if (!it) continue;
@@ -49,6 +51,7 @@ export function computeBehavioralGaps(sessions = []) {
 
       const pt = it.plannedTargets;
       if (pt && Number.isFinite(Number(pt.targetSets)) && Number(pt.targetSets) > 0 && !it.skipped) {
+        sessionHasPlannedSets = true;
         plannedSetsTotal += Number(pt.targetSets);
         const doneSets = (it.sets || []).filter((st) => st?.done && !st?.isWarmup && st?.setType !== 'warmup').length;
         completedSetsTotal += doneSets;
@@ -69,6 +72,7 @@ export function computeBehavioralGaps(sessions = []) {
         }
       }
     }
+    if (sessionHasPlannedSets) plannedSetSessionsCount += 1;
   }
 
   const topSwaps = [...swapCounts.values()].sort((a, b) => b.count - a.count);
@@ -80,8 +84,12 @@ export function computeBehavioralGaps(sessions = []) {
 
   const insights = [];
   if (setCompletionPct !== null) {
+    const scopeNote =
+      plannedSetSessionsCount > 0
+        ? ` across ${plannedSetSessionsCount} planned ${plannedSetSessionsCount === 1 ? 'session' : 'sessions'}`
+        : '';
     insights.push(
-      `Completed ${completedSetsTotal} of ${plannedSetsTotal} planned working sets (${setCompletionPct}%).`
+      `Completed ${completedSetsTotal} of ${plannedSetsTotal} planned working sets (${setCompletionPct}%)${scopeNote}.`
     );
   }
   if (topSwaps.length > 0) {

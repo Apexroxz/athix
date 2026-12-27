@@ -155,7 +155,15 @@ export default function RecapView({
         </div>
 
         <div className="toolbar">
-          <div className="day-strip" style={{ marginBlockEnd: 0 }}>
+          <div
+            className="day-strip"
+            style={{
+              marginBlockEnd: 0,
+              paddingInlineEnd: '4px',
+              WebkitMaskImage: 'none',
+              maskImage: 'none',
+            }}
+          >
             <button
               type="button"
               className={`seg-btn ${periodType === 'week' ? 'active' : ''}`}
@@ -309,13 +317,6 @@ export default function RecapView({
             </div>
           );
         })()}
-
-        <div className="bento-card" style={{ padding: '0.85rem 0.75rem', gridColumn: periodType === 'week' ? '1 / -1' : undefined }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.9rem', fontWeight: 700, lineHeight: 1.05 }}>
-            {weekStreak} wk
-          </div>
-          <div className="small muted">Streak</div>
-        </div>
 
       </div>
 

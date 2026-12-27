@@ -1086,7 +1086,9 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         for (const k of mainKeys) if (sKeys.has(k)) overlap += 1;
         return overlap / mainKeys.size >= 0.5;
       });
-      if (sameWorkoutSessions.length >= 4) {
+      if (sameWorkoutSessions.length >= 20) {
+        consistencyMessage = `${sameWorkoutSessions.length} similar sessions. Solid baseline.`;
+      } else if (sameWorkoutSessions.length >= 4) {
         consistencyMessage = `${sameWorkoutSessions.length} similar sessions. Your trend is getting clearer.`;
       }
     }

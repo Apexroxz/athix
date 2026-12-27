@@ -50,7 +50,23 @@ export default function CalisthenicsSkillTree({ allSessions }) {
                     {tree.unlockedCount}/{tree.totalCount}
                   </span>
                 </div>
-                <div style={{ maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBlockEnd: '0.15rem' }}>
+                <div
+                  style={{
+                    maxWidth: '100%',
+                    overflowX: 'auto',
+                    WebkitOverflowScrolling: 'touch',
+                    paddingBlockEnd: '0.15rem',
+                    paddingInlineEnd: tree.nodes.length > 3 ? '1.5rem' : 0,
+                    WebkitMaskImage:
+                      tree.nodes.length > 3
+                        ? 'linear-gradient(to right, #000 calc(100% - 28px), transparent 100%)'
+                        : 'none',
+                    maskImage:
+                      tree.nodes.length > 3
+                        ? 'linear-gradient(to right, #000 calc(100% - 28px), transparent 100%)'
+                        : 'none',
+                  }}
+                >
                   <svg
                     width={svgW}
                     height={56}

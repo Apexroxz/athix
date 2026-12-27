@@ -941,35 +941,10 @@ export default function ProgramStudio({
               ))}
             </select>
           </div>
-          {activeProgram && (
-            <>
-              <button
-                type="button"
-                className="btn"
-                disabled={saving || !programName.trim() || days.length === 0}
-                onClick={() => {
-                  setPlanOptionsOpen(false);
-                  handleSaveProgram('new', { goToLog: false });
-                }}
-              >
-                Save new version
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger-ghost"
-                onClick={() => {
-                  setPlanOptionsOpen(false);
-                  setConfirmDeleteId(activeProgram.id);
-                }}
-              >
-                Delete active plan
-              </button>
-            </>
-          )}
           {programs.length > 0 && (
             <div style={{ paddingBlockStart: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
               <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>
-                Plan Versions (History stays connected)
+                Switch plan (history stays connected)
               </div>
               <div style={{ display: 'grid', gap: '0.45rem' }}>
                 {programs.map((p) => (
@@ -1003,6 +978,49 @@ export default function ProgramStudio({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          <div style={{ display: 'grid', gap: '0.45rem', paddingBlockStart: '0.5rem', borderBlockStart: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setPlanOptionsOpen(false);
+                setRawText('');
+                setViewMode('paste');
+              }}
+            >
+              Paste / start new plan
+            </button>
+            {activeProgram && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={saving || !programName.trim() || days.length === 0}
+                onClick={() => {
+                  setPlanOptionsOpen(false);
+                  handleSaveProgram('new', { goToLog: false });
+                }}
+              >
+                Save copy as new version
+              </button>
+            )}
+          </div>
+          {activeProgram && (
+            <div style={{ paddingBlockStart: '0.5rem', borderBlockStart: '1px solid var(--border)', display: 'grid', gap: '0.35rem' }}>
+              <span className="small muted">
+                Deleting permanently removes this plan template. Logged workouts stay safe.
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger-ghost"
+                onClick={() => {
+                  setPlanOptionsOpen(false);
+                  setConfirmDeleteId(activeProgram.id);
+                }}
+              >
+                Delete active plan
+              </button>
             </div>
           )}
         </div>
