@@ -79,7 +79,7 @@ test('running pace skips misleading % delta across very different distances', ()
   assert.match(cmp.rows[0].deltaText, /Shorter/);
 });
 
-test('boxing uses intensity-weighted density (duration x RPE) and timed holds format as MM:SS', () => {
+test('boxing is judged by rounds and time, effort is only shown, and timed holds format as MM:SS', () => {
   const bPrev = {
     id: 1,
     localDate: '2026-12-10',
@@ -99,8 +99,8 @@ test('boxing uses intensity-weighted density (duration x RPE) and timed holds fo
     items: [computeItemMetrics({ name: 'Heavy Bag', canonicalId: 'bag', itemModality: 'boxing', roundsCompleted: 6, durationMin: 18, rpe: 8 })],
   };
   const bCmp = buildSessionComparison(bLatest, [bPrev, bLatest], 'kg', 'km');
-  assert.equal(bCmp.rows[0].isImproved, true);
-  assert.match(bCmp.rows[0].deltaText, /RPE 6 → 8/);
+  assert.equal(bCmp.rows[0].verdict, 'held', 'the same rounds feeling harder is not progress');
+  assert.match(bCmp.rows[0].contextNote, /Effort 6 → 8/);
 
   const hold = computeItemMetrics({
     name: 'Plank',
@@ -111,7 +111,7 @@ test('boxing uses intensity-weighted density (duration x RPE) and timed holds fo
     sets: [{ weightKg: 0, reps: 60 }, { weightKg: 0, reps: 60 }, { weightKg: 0, reps: 60 }],
   });
   const hCmp = buildSessionComparison({ id: 3, localDate: '2026-12-22', timestamp: 3000, dayTitle: 'Core', modality: 'calisthenics', status: 'completed', items: [hold] }, [], 'kg', 'km');
-  assert.equal(hCmp.rows[0].latestText, '3:00 hold');
+  assert.equal(hCmp.rows[0].latestText, '1:00 hold', 'shows the best single hold');
 
   const amrap = parseCrossFitScore('6+120', 'AMRAP');
   assert.equal(amrap.numericScore, 6.12);

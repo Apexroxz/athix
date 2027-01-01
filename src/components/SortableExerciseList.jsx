@@ -13,6 +13,7 @@ export default function SortableExerciseList({
   onReorder,
   showNumbers = false,
   compact = false,
+  reorder = true,
 }) {
   return (
     <div className="row-list" style={{ marginBlockEnd: compact ? '0.5rem' : '0.65rem' }}>
@@ -60,13 +61,13 @@ export default function SortableExerciseList({
                   </span>
                 )}
               </div>
-              {!compact && item.movementsText && (
+              {!compact && item.movementsText && item.movementsText !== item.name && (
                 <div className="small muted" style={{ marginBlockStart: '0.1rem' }}>
                   {item.movementsText}
                 </div>
               )}
               {!compact && item.ambiguousReason && (
-                <div className="small" style={{ color: '#b45309' }}>
+                <div className="small" style={{ color: 'var(--warn-text)' }}>
                   Check this: {item.ambiguousReason}
                 </div>
               )}
@@ -87,7 +88,7 @@ export default function SortableExerciseList({
             )}
           </button>
 
-          {items.length > 1 && (
+          {reorder && items.length > 1 && (
             <div style={{ display: 'inline-flex', gap: '0.18rem', flexShrink: 0 }}>
               <button
                 type="button"
@@ -98,7 +99,7 @@ export default function SortableExerciseList({
                   triggerHaptic('setDone');
                   onReorder(idx, idx - 1);
                 }}
-                style={{ minInlineSize: '42px', minBlockSize: '42px', padding: 0 }}
+                style={{ minInlineSize: '48px', minBlockSize: '48px', padding: 0 }}
               >
                 <ArrowUp size={16} weight="bold" aria-hidden="true" />
               </button>
@@ -111,7 +112,7 @@ export default function SortableExerciseList({
                   triggerHaptic('setDone');
                   onReorder(idx, idx + 1);
                 }}
-                style={{ minInlineSize: '42px', minBlockSize: '42px', padding: 0 }}
+                style={{ minInlineSize: '48px', minBlockSize: '48px', padding: 0 }}
               >
                 <ArrowDown size={16} weight="bold" aria-hidden="true" />
               </button>

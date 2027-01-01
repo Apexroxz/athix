@@ -103,6 +103,25 @@ export function parseTimeToSeconds(str) {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+/**
+ * Reads the time a person types for a run or erg. Bare numbers are minutes:
+ * "25" is 25:00, "25.30" is 25:30, "25.5" is 25 and a half minutes.
+ */
+export function parseDurationInput(str) {
+  const clock = parseTimeToSeconds(str);
+  if (clock !== null) return clock;
+  const cleaned = String(str ?? '').trim().toLowerCase().replace(/\s*(minutes?|mins?|m)$/, '');
+  const longClock = cleaned.match(/^(\d{3}):([0-5]\d)$/);
+  if (longClock) return Number(longClock[1]) * 60 + Number(longClock[2]);
+  const dotted = cleaned.match(/^(\d{1,3})\.([0-5]\d)$/);
+  if (dotted) return Number(dotted[1]) * 60 + Number(dotted[2]);
+  if (/^\d{1,3}([.,]\d)?$/.test(cleaned)) {
+    const secs = Math.round(Number(cleaned.replace(',', '.')) * 60);
+    return secs > 0 ? secs : null;
+  }
+  return null;
+}
+
 export function formatSecondsToTime(totalSeconds) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return '—';
   const rounded = Math.round(totalSeconds);
@@ -133,4 +152,14 @@ export function convertDistanceFromKm(km, distUnit) {
 export function convertDistanceToKm(value, distUnit) {
   if (!Number.isFinite(value)) return 0;
   return distUnit === 'mi' ? value / 0.621371 : value;
+}
+
+/** "Day 1: Push day" or "Monday - Push day" read as "Push day". A bare "Day 1" stays. */
+export function plainDayTitle(title) {
+  const full = String(title || '').trim();
+  const short = full
+    .replace(/^(mon|tues|wednes|thurs|fri|satur|sun)day\s*[-–—:·/|]\s*/i, '')
+    .replace(/^day\s*\d+\s*[-–—:·/|]\s*/i, '')
+    .trim();
+  return short || full || 'Workout';
 }

@@ -41,8 +41,8 @@ export default function KeypadDialog({
       {target && (
         <div>
           <div className="dialog-header">
-            <h2 id="keypad-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
-              Set #{target.setIdx + 1}
+            <h2 id="keypad-title" className="sheet-title">
+              Set {target.setIdx + 1}
             </h2>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTarget(null)} aria-label="Close keypad">
               <X size={16} aria-hidden="true" />
@@ -54,7 +54,7 @@ export default function KeypadDialog({
               <div>
                 <label htmlFor="keypad-weight" className="field-label">
                   {target.isAssisted
-                    ? `Assisted (${weightUnit})`
+                    ? `Help (${weightUnit})`
                     : target.isAddedWeight
                       ? `Added weight (${weightUnit})`
                       : `Weight (${weightUnit})`}
@@ -73,7 +73,7 @@ export default function KeypadDialog({
             )}
             <div>
               <label htmlFor="keypad-reps" className="field-label">
-                Reps
+                {target.isTimedHold ? 'Hold (seconds)' : 'Reps'}
               </label>
               <input
                 id="keypad-reps"
@@ -94,7 +94,7 @@ export default function KeypadDialog({
                 onClick={() => setTarget((p) => ({ ...p, isAssisted: false, isAddedWeight: true }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >
-                +Weight
+                Add weight
               </button>
               <button
                 type="button"
@@ -102,7 +102,7 @@ export default function KeypadDialog({
                 onClick={() => setTarget((p) => ({ ...p, isAssisted: true, isAddedWeight: true }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >
-                Assisted (−)
+                With help
               </button>
               <button
                 type="button"
@@ -110,7 +110,7 @@ export default function KeypadDialog({
                 onClick={() => setTarget((p) => ({ ...p, isAddedWeight: false, isAssisted: false }))}
                 style={{ flex: 1, justifyContent: 'center' }}
               >
-                Bodyweight
+                Body weight
               </button>
             </div>
           )}
@@ -130,12 +130,12 @@ export default function KeypadDialog({
               className="small muted"
               style={{ cursor: 'pointer', fontWeight: 600, paddingBlock: '0.35rem', userSelect: 'none' }}
             >
-              More options (effort, set type, hold, tempo)
+              More: effort, set type, tempo
             </summary>
           <div style={{ display: 'grid', gap: '0.5rem', marginBlockStart: '0.45rem' }}>
             <div>
               <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>
-                {getEffortScale() === 'rpe' ? 'Hardness 6–10 (optional)' : 'Reps left (optional)'}
+                {getEffortScale() === 'rpe' ? 'How hard, 6 to 10' : 'Reps you had left'}
               </div>
               <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                 {(getEffortScale() === 'rpe' ? [6, 7, 8, 9, 10] : [0, 1, 2, 3, 4]).map((val) => {
@@ -148,7 +148,7 @@ export default function KeypadDialog({
                       key={val}
                       type="button"
                       className={`seg-btn ${active ? 'active' : ''}`}
-                      style={{ minWidth: '40px', minHeight: '36px', fontSize: '0.85rem' }}
+                      style={{ minWidth: '40px', minHeight: '48px', fontSize: '0.85rem' }}
                       aria-pressed={active}
                       onClick={() =>
                         setTarget((p) =>
@@ -165,7 +165,7 @@ export default function KeypadDialog({
               </div>
             </div>
             <div>
-              <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>Set type (optional)</div>
+              <div className="field-label" style={{ marginBlockEnd: '0.25rem' }}>Set type</div>
               <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                 {SET_TYPES.map((st) => {
                   const currType = target.setType || 'straight';
@@ -174,7 +174,7 @@ export default function KeypadDialog({
                       key={st.id}
                       type="button"
                       className={`seg-btn ${currType === st.id ? 'active' : ''}`}
-                      style={{ minHeight: '32px', padding: '0 0.55rem', fontSize: '0.78rem' }}
+                      style={{ minHeight: '48px', padding: '0 0.55rem', fontSize: '0.78rem' }}
                       aria-pressed={currType === st.id}
                       onClick={() => setTarget((p) => ({ ...p, setType: st.id }))}
                     >
@@ -188,12 +188,12 @@ export default function KeypadDialog({
               <div style={{ display: 'grid', gap: '0.35rem', padding: '0.55rem', borderRadius: '12px', background: 'var(--surface-subtle)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="small" style={{ fontWeight: 600 }}>
-                    {target.setType === 'drop' ? 'Drops (sub-loads)' : 'Mini-sets'}
+                    {target.setType === 'drop' ? 'Drops' : 'Mini-sets'}
                   </span>
                   <button
                     type="button"
                     className="btn btn-sm"
-                    style={{ minHeight: '32px', padding: '0.15rem 0.55rem', fontSize: '0.78rem' }}
+                    style={{ minHeight: '48px', padding: '0.15rem 0.55rem', fontSize: '0.78rem' }}
                     onClick={() =>
                       setTarget((p) => ({
                         ...p,
@@ -218,7 +218,7 @@ export default function KeypadDialog({
                           subSets: (p.subSets || []).map((x, j) => (j === si ? { ...x, weightDisplay: e.target.value } : x)),
                         }))
                       }
-                      style={{ flex: 1, minHeight: '38px' }}
+                      style={{ flex: 1, minHeight: '48px' }}
                     />
                     <span className="small muted">×</span>
                     <input
@@ -233,13 +233,13 @@ export default function KeypadDialog({
                           subSets: (p.subSets || []).map((x, j) => (j === si ? { ...x, reps: e.target.value } : x)),
                         }))
                       }
-                      style={{ flex: 1, minHeight: '38px' }}
+                      style={{ flex: 1, minHeight: '48px' }}
                     />
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
                       aria-label={`Remove sub-set ${si + 1}`}
-                      style={{ minHeight: '38px', minWidth: '38px', padding: 0 }}
+                      style={{ minHeight: '48px', minWidth: '38px', padding: 0 }}
                       onClick={() =>
                         setTarget((p) => ({
                           ...p,
@@ -255,7 +255,7 @@ export default function KeypadDialog({
             )}
             <div className="grid-2" style={{ gap: '0.5rem' }}>
               <div>
-                <label htmlFor="keypad-hold" className="field-label">Hold (sec, opt.)</label>
+                <label htmlFor="keypad-hold" className="field-label">Pause (seconds)</label>
                 <input
                   id="keypad-hold"
                   type="number"
@@ -267,7 +267,7 @@ export default function KeypadDialog({
                 />
               </div>
               <div>
-                <label htmlFor="keypad-tempo" className="field-label">Tempo (opt.)</label>
+                <label htmlFor="keypad-tempo" className="field-label">Tempo</label>
                 <input
                   id="keypad-tempo"
                   type="text"
@@ -279,7 +279,7 @@ export default function KeypadDialog({
             </div>
             {(target.isBodyweight || target.holdSec) && (
               <div>
-                <div className="field-label">Progression (opt.)</div>
+                <div className="field-label">Skill level</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
                   {['Tuck', 'Adv Tuck', 'Straddle', 'Full'].map((tier) => (
                     <button
@@ -287,7 +287,7 @@ export default function KeypadDialog({
                       type="button"
                       className={`seg-btn ${target.progressionTier === tier ? 'active' : ''}`}
                       aria-pressed={target.progressionTier === tier}
-                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '48px', fontSize: '0.8rem' }}
                       onClick={() =>
                         setTarget((p) => ({
                           ...p,
@@ -320,8 +320,8 @@ export default function KeypadDialog({
                   weightUnit
                 );
                 const targetItem = items[tIdx];
-                const rawHold = Number(target.holdSec) || 0;
-                const r = targetItem?.isTimedHold && rawHold > 0 ? rawHold : Math.max(0, Math.round(Number(reps) || 0));
+                const r = Math.max(0, Math.round(Number(reps) || 0));
+                const holdPatch = target.isTimedHold ? { holdSec: r } : target.holdSec ? { holdSec: target.holdSec } : {};
                 if (targetItem) {
                   triggerHaptic('setDone');
                   const nextSets = (targetItem.sets || []).map((st, k) => {
@@ -335,7 +335,7 @@ export default function KeypadDialog({
                         ...(target.rir !== undefined ? { rir: target.rir } : {}),
                         ...(target.rpe !== undefined ? { rpe: target.rpe } : {}),
                         ...(target.setType ? { setType: target.setType, isWarmup: target.setType === 'warmup' } : {}),
-                        ...(target.holdSec ? { holdSec: target.holdSec } : {}),
+                        ...holdPatch,
                         ...(target.tempo?.trim() ? { tempo: target.tempo.trim() } : {}),
                         ...(target.progressionTier ? { progressionTier: target.progressionTier } : {}),
                         ...(Array.isArray(target.subSets)
@@ -350,7 +350,7 @@ export default function KeypadDialog({
                           : {}),
                       };
                     }
-                    if (k > tSetIdx && !st.done && !st.edited && (st.weightKg || 0) === 0) {
+                    if (k > tSetIdx && !isBodyweight && !st.done && !st.edited && !(st.weightKg > 0) && weightKg > 0) {
                       return { ...st, weightKg: weightKg, reps: r };
                     }
                     return st;
@@ -393,11 +393,11 @@ export default function KeypadDialog({
                   weightUnit
                 );
                 const targetItem = items[tIdx];
-                const rawHold = Number(target.holdSec) || 0;
-                const r = targetItem?.isTimedHold && rawHold > 0 ? rawHold : Math.max(0, Math.round(Number(reps) || 0));
+                const r = Math.max(0, Math.round(Number(reps) || 0));
+                const holdPatch = target.isTimedHold ? { holdSec: r } : target.holdSec ? { holdSec: target.holdSec } : {};
                 if (targetItem) {
                   const nextSets = (targetItem.sets || []).map((st, k) =>
-                    k >= tSetIdx ? { ...st, weightKg: weightKg, reps: r, edited: true } : st
+                    k === tSetIdx || (k > tSetIdx && !st.done && !st.isWarmup) ? { ...st, weightKg: weightKg, reps: r, edited: true, ...holdPatch } : st
                   );
                   updateItem(tIdx, {
                     sets: nextSets,
@@ -405,12 +405,12 @@ export default function KeypadDialog({
                     touched: true,
                     ...(isBodyweight ? { isAddedWeight: Boolean(isAddedWeight), isAssisted: Boolean(isAssisted) } : {}),
                   });
-                  onNotify('Applied to remaining sets.');
+                  onNotify('Used for this and the sets after it.');
                 }
                 setTarget(null);
               }}
             >
-              Apply to remaining sets
+              Use for the sets after this too
             </button>
           </div>
         </div>

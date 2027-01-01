@@ -74,6 +74,7 @@ export function computeRollingLoadTrend(allSessions = [], refDateStr = null) {
   let chronic28d = 0;
   let sessionsWithLoad7d = 0;
   let sessionsWithLoad28d = 0;
+  let oldestLoadDays = 0;
 
   for (const s of completed) {
     const d = parseLocal(s.localDate);
@@ -88,6 +89,7 @@ export function computeRollingLoadTrend(allSessions = [], refDateStr = null) {
 
     if (load === null) continue;
     chronic28d += load;
+    oldestLoadDays = Math.max(oldestLoadDays, diffDays);
     sessionsWithLoad28d += 1;
     if (diffDays < 7) {
       acute7d += load;
@@ -110,7 +112,7 @@ export function computeRollingLoadTrend(allSessions = [], refDateStr = null) {
 
   const chronicWeeklyAvg = Math.round(chronic28d / 4);
   const deltaPct =
-    chronicWeeklyAvg > 0 && sessionsWithLoad28d >= 4
+    chronicWeeklyAvg > 0 && sessionsWithLoad28d >= 4 && oldestLoadDays >= 20
       ? Math.round(((acute7d - chronicWeeklyAvg) / chronicWeeklyAvg) * 100)
       : null;
 
@@ -581,11 +583,16 @@ export function inferRunZone(item = {}) {
   return 1;
 }
 
-export function computeRunningPolarizedMix(sessions = []) {
-  let zone1Min = 0;
-  let zone2Min = 0;
-  let zone3Min = 0;
+/** True when the runner chose an effort, or the run's name says it. */
+export function hasRunEffort(item = {}) {
+  if ([1, 2, 3].includes(Number(item?.runZone)) || String(item?.runType || '').trim()) return true;
+  return inferRunZone(item) !== 1 || /\b(easy|recovery|long|jog)\b/i.test(item?.name || '');
+}
 
+/** Share of running time at each effort. Runs with no effort chosen are left out of the split. */
+export function computeRunningPolarizedMix(sessions = []) {
+  const minutes = { 1: 0, 2: 0, 3: 0 };
+  let untaggedMin = 0;
   for (const s of sessions || []) {
     if (s?.status === 'skipped') continue;
     for (const item of s?.items || []) {
@@ -594,29 +601,26 @@ export function computeRunningPolarizedMix(sessions = []) {
       if (mod !== 'running' && mod !== 'cardio') continue;
       const dur = Number(item?.durationMin) || (Number(item?.durationSec) > 0 ? Number(item.durationSec) / 60 : 0);
       if (dur <= 0) continue;
-      const z = inferRunZone(item);
-      if (z === 1) zone1Min += dur;
-      else if (z === 2) zone2Min += dur;
-      else zone3Min += dur;
+      if (hasRunEffort(item)) minutes[inferRunZone(item)] += dur;
+      else untaggedMin += dur;
     }
   }
-
-  const totalMin = Number((zone1Min + zone2Min + zone3Min).toFixed(1));
-  if (totalMin <= 0) {
-    return { zone1Min: 0, zone2Min: 0, zone3Min: 0, zone1Pct: 0, zone2Pct: 0, zone3Pct: 0, totalMin: 0, isPolarized: false };
-  }
-  const zone1Pct = Math.round((zone1Min / totalMin) * 100);
-  const zone3Pct = Math.round((zone3Min / totalMin) * 100);
-  const zone2Pct = Math.max(0, 100 - zone1Pct - zone3Pct);
+  const round = (n) => Number(n.toFixed(1));
+  const totalMin = round(minutes[1] + minutes[2] + minutes[3]);
+  const pct = (n) => (totalMin > 0 ? Math.round((n / totalMin) * 100) : 0);
+  const zone1Pct = pct(minutes[1]);
+  const zone3Pct = pct(minutes[3]);
+  const zone2Pct = totalMin > 0 ? Math.max(0, 100 - zone1Pct - zone3Pct) : 0;
   return {
-    zone1Min: Number(zone1Min.toFixed(1)),
-    zone2Min: Number(zone2Min.toFixed(1)),
-    zone3Min: Number(zone3Min.toFixed(1)),
+    zone1Min: round(minutes[1]),
+    zone2Min: round(minutes[2]),
+    zone3Min: round(minutes[3]),
     zone1Pct,
     zone2Pct,
     zone3Pct,
     totalMin,
-    isPolarized: zone1Pct >= 70 && zone2Pct <= 20,
+    untaggedMin: round(untaggedMin),
+    isPolarized: totalMin > 0 && zone1Pct >= 70 && zone2Pct <= 20,
   };
 }
 

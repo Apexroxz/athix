@@ -26,6 +26,16 @@ export function useRestTimer({ setClockMode, restSoundEnabledRef, audioCtxRef })
   const setRestPresetSec = useCallback((nextVal) => {
     setRestPresetSecState((prev) => {
       const resolved = typeof nextVal === 'function' ? nextVal(prev) : nextVal;
+      // null goes back to automatic: longer after big lifts, shorter after small ones.
+      if (resolved === null) {
+        try {
+          localStorage.removeItem('athix_rest_preset_custom');
+        } catch {
+          // ignore
+        }
+        setHasCustomRestPreset(false);
+        return prev;
+      }
       const num = Number(resolved);
       if (Number.isFinite(num) && num > 0) {
         try {

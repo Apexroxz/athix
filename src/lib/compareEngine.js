@@ -60,7 +60,7 @@ export function summarizeCompareExceptions(rows = []) {
   }
 
   const total = laterCount + musclesWorkedCount + sameDayCount + painCount + comebackCount;
-  if (total === 0) return deloadCount > 0 ? 'Recovery day — excluded from declines.' : null;
+  if (total === 0) return deloadCount > 0 ? 'Recovery day, so nothing counts as a drop.' : null;
 
   const parts = [];
   if (painCount > 0) parts.push(`${painCount} sore/pain`);
@@ -85,7 +85,7 @@ export function buildSmartNextTarget({
 } = {}) {
   if (!latestSession) return null;
   if (latestSession.status === 'deload') {
-    return 'Recovery day — keep loads light until your next build session.';
+    return 'Recovery day. Keep it light until your next hard one.';
   }
 
   const soreRow = rows.find(
@@ -103,8 +103,6 @@ export function buildSmartNextTarget({
     return null;
   }
 
-  const bumpLabel = weightUnit === 'lbs' ? '+5 lbs' : '+2.5 kg';
-
   const improvedLift = rows.find(
     (r) =>
       !r.skipped &&
@@ -117,14 +115,16 @@ export function buildSmartNextTarget({
     if (improvedLift.isHighRep) {
       return `Add 1–2 reps per set on ${nm} before bumping load.`;
     }
-    return `Keep the same clean form on ${nm}, or try ${bumpLabel} once all sets hit the top of your rep range.`;
+    const light = (improvedLift.bestSet?.weightKg || 0) < 20;
+    const step = weightUnit === 'lbs' ? (light ? '+2.5 lbs' : '+5 lbs') : light ? '+1 kg' : '+2.5 kg';
+    return `Keep the same clean form on ${nm}, or try ${step} once all sets hit the top of your rep range.`;
   }
 
   const prLift = rows.find(
     (r) => !r.skipped && r.isPr && ['weightlifting', 'hypertrophy'].includes(r.modality)
   );
   if (prLift) {
-    return `New best on ${shortNameFn(prLift.rawName || prLift.name)} — consolidate this weight next session.`;
+    return `New best on ${shortNameFn(prLift.rawName || prLift.name)}. Repeat it next time before you add more.`;
   }
 
   const calLevelUp = rows.find(
@@ -136,12 +136,12 @@ export function buildSmartNextTarget({
 
   const improvedRun = rows.find((r) => !r.skipped && r.isImproved && r.modality === 'running');
   if (improvedRun) {
-    return 'Pace moved forward — keep most runs easy to protect recovery.';
+    return 'You got faster. Keep most runs easy so you recover.';
   }
 
   const improvedBox = rows.find((r) => !r.skipped && r.isImproved && r.modality === 'boxing');
   if (improvedBox) {
-    return 'Sharp round output — hold quality and keep rest consistent next session.';
+    return 'Strong rounds. Keep the same rest next time.';
   }
 
   return null;

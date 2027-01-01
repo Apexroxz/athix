@@ -192,8 +192,13 @@ export function computeOverloadSuggestion(prevMatch, item, weightUnit = 'kg') {
   }
 
   const dispTop = weightUnit === 'lbs' ? Number((topKg * 2.20462).toFixed(1)) : Number(topKg.toFixed(1));
-  const bump = weightUnit === 'lbs' ? 5 : 2.5;
+  // A standard jump is over 10% on a light lift, so build reps first and then take a small step.
+  const isLight = topKg < 20;
+  const bump = weightUnit === 'lbs' ? (isLight ? 2.5 : 5) : isLight ? 1 : 2.5;
   if (allAtTop && allHitGoal) {
+    if (isLight && !(targetRepsMax > targetRepsMin) && minRepsHit < goalReps + 2) {
+      return `Try ${minRepsHit + 1} reps at ${dispTop} ${weightUnit}`;
+    }
     const nextW = Number((dispTop + bump).toFixed(1));
     return targetRepsMax && targetRepsMax > targetRepsMin
       ? `Try ${nextW} ${weightUnit} × ${targetRepsMin}`

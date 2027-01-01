@@ -218,7 +218,7 @@ test('5. Day 4 Bicep Curl (7 kg) does not compare against Day 1 Bicep Curl (10 k
   const cmpSame = buildSessionComparison(day4First, [day1, day4First], 'kg', 'km', 0, { compareScope: 'same_day' });
   assert.equal(cmpSame.rows[0].prevDate, null);
   assert.equal(cmpSame.rows[0].isDeclined, false);
-  assert.equal(cmpSame.rows[0].deltaText, 'Baseline');
+  assert.equal(cmpSame.rows[0].deltaText, 'First time');
 
   const cmpAll = buildSessionComparison(day4First, [day1, day4First], 'kg', 'km', 0, { compareScope: 'all_days' });
   assert.equal(cmpAll.rows[0].prevDate, '2026-12-20');

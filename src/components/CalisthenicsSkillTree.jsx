@@ -1,45 +1,22 @@
-import { useMemo, useState } from 'react';
-import { CaretDown, CaretRight } from '@phosphor-icons/react';
+import { useMemo } from 'react';
 import { computeSkillTreeProgress } from '../lib/calisthenicsTree.js';
 
 export default function CalisthenicsSkillTree({ allSessions }) {
-  const [open, setOpen] = useState(false);
   const trees = useMemo(() => computeSkillTreeProgress(allSessions), [allSessions]);
   const totalUnlocked = trees.reduce((sum, t) => sum + t.unlockedCount, 0);
   const totalNodes = trees.reduce((sum, t) => sum + t.totalCount, 0);
   if (totalUnlocked === 0) return null;
 
   return (
-    <div className="bento-card" style={{ marginBlockStart: '0.85rem', paddingBlock: '0.65rem' }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          width: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          background: 'transparent',
-          border: 0,
-          padding: '0.2rem 0',
-          color: 'inherit',
-          cursor: 'pointer',
-          fontWeight: 700,
-          fontSize: '0.98rem',
-        }}
-      >
-        <span>Skill Tree</span>
-        <span className="small muted num" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          {totalUnlocked}/{totalNodes} logged
-          {open ? <CaretDown size={15} weight="bold" aria-hidden="true" /> : <CaretRight size={15} weight="bold" aria-hidden="true" />}
-        </span>
-      </button>
-
-      {open && (
+    <details className="bento-card fold">
+      <summary>
+        <span className="fold-title">Skill tree</span>
+        <span className="fold-hint">{totalUnlocked} of {totalNodes}</span>
+      </summary>
+      <div className="fold-body">
         <div style={{ marginBlockStart: '0.65rem', display: 'grid', gap: '0.85rem' }}>
           {trees.map((tree) => {
-            const nodeW = 86;
+            const nodeW = 104;
             const gap = 22;
             const svgW = tree.nodes.length * nodeW + (tree.nodes.length - 1) * gap + 8;
             return (
@@ -104,7 +81,7 @@ export default function CalisthenicsSkillTree({ allSessions }) {
                             x={x + nodeW / 2}
                             y={node.bestText ? 25 : 32}
                             textAnchor="middle"
-                            fontSize="11"
+                            fontSize="13"
                             fontWeight="700"
                             fill="var(--text)"
                             style={{ fontFamily: 'var(--font-sans)' }}
@@ -116,7 +93,7 @@ export default function CalisthenicsSkillTree({ allSessions }) {
                               x={x + nodeW / 2}
                               y={41}
                               textAnchor="middle"
-                              fontSize="10"
+                              fontSize="12"
                               fontWeight="600"
                               fill="var(--signal)"
                               style={{ fontFamily: 'var(--font-sans)' }}
@@ -133,7 +110,7 @@ export default function CalisthenicsSkillTree({ allSessions }) {
             );
           })}
         </div>
-      )}
-    </div>
+      </div>
+    </details>
   );
 }

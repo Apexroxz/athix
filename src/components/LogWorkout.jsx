@@ -1,12 +1,14 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash, Check, SlidersHorizontal, Timer, Calendar, X, SpeakerHigh, SpeakerSlash, DotsThree, Calculator, Flame, Play, Camera } from '@phosphor-icons/react';
-import { CalendarDialog, ConsistencyStrip, formatFriendlyDate } from './MinimalCalendar.jsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CaretLeft, CaretRight, Check, Plus, SlidersHorizontal, X } from '@phosphor-icons/react';
+import { CalendarDialog, formatFriendlyDate } from './MinimalCalendar.jsx';
+import WeekSquares from './WeekSquares.jsx';
+import DaySheet from './DaySheet.jsx';
+import { getSportColor } from '../lib/shareCardModel.js';
 import PlateCalculatorDialog from './PlateCalculator.jsx';
-import { generateWarmupSets, getItemTrackingKey, getNextUnfinishedSetIndex, resolveActiveSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
+import { getItemTrackingKey, resolveActiveSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import {
   cancelUnfinishedWorkoutReminder,
   hideActiveSessionNotification,
-  scheduleUnfinishedWorkoutReminder,
 } from '../lib/notifications.js';
 import { compressImageFile } from '../lib/photoUtils.js';
 import { db, getSetting, rememberAliasMapping, rememberCustomExercises, saveNewProgramVersion, setSetting, toLocalDateString } from '../lib/db.js';
@@ -14,31 +16,27 @@ import { computeSessionSummary, getDisciplineMeta, getSuggestedNextDay } from '.
 import { classifyEnergySystem, computeSessionRpeLoad } from '../lib/sportsScience.js';
 import {
   convertDistanceFromKm,
-  convertDistanceToKm,
   convertWeightFromKg,
   convertWeightToKg,
   formatSecondsToTime,
   getModalityMeta,
-  parseTimeToSeconds,
-} from '../lib/modalities.js';
-import { parseCrossFitScore, parseRawSetsInput, parseWorkoutPlan } from '../lib/workoutParser.js';
+  parseDurationInput, plainDayTitle } from '../lib/modalities.js';
+import { parseCrossFitScore, parseWorkoutPlan } from '../lib/workoutParser.js';
 import { getExerciseSubstitutes, getFocusStarterLifts, getShortExerciseName, searchExerciseCatalog, resolveMovementName } from '../lib/exerciseCatalog.js';
-import { computeOverloadSuggestion } from '../lib/gymClassifier.js';
 import { playRestCompleteChime } from '../lib/restAudio.js';
 import {
   LIFTING_MODS,
   buildInitialLoggedItem,
   createInitialItemsForDay,
-  findLastDoneSetTimestamp,
   getExerciseTabLabel,
   getSortedCompletedSessions,
   hydrateItemsFromSession,
   isItemCompleted,
   isLiftingItem,
-  stampSetDoneState,
 } from '../lib/sessionModel.js';
-import NumericDraftInput from './NumericDraftInput.jsx';
-import ExerciseFocusCard from './ExerciseFocusCard.jsx';
+import { draftHasWork, selectLoggedItems } from '../lib/sessionSave.js';
+import ExerciseFocusCard, { findNextOpenExercise } from './ExerciseFocusCard.jsx';
+import Stepper from './Stepper.jsx';
 import BoxingCard from './BoxingCard.jsx';
 import CrossFitCard from './CrossFitCard.jsx';
 import RunningCard from './RunningCard.jsx';
@@ -95,6 +93,10 @@ export default function LogWorkout({
   weightUnit,
   distUnit,
   quickStartNonce = 0,
+  repeatTitle = '',
+  onQuickStarted,
+  startDayId = null,
+  onDayStarted,
   onActiveWorkoutChange,
   onEditSession,
   onCancelEdit,
@@ -135,8 +137,6 @@ export default function LogWorkout({
   const [showPhotos, setShowPhotos] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [expandedSetRows, setExpandedSetRows] = useState({});
-  const [openNoteRows, setOpenNoteRows] = useState({});
   const [noteSheetIndex, setNoteSheetIndex] = useState(null);
   const [actionSheetIndex, setActionSheetIndex] = useState(null);
   const [partialSavePrompt, setPartialSavePrompt] = useState(null);
@@ -212,8 +212,6 @@ export default function LogWorkout({
   const partialSaveDialogRef = useRef(null);
   const forTimeDialogRef = useRef(null);
   const [forTimePrompt, setForTimePrompt] = useState(null);
-  const todayDeckRef = useRef(null);
-  const [todayCardIdx, setTodayCardIdx] = useState(0);
   const [activeSetIndex, setActiveSetIndexState] = useState(0);
   const activeSetTrackerRef = useRef({ itemKey: null, setIndex: 0 });
   const setActiveSetIndex = useCallback(
@@ -243,7 +241,6 @@ export default function LogWorkout({
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
   const [saving, setSaving] = useState(false);
-  const [showTimerPresets, setShowTimerPresets] = useState(false);
   const exerciseRefs = useRef([]);
   const exerciseTabRefs = useRef([]);
   useEffect(() => {
@@ -262,7 +259,7 @@ export default function LogWorkout({
   const swapDialogRef = useRef(null);
 
   // In-progress draft detection + autosave (persisted across reloads/tab hides)
-  const { hasDraftEdits, setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef } = useDraftPersistence({
+  const { setHasDraftEdits, resumeDraftInfo, setResumeDraftInfo, draftSaveTimerRef, skipDraftSaveRef } = useDraftPersistence({
     editingSession,
     freestyleMode,
     selectedDay,
@@ -300,15 +297,35 @@ export default function LogWorkout({
     };
   }, [editingSession, freestyleMode, sessionStarted]);
 
+  // Every workout opens at the top, and a rest from another workout doesn't follow along.
+  const isLogging = Boolean(editingSession || freestyleMode || sessionStarted);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [isLogging]);
+
   useEffect(() => {
     if (quickStartNonce > 0) {
       setFreestyleMode(true);
       setSessionStartedAt(null); setLastActivityAt(null);
       setSessionStarted(true);
-      setExercisePicker({ mode: 'add' });
+      if (repeatTitle) {
+        setFreestyleTitle(repeatTitle);
+      } else {
+        setExercisePicker({ mode: 'add' });
+      }
       setSwapQuery('');
+      onQuickStarted?.();
     }
   }, [quickStartNonce]);
+
+  useEffect(() => {
+    if (!startDayId || !days.some((d) => d.id === startDayId)) return;
+    setSelectedDayId(startDayId);
+    setFreestyleMode(false);
+    setSessionStartedAt(null); setLastActivityAt(null);
+    setSessionStarted(true);
+    onDayStarted?.();
+  }, [startDayId, days]);
 
   useEffect(() => {
     if (editingSession) {
@@ -323,7 +340,6 @@ export default function LogWorkout({
       setShowPhotos(false);
       setItems(hydrateItemsFromSession(editingSession, weightUnit));
       setShowOptions(Boolean(editingSession.notes || editingSession.effortZone || editingSession.status !== 'completed'));
-      setExpandedSetRows({});
       setReopenedDoneRows({ 0: true });
       setFocusedIndex(0);
       return;
@@ -364,7 +380,6 @@ export default function LogWorkout({
           setLastActivityAt(null);
           setFocusedIndex(0);
         }
-        setExpandedSetRows({});
         setReopenedDoneRows({});
         return;
       }
@@ -403,7 +418,6 @@ export default function LogWorkout({
         setLastActivityAt(null);
         setFocusedIndex(0);
       }
-      setExpandedSetRows({});
       setReopenedDoneRows({});
     }
     loadDraftOrInit();
@@ -558,21 +572,8 @@ export default function LogWorkout({
       suggestedIdx > 0
         ? [...todayDays.slice(suggestedIdx), ...todayDays.slice(0, suggestedIdx)]
         : todayDays;
-    const safeIdx = Math.min(todayCardIdx, orderedDays.length - 1);
-
-    const scrollToCard = (idx) => {
-      setTodayCardIdx(idx);
-      const deck = todayDeckRef.current;
-      if (deck && deck.children[idx]) {
-        deck.children[idx].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
-      }
-    };
-
     const nextDay = orderedDays[0];
     const otherDays = orderedDays.slice(1);
-    const nextDayMods = Array.from(
-      new Set((nextDay.items || []).map((it) => getDisciplineMeta(it.itemModality || nextDay.modality).label))
-    );
     const now = new Date();
     const dow = (now.getDay() + 6) % 7;
     const weekStart = new Date(now);
@@ -581,28 +582,23 @@ export default function LogWorkout({
     weekEnd.setDate(weekStart.getDate() + 6);
     const weekStartStr = toLocalDateString(weekStart);
     const weekEndStr = toLocalDateString(weekEnd);
-    const lastWorkout = sortedPrevCompleted[0] || null;
-    const selectedDaySessions = selectedWeekDate
-      ? (allSessions || []).filter((s) => s.localDate === selectedWeekDate)
-      : [];
-    const showLastPrefix =
-      suggestedNext?.lastDayTitle &&
-      (orderedDays.length > 1 || suggestedNext.lastDayTitle !== nextDay.title);
+    const doneToday = (allSessions || []).filter((s) => s.status === 'completed' && s.localDate === localDate);
+    const begin = (day) => {
+      if (!resumeDraftInfo || resumeDraftInfo.dayId !== day.id) startRestTimer(0);
+      setSelectedDayId(day.id);
+      setFreestyleMode(false);
+      setSessionStartedAt(null); setLastActivityAt(null);
+      setSessionStarted(true);
+    };
 
     return (
-      <section aria-labelledby="start-session-heading" style={{ display: 'grid', gap: '1rem', maxWidth: '100%' }}>
+      <section aria-labelledby="start-session-heading" className="page">
         {resumeDraftInfo && (
-          <div className="bento-card" style={{ border: '2px solid var(--signal)', padding: '0.9rem' }} role="status">
-            <div className="field-label" style={{ color: 'var(--signal)', marginBlockEnd: '0.2rem' }}>
-              {resumeDraftInfo.isFromPreviousDay
-                ? `Unfinished workout · ${resumeDraftInfo.draftDate}`
-                : 'In-progress workout'}
-            </div>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
-              {formatDayTitleForDate(resumeDraftInfo.title, resumeDraftInfo.draftDate)}
-            </div>
-            <div className="small muted" style={{ marginBlockEnd: '0.65rem' }}>
-              {resumeDraftInfo.doneCount} / {resumeDraftInfo.totalCount} movements done
+          <div className="resume-card" role="status">
+            <div>
+              <span className="card-label">{resumeDraftInfo.isFromPreviousDay ? `Not finished, ${formatFriendlyDate(resumeDraftInfo.draftDate).replace(' · ', ', ')}` : 'Not finished yet'}</span>
+              <h3 className="plan-day-name">{plainDayTitle(resumeDraftInfo.title)}</h3>
+              <p>{resumeDraftInfo.doneCount} of {resumeDraftInfo.totalCount} exercises done</p>
             </div>
             <div className="btn-grid-2">
               <button
@@ -614,7 +610,19 @@ export default function LogWorkout({
                   if (snap.draftDate) {
                     setLocalDate(snap.draftDate);
                   }
-                  if (snap.isFreestyle) {
+                  // The plan changed since this workout started: finish it as a quick workout.
+                  const planDayGone = !snap.isFreestyle && !snap.dayId;
+                  if (planDayGone && savedDraft) {
+                    const freeKey = `draft-freestyle-${snap.draftDate}`;
+                    if (draftHasWork(await db.drafts.get(freeKey).catch(() => null))) {
+                      onNotify('Finish or discard your quick workout first, then resume this one.');
+                      return;
+                    }
+                    await db.drafts.put({ ...savedDraft, key: freeKey });
+                    await db.drafts.delete(snap.key);
+                    setFreestyleTitle(snap.title);
+                  }
+                  if (snap.isFreestyle || planDayGone) {
                     setFreestyleMode(true);
                   } else if (snap.dayId) {
                     setSelectedDayId(snap.dayId);
@@ -639,7 +647,7 @@ export default function LogWorkout({
               </button>
               <button
                 type="button"
-                className="btn btn-danger-ghost"
+                className="btn rest-more"
                 onClick={async () => {
                   const snapshot = resumeDraftInfo;
                   const savedDraft = await db.drafts.get(snapshot.key).catch(() => null);
@@ -647,7 +655,7 @@ export default function LogWorkout({
                   cancelUnfinishedWorkoutReminder();
                   startRestTimer(0);
                   setResumeDraftInfo(null);
-                  onNotify('Discarded draft.', savedDraft ? {
+                  onNotify('Workout thrown away.', savedDraft ? {
                     label: 'Undo',
                     onClick: async () => {
                       await db.drafts.put(savedDraft).catch(() => {});
@@ -662,92 +670,58 @@ export default function LogWorkout({
           </div>
         )}
 
-        <div className="bento-card hero-card">
-          <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span>
-              {showLastPrefix
-                ? `Next up · Last: ${stripWeekdayPrefix(suggestedNext.lastDayTitle)}`
-                : `Next up · ${activeProgram.name}`}
-            </span>
-            {nextDayMods.length > 1 && <span>{nextDayMods.join(' · ')}</span>}
-          </div>
-          <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem', overflowWrap: 'anywhere' }}>
-            {formatDayTitleForDate(nextDay.title, localDate)}
-          </h2>
-          <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
-            {(nextDay.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
-            {(nextDay.items || []).length > 4 ? ` +${nextDay.items.length - 4} more` : ''}
-          </p>
-          <button
-            type="button"
-            className={resumeDraftInfo ? 'btn' : 'btn btn-primary'}
-            style={{ width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            onClick={() => {
-              setSelectedDayId(nextDay.id);
-              setFreestyleMode(false);
-              setSessionStartedAt(null); setLastActivityAt(null);
-              setSessionStarted(true);
-            }}
-          >
-            <Play size={15} weight="fill" aria-hidden="true" />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${formatDayTitleForDate(nextDay.title, localDate)}`}
-            </span>
+        {resumeDraftInfo?.dayId === nextDay.id ? (
+          <h2 id="start-session-heading" className="visually-hidden">Today</h2>
+        ) : (
+        <>
+        <div>
+          <p className="page-sub">{doneToday.length > 0 ? 'Done for today. Next up' : 'Next up'}</p>
+          <h2 id="start-session-heading" className="page-title">{plainDayTitle(nextDay.title)}</h2>
+        </div>
+        <div className="bento-card next-day">
+          <ul className="plain-list">
+            {(nextDay.items || []).slice(0, 6).map((it, i) => (
+              <li key={it.id || i}>
+                <span><i className="sport-dot" style={{ background: getSportColor(it.itemModality || nextDay.modality) }} aria-hidden="true" />{getShortExerciseName(it.name)}</span>
+              </li>
+            ))}
+          </ul>
+          {(nextDay.items || []).length > 6 && <p className="muted">and {nextDay.items.length - 6} more</p>}
+          <button type="button" className={`btn btn-main ${resumeDraftInfo ? 'btn-soft' : 'btn-primary'}`} onClick={() => begin(nextDay)}>
+            Start workout
           </button>
         </div>
+        </>
+        )}
 
-        <div className="bento-card" style={{ padding: '0.85rem' }}>
-          {otherDays.length > 0 && (
-            <>
-              <div className="field-label" style={{ marginBlockEnd: '0.5rem' }}>
-                Choose another workout
-              </div>
-              <div style={{ display: 'grid', gap: '0.45rem', marginBlockEnd: '0.65rem' }}>
-                {otherDays.map((day) => {
-                  const lastHit = (allSessions || [])
-                    .filter((s) => s.status === 'completed' && (s.dayId === day.id || (s.dayTitle || '').toLowerCase() === (day.title || '').toLowerCase()))
-                    .sort((a, b) => (b.localDate || '').localeCompare(a.localDate || '') || (b.timestamp || 0) - (a.timestamp || 0))[0];
-                  const lastLabel = !lastHit
-                    ? 'Not logged yet'
-                    : lastHit.localDate === localDate
-                    ? 'Last: Today'
-                    : `Last: ${formatFriendlyDate(lastHit.localDate)}`;
-                  return (
-                    <button
-                      key={day.id}
-                      type="button"
-                      className="btn"
-                      style={{
-                        justifyContent: 'space-between',
-                        background: 'var(--bg)',
-                        gap: '0.5rem',
-                        textAlign: 'left',
-                      }}
-                      onClick={() => {
-                        setSelectedDayId(day.id);
-                        setFreestyleMode(false);
-                        setSessionStartedAt(null); setLastActivityAt(null);
-                        setSessionStarted(true);
-                      }}
-                    >
-                      <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-                          {stripWeekdayPrefix(day.title)}
-                        </span>
-                        <span className="small muted">
-                          {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'} · {lastLabel}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
+        <div>
+          <h3 className="section-title">This week</h3>
+          <WeekSquares startStr={weekStartStr} endStr={weekEndStr} sessions={allSessions} onSelect={setSelectedWeekDate} />
+        </div>
+        <DaySheet date={selectedWeekDate} sessions={allSessions} weightUnit={weightUnit} distUnit={distUnit} onClose={() => setSelectedWeekDate(null)} />
+
+        <div className="sheet-stack">
+          <h3 className="section-title">Something else today?</h3>
+          {otherDays.map((day) => {
+            const lastHit = (allSessions || [])
+              .filter((s) => s.status === 'completed' && (s.dayId === day.id || (s.dayTitle || '').toLowerCase() === (day.title || '').toLowerCase()))
+              .sort((a, b) => (b.localDate || '').localeCompare(a.localDate || ''))[0];
+            return (
+              <button key={day.id} type="button" className="exercise-list-row" onClick={() => begin(day)}>
+                <span>
+                  <span className="pick-name">{plainDayTitle(day.title)}</span>
+                  <span className="pick-hint">
+                    {(day.items || []).length} {(day.items || []).length === 1 ? 'exercise' : 'exercises'}
+                    {lastHit ? `, last done ${new Date(`${lastHit.localDate}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}
+                  </span>
+                </span>
+                <CaretRight size={20} weight="bold" aria-hidden="true" />
+              </button>
+            );
+          })}
           <button
             type="button"
-            className="btn"
-            style={{ width: '100%', background: 'var(--bg)' }}
+            className="exercise-list-row"
             onClick={() => {
               setFreestyleMode(true);
               setSessionStartedAt(null); setLastActivityAt(null);
@@ -756,77 +730,12 @@ export default function LogWorkout({
               setSwapQuery('');
             }}
           >
-            <Plus size={15} aria-hidden="true" />
-            Quick Workout
+            <span>
+              <span className="pick-name">Quick workout</span>
+              <span className="pick-hint">No plan, just log what you do</span>
+            </span>
+            <Plus size={20} weight="bold" aria-hidden="true" />
           </button>
-        </div>
-
-        {(() => {
-          const todayDone = (allSessions || [])
-            .filter((s) => s.status === 'completed' && s.localDate === localDate)
-            .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-          if (todayDone.length === 0) return null;
-          return (
-            <div className="bento-card" style={{ padding: '0.85rem' }}>
-              <div className="field-label" style={{ marginBlockEnd: '0.4rem' }}>
-                Done today · {todayDone.length} {todayDone.length === 1 ? 'session' : 'sessions'}
-              </div>
-              <div style={{ display: 'grid', gap: '0.3rem' }}>
-                {todayDone.map((s) => {
-                  const ts = s.startedAt || s.finishedAt || s.timestamp;
-                  const timeLabel = ts
-                    ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-                    : '';
-                  return (
-                    <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem' }}>
-                      <span style={{ fontWeight: 600 }}>{s.dayTitle}</span>
-                      <span className="small muted num">{timeLabel}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
-
-        <div className="bento-card" style={{ padding: '0.85rem' }}>
-          <div className="field-label" style={{ marginBlockEnd: '0.35rem' }}>This week</div>
-          <ConsistencyStrip
-            startStr={weekStartStr}
-            endStr={weekEndStr}
-            allSessions={allSessions}
-            selectedDate={selectedWeekDate}
-            onSelectDate={setSelectedWeekDate}
-          />
-          {selectedWeekDate && (
-            <div style={{ marginBlockStart: '0.65rem', padding: '0.6rem 0.75rem', borderRadius: '14px', background: 'var(--surface-subtle)' }}>
-              <div className="small" style={{ fontWeight: 700 }}>{formatFriendlyDate(selectedWeekDate)}</div>
-              {selectedDaySessions.length > 0 ? (
-                selectedDaySessions.map((s) => (
-                  <div key={s.id} className="small muted">
-                    {s.dayTitle} · {(s.items || []).slice(0, 3).map((it) => getShortExerciseName(it.name)).join(', ')}
-                  </div>
-                ))
-              ) : (
-                <div className="small muted">Rest day — no workout logged.</div>
-              )}
-            </div>
-          )}
-          {lastWorkout && (
-            <div style={{ marginBlockStart: '0.75rem', paddingBlockStart: '0.65rem', borderBlockStart: '1px solid var(--border)' }}>
-              <div className="field-label" style={{ marginBlockEnd: '0.2rem' }}>Last workout</div>
-              <div style={{ fontWeight: 700 }}>{lastWorkout.dayTitle} · {formatFriendlyDate(lastWorkout.localDate)}</div>
-              <div className="small muted">
-                {(lastWorkout.items || []).slice(0, 3).map((it) => getShortExerciseName(it.name)).join(' · ')}
-                {lastWorkout.metrics?.totalVolumeKg > 0
-                  ? ` · ${convertWeightFromKg(lastWorkout.metrics.totalVolumeKg, weightUnit).toLocaleString()} ${weightUnit}`
-                  : ''}
-                {lastWorkout.metrics?.totalDistanceKm > 0
-                  ? ` · ${convertDistanceFromKm(lastWorkout.metrics.totalDistanceKm, distUnit)} ${distUnit}`
-                  : ''}
-              </div>
-            </div>
-          )}
         </div>
       </section>
     );
@@ -838,7 +747,7 @@ export default function LogWorkout({
     ? `Edit: ${editingSession.dayTitle}`
     : freestyleMode
     ? freestyleTitle.trim() || 'Quick Workout'
-    : formatDayTitleForDate(selectedDay?.title, localDate);
+    : plainDayTitle(selectedDay?.title);
   const dayMeta = getModalityMeta(displayModality);
 
   function advanceFocusIfDone(nextItems, changedIdx) {
@@ -896,74 +805,26 @@ export default function LogWorkout({
       .join(', ');
   }
 
-  function applyQuickRaw(idx, rawValue) {
-    const target = items[idx];
-    const parsedSets = parseRawSetsInput(
-      rawValue,
-      weightUnit,
-      target.sets?.[0]?.weightKg || target.targetWeightKg || 0,
-      target.isBodyweight
-    );
-    if (parsedSets.length > 0) {
-      const now = Date.now();
-      const prevCompletedAt = findLastDoneSetTimestamp(items, idx, null);
-      const marked = parsedSets.map((s, sIdx) =>
-        stampSetDoneState(
-          {
-            ...s,
-            isWarmup: Boolean(target.sets?.[sIdx]?.isWarmup || target.isWarmup),
-          },
-          true,
-          { now, prevCompletedAt: sIdx === 0 ? prevCompletedAt : null }
-        )
-      );
-      updateItem(idx, { sets: marked, rawQuickInput: rawValue, touched: true });
-    } else {
-      updateItem(idx, { rawQuickInput: rawValue, touched: rawValue.trim().length > 0 });
+  /** What was logged so far, in a few words. Empty when nothing is logged yet. */
+  function describeLogged(item) {
+    const mod = item.itemModality || displayModality;
+    if (LIFTING_MODS.includes(mod)) {
+      const doneSets = (item.sets || []).filter((st) => st.done && !st.isWarmup);
+      return doneSets
+        .map((st) => (item.isBodyweight && !st.weightKg ? `${st.reps}` : `${convertWeightFromKg(st.weightKg || 0, weightUnit)}×${st.reps}`))
+        .join(', ');
     }
-  }
-
-  function toggleSetDone(idx, sIdx) {
-    const item = items[idx];
-    const targetSet = item.sets[sIdx];
-    const nowDone = !targetSet.done;
-    const prevCompletedAt = nowDone ? findLastDoneSetTimestamp(items, idx, sIdx) : null;
-    const nextSets = item.sets.map((s, k) =>
-      k === sIdx ? stampSetDoneState(s, nowDone, { now: Date.now(), prevCompletedAt }) : s
-    );
-    if (nowDone) {
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate(25);
-      }
-      startRestTimer(restPresetSec);
+    if (!item.completed) return '';
+    if (mod === 'crossfit') return item.scoreDisplay || item.scoreInput || 'Completed';
+    if (mod === 'boxing' || mod === 'hiit') {
+      const rounds = Number(item.roundsCompleted) || 0;
+      return rounds > 0 ? `${rounds} rounds of ${item.roundMin ?? 3} min` : '';
     }
-    updateItem(
-      idx,
-      {
-        sets: nextSets,
-        rawQuickInput: formatSetsToRaw(nextSets.filter((s) => s.done), item.isBodyweight),
-        touched: nextSets.some((s) => s.done) || item.touched,
-      },
-      nowDone
-    );
-  }
-
-  function adjustSetField(idx, sIdx, field, delta) {
-    const item = items[idx];
-    const nextSets = item.sets.map((s, k) => {
-      if (k !== sIdx) return s;
-      if (field === 'weight') {
-        const currentDisp = convertWeightFromKg(s.weightKg || 0, weightUnit);
-        const nextDisp = Math.max(0, Number((currentDisp + delta).toFixed(1)));
-        return { ...s, weightKg: convertWeightToKg(nextDisp, weightUnit), edited: true };
-      }
-      return { ...s, reps: Math.max(0, (Number(s.reps) || 0) + delta), edited: true };
-    });
-    updateItem(idx, {
-      sets: nextSets,
-      rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
-      touched: true,
-    });
+    if (mod === 'running' || mod === 'cardio') {
+      const time = item.durationInput || (item.durationSec > 0 ? formatSecondsToTime(Math.round(item.durationSec)) : '');
+      return [item.distanceKm > 0 ? `${convertDistanceFromKm(item.distanceKm, distUnit)} ${distUnit}` : '', time].filter(Boolean).join(' in ');
+    }
+    return item.durationMin > 0 ? `${item.durationMin} min` : '';
   }
 
   async function handlePickExercise(newName, applyMode) {
@@ -1001,11 +862,9 @@ export default function LogWorkout({
         ...(existing?.plannedTargets ? { plannedTargets: existing.plannedTargets } : {}),
         ...(existing?.name ? { swappedFrom: { canonicalId: existing.canonicalId ?? null, name: existing.name } } : {}),
         editOrigin: effectiveEditOrigin,
-        touched: true,
       };
       setItems((prev) => prev.map((it, i) => (i === targetIdx ? swappedLogged : it)));
       setHasDraftEdits(true);
-      setExpandedSetRows((p) => ({ ...p, [targetIdx]: false }));
 
       // Adaptive learning: remember user mapping when swapping a custom phrase to a DB movement
       if (existing?.name && existing.name.toLowerCase() !== resolved.canonicalName.toLowerCase() && resolved.matchedFromDb) {
@@ -1037,7 +896,7 @@ export default function LogWorkout({
         await db.programs.update(activeProgram.id, { days: updatedDays });
         onNotify(`Updated plan to ${resolved.canonicalName}.`);
       } else {
-        onNotify(`Swapped to ${resolved.canonicalName} for this session.`);
+        onNotify(`Swapped to ${resolved.canonicalName}.`);
       }
     } else if (exercisePicker.mode === 'add') {
       const templateItem = {
@@ -1056,7 +915,6 @@ export default function LogWorkout({
       const newLogged = {
         ...buildInitialLoggedItem(templateItem, fallbackMod, sortedPrevCompleted),
         editOrigin: effectiveEditOrigin,
-        touched: true,
       };
       const newIndex = items.length;
       setItems([...items, newLogged]);
@@ -1083,7 +941,7 @@ export default function LogWorkout({
         await db.programs.update(activeProgram.id, { days: updatedDays });
         onNotify(`Added ${resolved.canonicalName} to today & plan.`);
       } else {
-        onNotify(`Added ${resolved.canonicalName} for this session.`);
+        onNotify(`Added ${resolved.canonicalName}.`);
       }
     }
 
@@ -1094,7 +952,7 @@ export default function LogWorkout({
   async function handleSaveSession(forcePartial = false, finishTimingOverride = null) {
     const anyTouched = items.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
     if (!editingSession && !anyTouched) {
-      onNotify('Tap ✓ on a set or block (or enter numbers) before saving.');
+      onNotify('Nothing logged yet. Tap Done on a set first.');
       return;
     }
 
@@ -1117,19 +975,15 @@ export default function LogWorkout({
 
     setSaving(true);
     try {
-      const activeItems = editingSession
-        ? items
-        : items.filter((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
+      const activeItems = selectLoggedItems(items, displayModality, { editing: Boolean(editingSession) });
+      if (activeItems.length === 0) {
+        onNotify('Nothing logged yet. Tap Done on a set first.');
+        return;
+      }
 
       const preparedItems = activeItems.map((item, idx) => {
         const stampedItem = { ...item, orderIndex: idx };
-        if (isLiftingItem(stampedItem, displayModality)) {
-          const checkedSets = (stampedItem.sets || []).filter((s) => s.done);
-          const editedSets = (stampedItem.sets || []).filter((s) => s.edited);
-          const finalSets =
-            checkedSets.length > 0 ? checkedSets : editedSets.length > 0 ? editedSets : stampedItem.sets || [];
-          return { ...stampedItem, sets: finalSets };
-        }
+        if (isLiftingItem(stampedItem, displayModality)) return stampedItem;
         if (stampedItem.itemModality === 'crossfit') {
           const cf = parseCrossFitScore(stampedItem.scoreInput, stampedItem.wodFormat);
           return {
@@ -1140,7 +994,7 @@ export default function LogWorkout({
           };
         }
         if (stampedItem.itemModality === 'running' || stampedItem.itemModality === 'cardio') {
-          const secs = parseTimeToSeconds(stampedItem.durationInput);
+          const secs = parseDurationInput(stampedItem.durationInput);
           return {
             ...stampedItem,
             durationSec: secs ?? null,
@@ -1293,7 +1147,6 @@ export default function LogWorkout({
     }
     return Array.from(map.values());
   })();
-  const isHybridSession = activeDisciplines.length > 1;
   const weightStep = weightUnit === 'lbs' ? 5 : 2.5;
 
   function closeExercisePicker() {
@@ -1305,7 +1158,7 @@ export default function LogWorkout({
   }
 
   return (
-    <section aria-labelledby="today-heading" style={{ paddingBlockEnd: restSecondsLeft > 0 ? '6.5rem' : '2rem' }}>
+    <section aria-labelledby="today-heading" className="session-screen">
       {clockMode && (
         <div className="pinned-rest-bar" role="status" aria-live="polite">
           <span className="num" style={{ fontWeight: 700 }}>
@@ -1324,52 +1177,26 @@ export default function LogWorkout({
         </div>
       )}
 
-      {restSecondsLeft > 0 && (
-        <div
-          style={{
-            position: 'fixed',
-            left: '0.75rem',
-            right: '0.75rem',
-            bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
-            zIndex: 45,
-            maxWidth: '520px',
-            marginInline: 'auto',
-          }}
-        >
-          <div className="docked-rest-bar" role="status" aria-live="polite" style={{ position: 'static', boxShadow: '0 8px 24px rgba(14, 20, 36, 0.28)', marginBlockEnd: 0 }}>
-          <div>
-            <div className="small" style={{ color: '#C5CAD8', lineHeight: 1.1 }}>Rest</div>
-            <div className="num" style={{ fontSize: '1.75rem', lineHeight: 1 }}>{formatSecondsToTime(restSecondsLeft)}</div>
-          </div>
-          <div className="toolbar" style={{ gap: '0.5rem' }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: '#2A3248', color: '#FFFFFF' }}
-              onClick={() => startRestTimer(restSecondsLeft + 30)}
-            >
-              +30 s
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: '#F5C518', color: '#0E1424' }}
-              onClick={() => startRestTimer(0)}
-            >
-              Skip
-            </button>
-          </div>
-        </div>
-        </div>
-      )}
-
-      <div className="sheet-header" style={{ marginBlockEnd: '0.45rem', alignItems: 'center', gap: '0.5rem', flexWrap: 'nowrap' }}>
-        <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+      <div className="session-head">
+        {!editingSession && (
+          <button
+            type="button"
+            className="btn icon-btn"
+            aria-label="Back to Today"
+            onClick={() => {
+              setSessionStarted(false);
+              setFreestyleMode(false);
+            }}
+          >
+            <CaretLeft size={20} weight="bold" aria-hidden="true" />
+          </button>
+        )}
+        <div className="session-head-text">
           {!editingSession && editingQuickTitle ? (
             <input
               type="text"
               className="clean-input"
-              aria-label="Rename workout session"
+              aria-label="Workout name"
               value={freestyleMode ? freestyleTitle : (sessionTitleOverride || formatDayTitleForDate(selectedDay?.title || '', localDate))}
               autoFocus
               onChange={(e) => {
@@ -1380,64 +1207,24 @@ export default function LogWorkout({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === 'Escape') setEditingQuickTitle(false);
               }}
-              style={{ fontFamily: 'var(--font-display)', fontSize: '1.5rem', fontWeight: 700, padding: '0.25rem 0.5rem', maxWidth: '100%' }}
             />
           ) : (
-            <h2
-              id="today-heading"
-              onClick={() => {
-                if (!editingSession) setEditingQuickTitle(true);
-              }}
-              title={!editingSession ? 'Tap to rename session' : undefined}
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: '1.85rem',
-                fontWeight: 700,
-                lineHeight: 1.05,
-                letterSpacing: '-0.02em',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                cursor: !editingSession ? 'pointer' : 'default',
-              }}
-            >
-              {displayTitle}
-              {!editingSession ? ' ✎' : ''}
-            </h2>
+            <h2 id="today-heading">{displayTitle}</h2>
           )}
-          <p className="small muted num" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {!editingSession ? `${formatSecondsToTime(sessionElapsedSec)} · ` : ''}
+          <p className="num">
             {items.length > 0 ? `Exercise ${Math.min(focusedIndex + 1, items.length)} of ${items.length}` : dayMeta.label}
-            {isHybridSession ? ` · ${activeDisciplines.join(' · ')}` : ''}
-            {status === 'deload' ? ' · Light Day' : ''}
+            {!editingSession ? ` · ${formatSecondsToTime(sessionElapsedSec)}` : ''}
+            {status === 'deload' ? ' · Light day' : ''}
           </p>
         </div>
-
-        <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
-          {!editingSession && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ whiteSpace: 'nowrap' }}
-              onClick={() => {
-                setSessionStarted(false);
-                setFreestyleMode(false);
-              }}
-            >
-              ← Today
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-sm"
-            aria-label="Session tools, rest timer, and options"
-            style={{ background: 'var(--surface)', whiteSpace: 'nowrap' }}
-            onClick={() => setSessionMenuOpen(true)}
-          >
-            <SlidersHorizontal size={16} weight="bold" aria-hidden="true" />
-            <span>Timer &amp; Tools</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn icon-btn"
+          aria-label="Workout tools"
+          onClick={() => setSessionMenuOpen(true)}
+        >
+          <SlidersHorizontal size={20} weight="bold" aria-hidden="true" />
+        </button>
       </div>
 
       {editingSession && (
@@ -1459,7 +1246,7 @@ export default function LogWorkout({
       )}
 
       {idleFinishPrompt && (
-        <div className="bento-card" style={{ marginBlockEnd: '0.75rem', border: '1px solid var(--border-strong)', display: 'grid', gap: '0.5rem' }} role="alertdialog" aria-label="No recent activity">
+        <div className="bento-card" style={{ marginBlockEnd: '0.75rem', display: 'grid', gap: '0.5rem' }} role="alertdialog" aria-label="No recent activity">
           <strong style={{ fontSize: '0.95rem' }}>
             No activity for {idleFinishPrompt.idleMin} min
           </strong>
@@ -1534,10 +1321,6 @@ export default function LogWorkout({
             });
           }}
           onToggleList={() => setShowAllExercises((v) => !v)}
-          onOpenEdit={() => {
-            setShowAllExercises(false);
-            setActionSheetIndex(focusedIndex);
-          }}
         />
       )}
 
@@ -1546,6 +1329,7 @@ export default function LogWorkout({
           activeItem={items[focusedIndex]}
           focusedIndex={focusedIndex}
           items={items}
+          displayModality={displayModality}
           activeSetIndex={activeSetIndex}
           setActiveSetIndex={setActiveSetIndex}
           setFocusedIndex={setFocusedIndex}
@@ -1554,13 +1338,10 @@ export default function LogWorkout({
           startRestTimer={startRestTimer}
           setKeypadTarget={setKeypadTarget}
           setActionSheetIndex={setActionSheetIndex}
-          setSwapQuery={setSwapQuery}
-          setExercisePicker={setExercisePicker}
           weightUnit={weightUnit}
           weightStep={weightStep}
           restPresetSec={restPresetSec}
           hasCustomRestPreset={hasCustomRestPreset}
-          completedCount={completedCount}
           editingSession={editingSession}
           freestyleMode={freestyleMode}
           selectedDayTitle={selectedDay?.title}
@@ -1603,634 +1384,106 @@ export default function LogWorkout({
         </div>
       )}
 
-      {(showAllExercises || !items[focusedIndex] || !LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality)) && (
-        <>
-          {items.length > 0 && (
-            <div className="session-meter" aria-label={`Workout progress: ${completedCount} of ${items.length} movements completed`}>
-              <div className="meter-track" aria-hidden="true">
-                {items.map((it, mIdx) => (
-                  <div
-                    key={it.id || mIdx}
-                    className={`meter-seg ${isItemCompleted(it, displayModality) ? 'filled' : ''}`}
-                  />
-                ))}
-              </div>
-              <span className="meter-label">
-                {completedCount}/{items.length} · {Math.round((completedCount / items.length) * 100)}%
-              </span>
-            </div>
-          )}
-
-          <div className="row-list">
-        {items.map((item, idx) => {
-          if (!showAllExercises && idx !== focusedIndex) return null;
-          const mod = item.itemModality || displayModality;
-          const currDisc = getDisciplineMeta(mod);
-          const prevDisc = idx > 0 ? getDisciplineMeta(items[idx - 1].itemModality || displayModality) : null;
-          const showDisciplineHeader = isHybridSession && (idx === 0 || prevDisc?.key !== currDisc.key);
-          const prev = item.prevMatch;
-          const isLifting = LIFTING_MODS.includes(mod);
-          const isDone = isItemCompleted(item, displayModality);
-          const isCollapsedDone = isDone && !reopenedDoneRows[idx];
-          const isActive = idx === focusedIndex && !isCollapsedDone;
-          const isExpanded = !!expandedSetRows[idx];
-
-          const prevSummary = prev
-            ? prev.sets?.length
-              ? prev.sets
-                  .map((s) => `${item.isBodyweight ? '' : `${convertWeightFromKg(s.weightKg, weightUnit)}×`}${s.reps}`)
-                  .join(' · ')
-              : prev.scoreDisplay
-              ? prev.scoreDisplay
-              : prev.paceSecPerKm
-              ? `${convertDistanceFromKm(prev.distanceKm, distUnit)} ${distUnit} @ ${formatSecondsToTime(
-                  Math.round(prev.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1))
-                )}/${distUnit}`
-              : prev.roundsCompleted
-              ? `${prev.roundsCompleted} rds (${prev.durationMin}m)`
-              : `${prev.durationMin} min`
-            : 'First session';
-
-          const currentSummary = isLifting
-            ? (item.sets || [])
-                .filter((s) => s.done && !s.isWarmup)
-                .map((s) => `${item.isBodyweight ? '' : `${convertWeightFromKg(s.weightKg, weightUnit)}×`}${s.reps}`)
-                .join(' · ')
-            : mod === 'boxing' || mod === 'hiit'
-            ? `${item.roundsCompleted} rds · RPE ${item.rpe}`
-            : mod === 'crossfit'
-            ? `${item.scoreInput || 'Completed'} (${item.scaling || 'Rx'})`
-            : mod === 'running' || mod === 'cardio'
-            ? `${item.distanceKm != null ? `${convertDistanceFromKm(item.distanceKm, distUnit)} ${distUnit} · ` : ''}${item.durationInput}`
-            : `${item.durationMin} min`;
-
-          if (isCollapsedDone) {
+      {showAllExercises && (
+        <div className="exercise-list">
+          {items.map((item, idx) => {
+            const done = isItemCompleted(item, displayModality);
+            const setsLeft = (item.sets || []).filter((st) => !st.done).length;
             return (
-              <Fragment key={item.id || idx}>
-                {showDisciplineHeader && (
-                  <div className="discipline-divider">
-                    <span>{currDisc.label}</span>
-                  </div>
-                )}
-                <div
-                  ref={(el) => {
-                    exerciseRefs.current[idx] = el;
-                  }}
-                  tabIndex={-1}
-                  className="row-item is-done"
-                >
-                <div className="done-line">
-                  <div>
-                    <div className="done-title">
-                      <Check size={16} style={{ color: item.skipped ? 'var(--muted)' : 'var(--good)' }} aria-hidden="true" />
-                      <span>{getShortExerciseName(item.name)}</span>
-                    </div>
-                    <div className="done-meta num">{item.skipped ? 'Skipped' : (currentSummary || 'Completed')}</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={() => {
-                      setReopenedDoneRows((p) => ({ ...p, [idx]: true }));
-                      setFocusedIndex(idx);
-                    }}
-                  >
-                    Edit
-                  </button>
-                </div>
-              </div>
-              </Fragment>
-            );
-          }
-
-          // Hint only from plan targets or last session — never an invented weight/rep count.
-          const planHint = [
-            item.targetWeightKg != null ? `${convertWeightFromKg(item.targetWeightKg, weightUnit)}` : null,
-            item.targetReps != null ? `${item.targetReps}` : null,
-          ]
-            .filter((v) => v !== null)
-            .join('x');
-          const defaultQuickPlaceholder = prev?.sets?.length
-            ? prev.sets
-                .map((s) => (item.isBodyweight ? `${s.reps}` : `${convertWeightFromKg(s.weightKg || 0, weightUnit)}x${s.reps}`))
-                .join(', ')
-            : planHint;
-
-          return (
-            <Fragment key={item.id || idx}>
-              {showDisciplineHeader && (
-                <div className="discipline-divider">
-                  <span>{currDisc.label}</span>
-                </div>
-              )}
-              <div
-                ref={(el) => {
-                  exerciseRefs.current[idx] = el;
+              <button
+                key={item.id || idx}
+                type="button"
+                className={`exercise-list-row ${done && !item.skipped ? 'is-done' : ''}`}
+                onClick={() => {
+                  setShowAllExercises(false);
+                  setFocusedIndex(idx);
                 }}
-                tabIndex={-1}
-                className={`row-item ${isActive ? 'is-active' : ''}`}
-                onFocus={() => setFocusedIndex(idx)}
               >
-              <div className="row-main">
-                <div
-                  onClick={() => setFocusedIndex(idx)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <div className="movement-name">
-                    {getShortExerciseName(item.name)}
-                    {item.isPerSide && (
-                      <span className="small muted" style={{ fontWeight: 400 }}>
-                        {' '}
-                        (per side)
-                      </span>
-                    )}
-                    {item.isWarmup && (
-                      <span className="small muted" style={{ fontWeight: 400 }}>
-                        {' '}
-                        (Warm-up · excluded)
-                      </span>
-                    )}
-                    {item.supersetGroup && (
-                      <span
-                        className="small"
-                        style={{
-                          marginInlineStart: '0.4rem',
-                          fontSize: '0.68rem',
-                          fontWeight: 700,
-                          color: 'var(--accent)',
-                          border: '1px solid var(--accent)',
-                          borderRadius: '4px',
-                          padding: '0.02rem 0.32rem',
-                        }}
-                      >
-                        SS {item.supersetGroup}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="text-link"
-                      aria-label={`More actions for ${item.name}`}
-                      onClick={() => setActionSheetIndex(idx)}
-                      style={{ marginInlineStart: 'auto' }}
-                    >
-                      {item.note || item.setTag ? 'Options*' : 'Options'}
-                    </button>
-                  </div>
-                  <div className="movement-prev num">
-                    Last{prev?.prevDate ? ` (${prev.prevDate})` : ''}: {prevSummary}
-                    {isLifting && prev && (() => {
-                      const hint = computeOverloadSuggestion(prev, item, weightUnit);
-                      return hint ? (
-                        <span style={{ color: 'var(--good)', marginInlineStart: '0.5rem', fontWeight: 500 }}>
-                          · {hint}
-                        </span>
-                      ) : null;
-                    })()}
-                  </div>
-                  {isLifting && weightUnit === 'kg' && !item.isBodyweight && (() => {
-                    const maxKg = Math.max(0, ...(item.sets || []).map((s) => Number(s.weightKg) || 0));
-                    const isIsoOrDb = /\b(dumbbell|db|curl|lateral|raise|fly|pushdown|extension|kickback)\b/i.test(item.name || '');
-                    const suspicious = (isIsoOrDb && maxKg >= 80) || maxKg >= 180;
-                    return suspicious ? (
-                      <div className="sanity-warn">
-                        {maxKg.toFixed(0)} kg looks heavy for kg — did you mean lbs?
-                      </div>
-                    ) : null;
-                  })()}
-                  <div className="row-sub-actions">
-                    {isLifting && prev?.sets?.length > 0 && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-link"
-                          onClick={() => {
-                            const copied = formatSetsToRaw(prev.sets, item.isBodyweight);
-                            const now = Date.now();
-                            const prevCompletedAt = findLastDoneSetTimestamp(items, idx, null);
-                            updateItem(
-                              idx,
-                              {
-                                sets: prev.sets.map((s, sIdx) =>
-                                  stampSetDoneState(s, true, {
-                                    now,
-                                    prevCompletedAt: sIdx === 0 ? prevCompletedAt : null,
-                                  })
-                                ),
-                                rawQuickInput: copied,
-                                touched: true,
-                              },
-                              true
-                            );
-                            startRestTimer(restPresetSec);
-                          }}
-                        >
-                          Match last
-                        </button>
-                        {!item.isBodyweight && (
-                          <button
-                            type="button"
-                            className="text-link"
-                            onClick={() => {
-                              const stepKg = weightUnit === 'lbs' ? convertWeightToKg(5, 'lbs') : 2.5;
-                              const baseSets = item.sets?.length ? item.sets : prev.sets;
-                              const bumped = baseSets.map((s) => ({
-                                ...s,
-                                weightKg: Number(((s.weightKg || 0) + stepKg).toFixed(3)),
-                                done: false,
-                              }));
-                              updateItem(idx, {
-                                sets: bumped,
-                                rawQuickInput: formatSetsToRaw(bumped, false),
-                                touched: true,
-                              });
-                            }}
-                          >
-                            +{weightUnit === 'lbs' ? '5 lbs' : '2.5 kg'}
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  {isLifting && (
-                    <>
-                      <label htmlFor={`quick-raw-${idx}`} className="field-label" style={{ marginBlockStart: '0.35rem' }}>
-                        Quick entry (weight reps reps, e.g. 60 10 10)
-                      </label>
-                      <input
-                        id={`quick-raw-${idx}`}
-                        type="text"
-                        className="clean-input"
-                        value={item.rawQuickInput || ''}
-                        onChange={(e) => applyQuickRaw(idx, e.target.value)}
-                        placeholder={defaultQuickPlaceholder}
-                      />
-                    </>
-                  )}
-
-                  {!isLifting && (
-                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.45rem' }}>
-                      <div style={{ flex: 1 }}>
-                        {(mod === 'boxing' || mod === 'hiit') && (
-                          <BoxingCard
-                            item={item}
-                            idx={idx}
-                            mod={mod}
-                            updateItem={updateItem}
-                            setClockMode={setClockMode}
-                            clockMode={clockMode}
-                          />
-                        )}
-
-                        {mod === 'crossfit' && (
-                          <CrossFitCard
-                            item={item}
-                            idx={idx}
-                            updateItem={updateItem}
-                            setClockMode={setClockMode}
-                            clockMode={clockMode}
-                          />
-                        )}
-
-                        {(mod === 'running' || mod === 'cardio') && (
-                          <RunningCard
-                            item={item}
-                            idx={idx}
-                            mod={mod}
-                            distUnit={distUnit}
-                            updateItem={updateItem}
-                          />
-                        )}
-
-                        {mod === 'mobility' && (
-                          <div>
-                            <label htmlFor={`mob-${idx}`} className="field-label">
-                              Minutes
-                            </label>
-                            <NumericDraftInput
-                              id={`mob-${idx}`}
-                              inputMode="numeric"
-                              min={1}
-                              className="clean-input"
-                              value={item.durationMin ?? 15}
-                              onCommit={(val) => updateItem(idx, { durationMin: val, touched: true })}
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        className="check-btn"
-                        aria-pressed={Boolean(item.completed)}
-                        aria-label={`Mark ${item.name} done`}
-                        onClick={() => {
-                          const nextDone = !item.completed;
-                          if (
-                            nextDone &&
-                            mod === 'crossfit' &&
-                            (item.wodFormat || 'For Time') === 'For Time' &&
-                            !String(item.scoreInput || '').trim()
-                          ) {
-                            setForTimePrompt({ idx, name: item.name, timeStr: '' });
-                            return;
-                          }
-                          if (nextDone && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                            navigator.vibrate(25);
-                          }
-                          updateItem(idx, { completed: nextDone, touched: true }, nextDone);
-                        }}
-                      >
-                        <Check size={16} aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Optional compact per-exercise note, superset/drop-set tag, and 1-tap Effort (RPE/RIR) */}
-              {(openNoteRows[idx] || Boolean(item.note) || Boolean(item.setTag)) && (
-                <div
-                  style={{
-                    marginBlockStart: '0.6rem',
-                    paddingBlockStart: '0.55rem',
-                    borderBlockStart: '1px solid var(--border)',
-                    display: 'grid',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-                    {isLifting && (
-                      <>
-                        <span className="small muted">Effort:</span>
-                        {[
-                          { label: 'Easy', rpe: 7 },
-                          { label: 'Solid', rpe: 8 },
-                          { label: 'Hard', rpe: 9 },
-                          { label: 'Max', rpe: 10 },
-                        ].map((opt) => (
-                          <button
-                            key={opt.rpe}
-                            type="button"
-                            className={`seg-btn ${Number(item.rpe) === opt.rpe ? 'active' : ''}`}
-                            style={{ padding: '0.12rem 0.48rem', minBlockSize: '26px', fontSize: '0.72rem' }}
-                            onClick={() =>
-                              updateItem(idx, {
-                                rpe: Number(item.rpe) === opt.rpe ? null : opt.rpe,
-                                touched: true,
-                              })
-                            }
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                    <select
-                      aria-label={`Set tag for ${item.name}`}
-                      value={item.setTag || ''}
-                      onChange={(e) => updateItem(idx, { setTag: e.target.value, touched: true })}
-                      style={{ width: 'auto', minBlockSize: '28px', padding: '0.15rem 0.4rem', fontSize: '0.74rem' }}
-                    >
-                      <option value="">No tag</option>
-                      <option value="A1">A1</option>
-                      <option value="A2">A2</option>
-                      <option value="Drop set">Drop set</option>
-                      <option value="Rest-pause">Rest-pause</option>
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    className="clean-input"
-                    value={item.note || ''}
-                    onChange={(e) => updateItem(idx, { note: e.target.value, touched: true })}
-                    placeholder="Quick note (e.g. belt on, left shoulder tight, pause reps)..."
-                    style={{ fontSize: '0.84rem' }}
-                  />
-                </div>
-              )}
-
-              {/* Zero-keyboard hero set checkmarks + thumb steppers on active lifting exercise */}
-              {isLifting && (isActive || reopenedDoneRows[idx]) && !isExpanded && (
-                <div className="hero-sets">
-                  {(item.sets || []).map((s, sIdx) => {
-                    const dispW = convertWeightFromKg(s.weightKg || 0, weightUnit);
-                    return (
-                      <div key={sIdx} className={`set-pill-row ${s.done ? 'checked' : ''}`}>
-                        <span className="small muted num">
-                          {s.isWarmup ? 'W' : `#${sIdx + 1}`}
-                        </span>
-
-                        <button
-                          type="button"
-                          className="hero-num-btn"
-                          aria-label={`Edit set ${sIdx + 1} weight and reps`}
-                          onClick={() =>
-                            setKeypadTarget({
-                              idx,
-                              setIdx: sIdx,
-                              weightDisplay: String(dispW),
-                              reps: String(s.reps ?? 8),
-                              isBodyweight: Boolean(item.isBodyweight),
-                            })
-                          }
-                        >
-                          {item.isBodyweight ? `${s.reps} reps` : `${dispW} ${weightUnit} × ${s.reps}`}
-                        </button>
-
-                        <div className="stepper-group">
-                          {!item.isBodyweight && (
-                            <>
-                              <button
-                                type="button"
-                                className="step-btn"
-                                aria-label={`Decrease set ${sIdx + 1} weight by ${weightStep} ${weightUnit}`}
-                                onClick={() => adjustSetField(idx, sIdx, 'weight', -weightStep)}
-                              >
-                                -{weightStep}
-                              </button>
-                              <button
-                                type="button"
-                                className="step-btn"
-                                aria-label={`Increase set ${sIdx + 1} weight by ${weightStep} ${weightUnit}`}
-                                onClick={() => adjustSetField(idx, sIdx, 'weight', weightStep)}
-                              >
-                                +{weightStep}
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            className="step-btn"
-                            aria-label={`Decrease set ${sIdx + 1} reps`}
-                            onClick={() => adjustSetField(idx, sIdx, 'reps', -1)}
-                          >
-                            -1r
-                          </button>
-                          <button
-                            type="button"
-                            className="step-btn"
-                            aria-label={`Increase set ${sIdx + 1} reps`}
-                            onClick={() => adjustSetField(idx, sIdx, 'reps', 1)}
-                          >
-                            +1r
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="check-btn"
-                          aria-pressed={Boolean(s.done)}
-                          aria-label={`Complete set ${sIdx + 1} of ${item.name}`}
-                          onClick={() => toggleSetDone(idx, sIdx)}
-                        >
-                          <Check size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  })}
-
-                  <div>
-                    <button
-                      type="button"
-                      className="text-link"
-                      onClick={() => {
-                        const last = item.sets[item.sets.length - 1] || { weightKg: 0, reps: 8 };
-                        const nextSets = [...item.sets, { ...last, done: false }];
-                        updateItem(idx, { sets: nextSets });
-                      }}
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                      Add set
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {isLifting && isExpanded && (
-                <div className="expanded-sets">
-                  {(item.sets || []).map((s, sIdx) => (
-                    <div key={sIdx} className="set-grid">
-                      <span className="small muted num">#{sIdx + 1}</span>
-                      <NumericDraftInput
-                        inputMode="decimal"
-                        step="0.5"
-                        min={0}
-                        className="num"
-                        value={convertWeightFromKg(s.weightKg || 0, weightUnit)}
-                        onCommit={(val) => {
-                          const kg = convertWeightToKg(val, weightUnit);
-                          const now = Date.now();
-                          const prevCompletedAt = !item.sets[sIdx]?.done
-                            ? findLastDoneSetTimestamp(items, idx, sIdx)
-                            : null;
-                          const nextSets = item.sets.map((st, k) =>
-                            k === sIdx
-                              ? st.done
-                                ? { ...st, weightKg: kg, edited: true, done: true }
-                                : stampSetDoneState({ ...st, weightKg: kg, edited: true }, true, {
-                                    now,
-                                    prevCompletedAt,
-                                  })
-                              : st
-                          );
-                          updateItem(idx, {
-                            sets: nextSets,
-                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
-                            touched: true,
-                          });
-                        }}
-                        aria-label={`Set ${sIdx + 1} weight in ${weightUnit}`}
-                      />
-                      <NumericDraftInput
-                        inputMode="numeric"
-                        min={0}
-                        className="num"
-                        value={s.reps}
-                        onCommit={(reps) => {
-                          const now = Date.now();
-                          const prevCompletedAt = !item.sets[sIdx]?.done
-                            ? findLastDoneSetTimestamp(items, idx, sIdx)
-                            : null;
-                          const nextSets = item.sets.map((st, k) =>
-                            k === sIdx
-                              ? st.done
-                                ? { ...st, reps, edited: true, done: true }
-                                : stampSetDoneState({ ...st, reps, edited: true }, true, {
-                                    now,
-                                    prevCompletedAt,
-                                  })
-                              : st
-                          );
-                          updateItem(idx, {
-                            sets: nextSets,
-                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
-                            touched: true,
-                          });
-                        }}
-                        aria-label={`Set ${sIdx + 1} reps`}
-                      />
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${s.isWarmup ? 'btn-primary' : 'btn-ghost'}`}
-                        title="Mark set as warm-up (excluded from volume & PRs)"
-                        aria-label={`Toggle warm-up for set ${sIdx + 1}`}
-                        aria-pressed={!!s.isWarmup}
-                        onClick={() => {
-                          const nextSets = item.sets.map((st, k) =>
-                            k === sIdx ? { ...st, isWarmup: !st.isWarmup } : st
-                          );
-                          updateItem(idx, { sets: nextSets, touched: true });
-                        }}
-                      >
-                        W
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label={`Remove set ${sIdx + 1}`}
-                        onClick={() => {
-                          const nextSets = item.sets.filter((_, k) => k !== sIdx);
-                          updateItem(idx, {
-                            sets: nextSets,
-                            rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
-                            touched: true,
-                          });
-                        }}
-                      >
-                        <Trash size={14} weight="bold" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                  <div>
-                    <button
-                      type="button"
-                      className="text-link"
-                      onClick={() => {
-                        const last = item.sets[item.sets.length - 1] || { weightKg: 0, reps: 8 };
-                        const nextSets = [...item.sets, { ...last, done: false }];
-                        updateItem(idx, {
-                          sets: nextSets,
-                          rawQuickInput: formatSetsToRaw(nextSets, item.isBodyweight),
-                          touched: true,
-                        });
-                      }}
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                      Add set
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-            </Fragment>
-          );
-        })}
-          </div>
-        </>
+                <span>
+                  <span className="pick-name">{getShortExerciseName(item.name)}</span>
+                  <span className="pick-hint num">
+                    {item.skipped
+                      ? 'Skipped'
+                      : describeLogged(item)
+                      || (setsLeft > 0 ? `${setsLeft} ${setsLeft === 1 ? 'set' : 'sets'} to do` : 'To do')}
+                  </span>
+                </span>
+                {done && !item.skipped && <Check size={20} weight="bold" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
       )}
+
+      {!showAllExercises && items[focusedIndex] && !LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality) && (() => {
+        const item = items[focusedIndex];
+        const idx = focusedIndex;
+        const mod = item.itemModality || displayModality;
+        const nextIdx = findNextOpenExercise(items, idx, displayModality);
+        const last = item.prevMatch ? describeLogged({ ...item.prevMatch, itemModality: mod, completed: true }) : '';
+        const markDone = () => {
+          if (item.completed || item.skipped) {
+            if (nextIdx !== -1) setFocusedIndex(nextIdx);
+            else handleSaveSession(false);
+            return;
+          }
+          if (mod === 'crossfit' && !String(item.scoreInput || '').trim() && (item.wodFormat || 'For Time') === 'For Time') {
+            setForTimePrompt({ idx, name: item.name, timeStr: '' });
+            return;
+          }
+          triggerHaptic('setDone');
+          updateItem(idx, { completed: true, touched: true }, true);
+        };
+        return (
+          <div className="focus-card">
+            <div>
+              <div className="focus-head">
+                <h3 className="focus-name">{getShortExerciseName(item.name)}</h3>
+                <button
+                  type="button"
+                  className="btn btn-sm focus-options"
+                  aria-label={`Exercise options for ${item.name}`}
+                  onClick={() => setActionSheetIndex(idx)}
+                >
+                  Options
+                </button>
+              </div>
+              <p className="focus-sub">{item.skipped ? 'Skipped' : last ? `Last time ${last}` : 'First time'}</p>
+            </div>
+            {!item.skipped && (mod === 'boxing' || mod === 'hiit') && (
+              <BoxingCard item={item} idx={idx} mod={mod} updateItem={updateItem} setClockMode={setClockMode} clockMode={clockMode} />
+            )}
+            {!item.skipped && mod === 'crossfit' && (
+              <CrossFitCard item={item} idx={idx} updateItem={updateItem} setClockMode={setClockMode} clockMode={clockMode} />
+            )}
+            {!item.skipped && (mod === 'running' || mod === 'cardio') && (
+              <RunningCard item={item} idx={idx} mod={mod} distUnit={distUnit} updateItem={updateItem} />
+            )}
+            {!item.skipped && mod === 'mobility' && (
+              <Stepper
+                label="Minutes"
+                value={item.durationMin ?? 15}
+                minusLabel="Decrease minutes"
+                plusLabel="Increase minutes"
+                onMinus={() => updateItem(idx, { durationMin: Math.max(1, (Number(item.durationMin) || 15) - 5), touched: true })}
+                onPlus={() => updateItem(idx, { durationMin: (Number(item.durationMin) || 15) + 5, touched: true })}
+              />
+            )}
+            {item.completed && !item.skipped && (
+              <button type="button" className="text-link fill-link" onClick={() => updateItem(idx, { completed: false })}>
+                This is done. Mark as not done
+              </button>
+            )}
+            <button type="button" className="btn btn-primary btn-main" onClick={markDone}>
+              {!item.completed && !item.skipped
+                ? 'Done'
+                : nextIdx !== -1
+                ? `Next: ${getShortExerciseName(items[nextIdx].name)}`
+                : editingSession ? 'Save changes' : 'Finish workout'}
+            </button>
+          </div>
+        );
+      })()}
 
       <div className="toolbar" style={{ marginBlockStart: '0.75rem', justifyContent: 'space-between' }}>
         <button
@@ -2273,32 +1526,27 @@ export default function LogWorkout({
         )}
       </div>
 
-      {/* Clean Bottom Save Bar (no overlap on active inputs, no duplicate timer) */}
-      <div className="sticky-save-bar">
-        <div className="small num muted" style={{ whiteSpace: 'nowrap' }}>
-          {completedCount} / {items.length} done
-        </div>
-
-        <div className="toolbar" style={{ gap: '0.65rem', flexWrap: 'nowrap' }}>
-          {editingSession ? (
-            <button type="button" className="text-link" onClick={onCancelEdit}>
-              Cancel
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={`btn ${items.length > 0 && completedCount >= items.length ? 'btn-primary' : ''}`}
-            disabled={saving || items.length === 0}
-            onClick={() => handleSaveSession(false)}
-          >
-            <Check size={16} aria-hidden="true" />
-            {saving
-              ? 'Saving…'
-              : editingSession
-              ? 'Update & Compare'
-              : completedCount === 0
-              ? 'Finish workout'
-              : 'Save & Compare'}
+      {/* Rest and Finish share one dock, so neither can cover the other. */}
+      <div className="session-dock">
+        {restSecondsLeft > 0 && (
+          <div className="rest-card" role="timer" aria-label="Rest">
+            <div>
+              <div className="rest-label">Rest</div>
+              <div className="rest-time num">{formatSecondsToTime(restSecondsLeft)}</div>
+            </div>
+            <div className="rest-actions">
+              <button type="button" className="btn rest-more" onClick={() => startRestTimer(restSecondsLeft + 30)}>+30 s</button>
+              <button type="button" className="btn rest-skip" onClick={() => startRestTimer(0)}>Skip</button>
+            </div>
+          </div>
+        )}
+        <div className="dock-row">
+          <span className="num">{completedCount} of {items.length} done</span>
+          {editingSession && (
+            <button type="button" className="btn btn-ghost" onClick={onCancelEdit}>Cancel</button>
+          )}
+          <button type="button" className="btn" disabled={saving || items.length === 0} onClick={() => handleSaveSession(false)}>
+            {saving ? 'Saving…' : editingSession ? 'Save changes' : 'Finish workout'}
           </button>
         </div>
       </div>
@@ -2346,18 +1594,8 @@ export default function LogWorkout({
         dialogRef={sessionMenuRef}
         setOpen={setSessionMenuOpen}
         editingSession={editingSession}
-        onExitToToday={() => {
-          setSessionMenuOpen(false);
-          setSessionStarted(false);
-          setFreestyleMode(false);
-          cancelUnfinishedWorkoutReminder();
-        }}
-        days={days}
-        selectedDay={selectedDay}
-        freestyleMode={freestyleMode}
-        setFreestyleMode={setFreestyleMode}
-        setSelectedDayId={setSelectedDayId}
         restPresetSec={restPresetSec}
+        hasCustomRestPreset={hasCustomRestPreset}
         setRestPresetSec={setRestPresetSec}
         startRestTimer={startRestTimer}
         setClockMode={setClockMode}
@@ -2370,7 +1608,36 @@ export default function LogWorkout({
         formatFriendlyDate={formatFriendlyDate}
         restSoundEnabled={restSoundEnabled}
         setRestSoundEnabled={setRestSoundEnabled}
+        onScaleDeload={() => {
+          const prevItems = items;
+          const step = weightUnit === 'lbs' ? 5 : 2.5;
+          let scaledCount = 0;
+          const nextItems = items.map((it) => {
+            if (!it || it.skipped || it.isBodyweight) return it;
+            const mod = String(it.itemModality || displayModality || '').toLowerCase();
+            if (!LIFTING_MODS.includes(mod)) return it;
+            const nextSets = (it.sets || []).map((s) => {
+              if (!s || s.done || s.isWarmup || s.setType === 'warmup' || !(Number(s.weightKg) > 0)) return s;
+              const disp = convertWeightFromKg(Number(s.weightKg), weightUnit);
+              const scaledDisp = Math.max(step, Math.round((disp * 0.8) / step) * step);
+              scaledCount += 1;
+              return { ...s, weightKg: convertWeightToKg(scaledDisp, weightUnit), edited: true };
+            });
+            return { ...it, sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, it.isBodyweight), touched: true };
+          });
+          if (scaledCount === 0) {
+            onNotify('No weighted sets left to make lighter.');
+            return;
+          }
+          setItems(nextItems);
+          setHasDraftEdits(true);
+          onNotify(`${scaledCount} ${scaledCount === 1 ? 'set' : 'sets'} made about 20% lighter.`, {
+            label: 'Undo',
+            onClick: () => setItems(prevItems),
+          });
+        }}
         setSetting={setSetting}
+        onRename={() => setEditingQuickTitle(true)}
         playRestCompleteChime={playRestCompleteChime}
         audioCtxRef={audioCtxRef}
         status={status}
@@ -2409,34 +1676,6 @@ export default function LogWorkout({
         freestyleMode={freestyleMode}
         selectedDayTitle={selectedDay?.title}
         onNotify={onNotify}
-        onScaleDeload={() => {
-          const prevItems = items;
-          const step = weightUnit === 'lbs' ? 5 : 2.5;
-          let scaledCount = 0;
-          const nextItems = items.map((it) => {
-            if (!it || it.skipped || it.isBodyweight) return it;
-            const mod = String(it.itemModality || displayModality || '').toLowerCase();
-            if (!['lifting', 'powerlifting', 'bodybuilding', 'weightlifting'].includes(mod)) return it;
-            const nextSets = (it.sets || []).map((s) => {
-              if (!s || s.done || s.isWarmup || s.setType === 'warmup' || !(Number(s.weightKg) > 0)) return s;
-              const disp = convertWeightFromKg(Number(s.weightKg), weightUnit);
-              const scaledDisp = Math.max(step, Math.round((disp * 0.8) / step) * step);
-              scaledCount += 1;
-              return { ...s, weightKg: convertWeightToKg(scaledDisp, weightUnit), edited: true };
-            });
-            return { ...it, sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, it.isBodyweight), touched: true };
-          });
-          if (scaledCount === 0) {
-            onNotify('No remaining weighted sets to scale.');
-            return;
-          }
-          setItems(nextItems);
-          setHasDraftEdits(true);
-          onNotify(`Scaled ${scaledCount} remaining set(s) down ~20% for deload.`, {
-            label: 'Undo',
-            onClick: () => setItems(prevItems),
-          });
-        }}
       />
 
       <ActionSheetDialog
@@ -2446,8 +1685,7 @@ export default function LogWorkout({
         items={items}
         setItems={setItems}
         displayModality={displayModality}
-        expandedSetRows={expandedSetRows}
-        setExpandedSetRows={setExpandedSetRows}
+        formatSetsToRaw={formatSetsToRaw}
         setNoteSheetIndex={setNoteSheetIndex}
         setPlateCalcWeight={setPlateCalcWeight}
         updateItem={updateItem}

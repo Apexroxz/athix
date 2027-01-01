@@ -1,19 +1,22 @@
 import { getShortExerciseName } from './exerciseCatalog.js';
-import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime } from './modalities.js';
+import { convertDistanceFromKm, convertWeightFromKg, formatSecondsToTime, plainDayTitle } from './modalities.js';
 import { toLocalDateString } from './db.js';
+import { formatBestSet, isHoldItem, workingSets } from './progress.js';
 
 export const SPORT_COLORS = {
-  lifting: '#3b6bff',
-  powerlifting: '#3b6bff',
-  bodybuilding: '#3b6bff',
-  weightlifting: '#3b6bff',
-  calisthenics: '#9b72ff',
-  boxing: '#ef4444',
-  running: '#22c55e',
-  cardio: '#22c55e',
-  crossfit: '#f59e0b',
-  mobility: '#14b8a6',
-  default: '#3b6bff',
+  lifting: '#2F5BFF',
+  powerlifting: '#2F5BFF',
+  bodybuilding: '#2F5BFF',
+  weightlifting: '#2F5BFF',
+  calisthenics: '#2F5BFF',
+  hypertrophy: '#2F5BFF',
+  boxing: '#C9252D',
+  hiit: '#C9252D',
+  running: '#157A4B',
+  cardio: '#157A4B',
+  crossfit: '#F5C518',
+  mobility: '#545B6E',
+  default: '#2F5BFF',
 };
 
 export function getSportColor(modality = '') {
@@ -96,13 +99,15 @@ function summarizeSessionBySport(session) {
   let boxingRounds = 0;
   let caliReps = 0;
   let caliHoldSec = 0;
+  let wodScore = null;
   const mods = new Set();
 
   for (const item of session?.items || []) {
     if (!item || item.skipped) continue;
     const mod = getEffectiveModality(item, session.modality);
-    const sets = (item.sets || []).filter((s) => s && s.done && !s.isWarmup && s.setType !== 'warmup');
-    const hasRound = Number(item.rounds) > 0;
+    const sets = workingSets(item);
+    const rounds = Number(item.roundsCompleted ?? item.rounds) || 0;
+    const hasRound = rounds > 0;
     const hasRun = Number(item.distanceKm) > 0 || Number(item.durationSec) > 0;
 
     if (mod === 'running' || mod === 'cardio') {
@@ -114,8 +119,14 @@ function summarizeSessionBySport(session) {
       continue;
     }
 
-    if (mod === 'boxing') {
-      const r = hasRound ? Number(item.rounds) : sets.length;
+    if (mod === 'crossfit' && item.scoreDisplay) {
+      mods.add('crossfit');
+      if (!wodScore) wodScore = item.scoreDisplay;
+      continue;
+    }
+
+    if (mod === 'boxing' || mod === 'hiit') {
+      const r = hasRound ? rounds : sets.length;
       if (r > 0) {
         mods.add('boxing');
         boxingRounds += r;
@@ -123,10 +134,16 @@ function summarizeSessionBySport(session) {
       continue;
     }
 
-    if (mod === 'calisthenics') {
+    const bodyweightOnly = sets.length > 0 && (isHoldItem(item) || item.isBodyweight) && sets.every((s) => !Number(s.weightKg));
+    if (mod === 'calisthenics' || bodyweightOnly) {
       let itemReps = 0;
       let itemHold = 0;
+      const hold = isHoldItem(item);
       for (const s of sets) {
+        if (hold) {
+          itemHold += Number(s.holdSec) > 0 ? Number(s.holdSec) : Number(s.reps) || 0;
+          continue;
+        }
         itemReps += Number(s.reps) > 0 ? Number(s.reps) : 0;
         itemHold += Number(s.holdSec) > 0 ? Number(s.holdSec) : 0;
       }
@@ -148,7 +165,7 @@ function summarizeSessionBySport(session) {
       }
     } else if (hasRound) {
       mods.add('crossfit');
-      boxingRounds += Number(item.rounds);
+      boxingRounds += rounds;
     }
   }
 
@@ -160,12 +177,14 @@ function summarizeSessionBySport(session) {
     boxingRounds,
     caliReps,
     caliHoldSec,
+    wodScore,
     mods: [...mods],
   };
 }
 
 function buildHeroLine(stats, distUnit = 'km') {
   const parts = [];
+  if (stats.wodScore) parts.push(`Score ${stats.wodScore}`);
   if (stats.liftingSets > 0) {
     parts.push(`${stats.liftingSets} ${stats.liftingSets === 1 ? 'set' : 'sets'}`);
   }
@@ -192,6 +211,7 @@ function buildHeroLine(stats, distUnit = 'km') {
   if (parts.length === 1 && stats.mods.length === 1 && stats.mods[0] === 'running') {
     return parts[0];
   }
+  if (stats.wodScore && parts.length === 1) return parts[0];
   if (parts.length === 1) return `${parts[0]}. Showed up.`;
   return `${parts.slice(0, 2).join(' · ')}.`;
 }
@@ -206,52 +226,36 @@ function getBestSetLabel(item, sessionModality, weightUnit = 'kg', distUnit = 'k
     if (t > 0) bits.push(formatSecondsToTime(t));
     return bits.join(' · ') || null;
   }
-  if (mod === 'boxing') {
-    const r = Number(item.rounds) || (item.sets || []).filter((s) => s?.done).length;
+  if (mod === 'crossfit' && item.scoreDisplay) {
+    return `${item.scoreDisplay}${item.scaling === 'Scaled' ? ' scaled' : ''}`;
+  }
+  if (mod === 'boxing' || mod === 'hiit') {
+    const r = Number(item.roundsCompleted ?? item.rounds) || workingSets(item).length;
     if (r <= 0) return null;
-    const dur = Number(item.roundDurationSec) > 0 ? ` · ${formatSecondsToTime(item.roundDurationSec)}` : '';
-    return `${r} ${r === 1 ? 'rd' : 'rds'}${dur}`;
+    const roundSec = Number(item.roundDurationSec) || (Number(item.roundMin) || 0) * 60;
+    return `${r} ${r === 1 ? 'rd' : 'rds'}${roundSec > 0 ? ` · ${formatSecondsToTime(roundSec)}` : ''}`;
   }
+  if (mod === 'mobility') return Number(item.durationMin) > 0 ? `${item.durationMin} min` : null;
+  return formatBestSet(item, weightUnit);
+}
 
-  const sets = (item.sets || []).filter((s) => s && s.done && !s.isWarmup && s.setType !== 'warmup');
-  if (!sets.length) return null;
-
-  if (mod === 'calisthenics') {
-    let bestHold = 0;
-    let bestReps = 0;
-    let bestW = 0;
-    for (const s of sets) {
-      if ((Number(s.holdSec) || 0) > bestHold) bestHold = Number(s.holdSec);
-      if ((Number(s.reps) || 0) > bestReps) {
-        bestReps = Number(s.reps);
-        bestW = Number(s.weightKg) || 0;
-      }
-    }
-    if (bestHold > 0) return `${formatSecondsToTime(bestHold)} hold`;
-    if (bestReps > 0) {
-      if (bestW > 0) return `+${convertWeightFromKg(bestW, weightUnit)} ${weightUnit} × ${bestReps}`;
-      return `${bestReps} reps`;
-    }
-    return null;
+/** The one big number on the card, with its unit. */
+function buildHero(stats, distUnit) {
+  const n = (v) => Number(v.toFixed(2));
+  if (stats.wodScore) return { value: String(stats.wodScore), unit: 'score' };
+  const only = stats.mods.length === 1 ? stats.mods[0] : null;
+  if (stats.runDistKm > 0 && (only === 'running' || stats.liftingSets === 0)) {
+    const pace = formatPace(stats.runDistKm, stats.runDurSec, distUnit);
+    return { value: `${n(convertDistanceFromKm(stats.runDistKm, distUnit))}`, unit: pace && only ? `${distUnit} at ${pace}` : distUnit };
   }
-
-  let best = null;
-  let bestScore = -1;
-  for (const s of sets) {
-    const w = Number(s.weightKg) || 0;
-    const r = Number(s.reps) || 0;
-    if (w <= 0 && r <= 0) continue;
-    const score = w > 0 ? w * (1 + Math.min(r, 12) / 30) : r;
-    if (score > bestScore) {
-      bestScore = score;
-      best = { w, r };
-    }
+  if (stats.boxingRounds > 0 && stats.liftingSets === 0) {
+    return { value: String(stats.boxingRounds), unit: stats.boxingRounds === 1 ? 'round' : 'rounds' };
   }
-  if (!best) return null;
-  if (best.w > 0 && best.r > 0) return `${convertWeightFromKg(best.w, weightUnit)} ${weightUnit} × ${best.r}`;
-  if (best.w > 0) return `${convertWeightFromKg(best.w, weightUnit)} ${weightUnit}`;
-  if (best.r > 0) return `${best.r} reps`;
-  return null;
+  if (stats.liftingSets > 0) return { value: String(stats.liftingSets), unit: stats.liftingSets === 1 ? 'working set' : 'working sets' };
+  if (stats.caliReps > 0) return { value: String(stats.caliReps), unit: 'reps' };
+  if (stats.caliHoldSec > 0) return { value: formatSecondsToTime(stats.caliHoldSec), unit: 'held' };
+  if (stats.runDurSec > 0) return { value: formatSecondsToTime(stats.runDurSec), unit: 'moving' };
+  return { value: 'Done', unit: 'showed up' };
 }
 
 export function buildWeekDays(allSessions = [], referenceDate = null) {
@@ -304,21 +308,24 @@ export function buildShareCardData({
   const hasRealPR = Boolean(prRow);
 
   const prNames = new Set((rows || []).filter((r) => r && (r.isPr || r.isPR)).map((r) => String(r.name || '').toLowerCase()));
-  const topExercises = [];
+  const allExercises = [];
   for (const item of session?.items || []) {
     if (!item || item.skipped) continue;
     const bestLabel = getBestSetLabel(item, session?.modality, weightUnit, distUnit);
     if (!bestLabel) continue;
     const shortName = getShortExerciseName(item.name || '');
     if (!shortName) continue;
-    topExercises.push({
+    allExercises.push({
       name: shortName,
       bestLabel,
       isPR: prNames.has(String(item.name || '').toLowerCase()),
       color: getSportColor(getEffectiveModality(item, session?.modality)),
     });
-    if (topExercises.length >= 3) break;
   }
+
+  // Records first, then workout order.
+  const ranked = [...allExercises].sort((a, b) => Number(b.isPR) - Number(a.isPR));
+  const topExercises = ranked.slice(0, 3);
 
   const trace = buildSessionTrace(session);
   const rawDurMin = Number(session?.durationMin) > 0 ? Number(session.durationMin) : Number(session?.metrics?.totalDurationMin) || 0;
@@ -340,9 +347,14 @@ export function buildShareCardData({
     defaultType: 'today',
     hasRealPR,
     prRow,
-    title: String(session?.dayTitle || 'Workout').trim() || 'Workout',
-    dateLabel: session?.localDate || '',
+    title: plainDayTitle(session?.dayTitle),
+    dateLabel: session?.localDate
+      ? new Date(`${session.localDate}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+      : '',
     heroLine,
+    hero: buildHero(stats, distUnit),
+    exercises: ranked.slice(0, 6),
+    moreCount: Math.max(0, allExercises.length - 6),
     durationLabel,
     volumeLabel: safeVolume && safeVolume > 0 ? `${safeVolume.toLocaleString()} ${weightUnit}` : null,
     trace,

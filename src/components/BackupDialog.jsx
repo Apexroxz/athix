@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../lib/version.js';
 import { useEffect, useRef, useState } from 'react';
 import { DownloadSimple, UploadSimple, Trash, X } from '@phosphor-icons/react';
 import {
@@ -731,18 +732,18 @@ export default function BackupDialog({
           style={{ width: '100%' }}
           onClick={async () => {
             try {
-              const info = await checkStaticUpdate('1.9.40');
+              const info = await checkStaticUpdate(APP_VERSION);
               if (info.updateAvailable) {
                 onNotify(`Athix v${info.latest} is available — download from athix-d800d.web.app/download.html`);
               } else {
-                onNotify(`You are on the latest version (v1.9.40).`);
+                onNotify(`You are on the latest version (v${APP_VERSION}).`);
               }
             } catch {
               onNotify('Could not check updates offline. Connect to internet and try again.');
             }
           }}
         >
-          Check for updates (v1.9.40)
+          Check for updates (v{APP_VERSION})
         </button>
       </div>
       <div className="small muted" style={{ textAlign: 'center', marginBlockStart: '0.85rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>

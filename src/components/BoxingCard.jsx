@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Play, Stop } from '@phosphor-icons/react';
 import NumericDraftInput from './NumericDraftInput.jsx';
-import { computeBoxingWorkRestRatio } from '../lib/sportsScience.js';
+import EffortPicker from './EffortPicker.jsx';
+import Stepper from './Stepper.jsx';
 import {
   BELL_SOUNDS,
   getBoxingBellSound,
@@ -22,9 +23,9 @@ const QUICK_COMBOS = ['1-2', '1-1-2', '1-2-3', '1-2-3-2', '1-6-3-2', '2-3-2'];
 const CORE_DRILLS = ['Shadow', 'Heavy Bag', 'Pads', 'Sparring'];
 const EXTRA_DRILLS = ['Double-End', 'Speed Bag', 'Footwork', 'Skipping'];
 const ROUND_PRESETS = [
-  { label: 'Pro 3m / 1m', roundMin: 3, restSec: 60 },
-  { label: 'Amateur 2m / 1m', roundMin: 2, restSec: 60 },
-  { label: 'Cond. 3m / 30s', roundMin: 3, restSec: 30 },
+  { label: '3 min', sub: '1 min rest', roundMin: 3, restSec: 60 },
+  { label: '2 min', sub: '1 min rest', roundMin: 2, restSec: 60 },
+  { label: '3 min', sub: '30 s rest', roundMin: 3, restSec: 30 },
 ];
 const NAMED_DRILL_RE =
   /\b(shadow(?:\s*box(?:ing)?)?|heavy\s*bag|double[-\s]*end(?:\s*bag)?|speed\s*bag|pads?|mitts?|focus\s*mitts?|sparring|footwork|skipping|jump\s*rope)\b/i;
@@ -34,7 +35,10 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
   const rounds = item.roundsCompleted ?? 6;
   const roundMin = item.roundMin ?? 3;
   const restSec = item.roundRestSec ?? 60;
-  const wr = computeBoxingWorkRestRatio(roundMin, restSec);
+  const setRounds = (n) =>
+    updateItem(idx, { roundsCompleted: n, durationMin: Number((n * Number(roundMin)).toFixed(1)), touched: true });
+  const setTiming = (rm, rs) =>
+    updateItem(idx, { roundMin: rm, roundRestSec: rs, durationMin: Number((Number(rounds) * rm).toFixed(1)), touched: true });
   const exerciseNamesDrill = NAMED_DRILL_RE.test(String(item.name || ''));
   const [bellSound, setBellSound] = useState(() => getBoxingBellSound());
   const audioRef = useRef(null);
@@ -46,46 +50,50 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
     });
 
   return (
-    <div style={{ display: 'grid', gap: '0.5rem', minWidth: 0, maxWidth: '100%' }}>
-      {/* Primary row: Rounds + Start Rounds timer */}
-      <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: '0.45rem', alignItems: 'end' }}>
-        <div>
-          <label htmlFor={`rds-${idx}`} className="field-label">
-            Rounds
-          </label>
-          <NumericDraftInput
-            id={`rds-${idx}`}
-            inputMode="numeric"
-            min={1}
-            className="clean-input"
-            value={rounds}
-            onCommit={(rds) => {
-              updateItem(idx, {
-                roundsCompleted: rds,
-                durationMin: Number((rds * (item.roundMin || 3)).toFixed(1)),
-                touched: true,
-              });
-            }}
-          />
+    <div className="sport-card">
+      <Stepper
+        label="Rounds done"
+        value={rounds}
+        minusLabel="Decrease rounds"
+        plusLabel="Increase rounds"
+        onMinus={() => setRounds(Math.max(1, Number(rounds) - 1))}
+        onPlus={() => setRounds(Number(rounds) + 1)}
+      />
+
+      <div className="bento-card sport-block">
+        <div className="stepper-label"><span>Each round</span></div>
+        <div className="seg-row" role="group" aria-label="Round and rest length">
+          {ROUND_PRESETS.map((preset) => {
+            const active = Number(roundMin) === preset.roundMin && Number(restSec) === preset.restSec;
+            return (
+              <button
+                key={`${preset.label}-${preset.sub}`}
+                type="button"
+                className={`seg-btn seg-two ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setTiming(preset.roundMin, preset.restSec)}
+              >
+                <span>{preset.label}</span>
+                <span>{preset.sub}</span>
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
-          className={`btn ${isRoundTimerRunning ? '' : 'btn-primary'}`}
-          style={{ width: '100%', justifyContent: 'center', minBlockSize: '46px', paddingInline: '0.65rem' }}
+          className="btn btn-ink"
           onClick={() => {
             if (isRoundTimerRunning) {
               setClockMode(null);
               return;
             }
-            const totalRounds = Math.max(1, Number(rounds));
             const workSec = Math.max(10, Math.round(Number(roundMin) * 60));
-            const rest = Math.max(0, Math.round(Number(restSec)));
             setClockMode({
               type: 'rounds',
               round: 1,
-              totalRounds,
+              totalRounds: Math.max(1, Number(rounds)),
               workSec,
-              restSec: rest,
+              restSec: Math.max(0, Math.round(Number(restSec))),
               phase: 'work',
               phaseEndsAt: Date.now() + workSec * 1000,
               secLeft: workSec,
@@ -93,76 +101,19 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
             });
           }}
         >
-          {isRoundTimerRunning ? (
-            <Stop size={15} weight="fill" aria-hidden="true" />
-          ) : (
-            <Play size={15} weight="fill" aria-hidden="true" />
-          )}
-          {isRoundTimerRunning ? 'Stop' : `Start (${roundMin}m / ${restSec}s · ${wr.ratioText})`}
+          {isRoundTimerRunning ? <Stop size={16} weight="fill" aria-hidden="true" /> : <Play size={16} weight="fill" aria-hidden="true" />}
+          {isRoundTimerRunning ? 'Stop round timer' : 'Start round timer'}
         </button>
       </div>
 
-      {/* Everything secondary sits cleanly under "More" */}
-      <details>
-        <summary
-          className="small muted"
-          style={{ cursor: 'pointer', paddingBlock: '0.25rem', userSelect: 'none', fontWeight: 600 }}
-        >
-          More
-        </summary>
-        <div style={{ display: 'grid', gap: '0.5rem', marginBlockStart: '0.45rem' }}>
-          {/* 1-tap round format presets */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }} role="group" aria-label="Round format presets">
-            {ROUND_PRESETS.map((preset) => {
-              const active = Number(roundMin) === preset.roundMin && Number(restSec) === preset.restSec;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  className={`seg-btn ${active ? 'active' : ''}`}
-                  aria-pressed={active}
-                  style={{ flex: '1 1 auto', justifyContent: 'center', padding: '0.35rem 0.55rem', minBlockSize: '44px', fontSize: '0.78rem' }}
-                  onClick={() =>
-                    updateItem(idx, {
-                      roundMin: preset.roundMin,
-                      roundRestSec: preset.restSec,
-                      durationMin: Number((Number(rounds) * preset.roundMin).toFixed(1)),
-                      touched: true,
-                    })
-                  }
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
+      <EffortPicker value={item.rpe} onChange={(rpe) => updateItem(idx, { rpe, touched: true })} />
 
-          {/* Effort (never pre-filled) + fine-tune timing */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.45rem' }}>
+      <details className="sport-more">
+        <summary>More: custom times, drill, combos, bell</summary>
+        <div style={{ display: 'grid', gap: '0.75rem', marginBlockStart: '0.5rem' }}>
+          <div className="btn-grid-2">
             <div>
-              <label htmlFor={`rpe-${idx}`} className="field-label">
-                Effort (1–10)
-              </label>
-              <NumericDraftInput
-                id={`rpe-${idx}`}
-                inputMode="numeric"
-                min={1}
-                max={10}
-                className="clean-input"
-                placeholder="—"
-                value={item.rpe ?? ''}
-                onCommit={(rpe) =>
-                  updateItem(idx, {
-                    rpe: rpe ? Math.min(10, Math.max(1, Number(rpe))) : null,
-                    touched: true,
-                  })
-                }
-              />
-            </div>
-            <div>
-              <label htmlFor={`rmin-${idx}`} className="field-label">
-                Round (m)
-              </label>
+              <label htmlFor={`rmin-${idx}`} className="field-label">Round, minutes</label>
               <NumericDraftInput
                 id={`rmin-${idx}`}
                 inputMode="decimal"
@@ -170,27 +121,18 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                 step="0.5"
                 className="clean-input"
                 value={roundMin}
-                onCommit={(rm) => {
-                  const nextRm = Math.max(0.5, Number(rm) || 3);
-                  updateItem(idx, {
-                    roundMin: nextRm,
-                    durationMin: Number((Number(rounds) * nextRm).toFixed(1)),
-                    touched: true,
-                  });
-                }}
+                onCommit={(rm) => setTiming(Math.max(0.5, Number(rm) || 3), restSec)}
               />
             </div>
             <div>
-              <label htmlFor={`rrest-${idx}`} className="field-label">
-                Rest (s)
-              </label>
+              <label htmlFor={`rrest-${idx}`} className="field-label">Rest, seconds</label>
               <NumericDraftInput
                 id={`rrest-${idx}`}
                 inputMode="numeric"
                 min={0}
                 className="clean-input"
                 value={restSec}
-                onCommit={(rs) => updateItem(idx, { roundRestSec: Math.max(0, Number(rs) || 0), touched: true })}
+                onCommit={(rs) => setTiming(roundMin, Math.max(0, Number(rs) || 0))}
               />
             </div>
           </div>
@@ -200,7 +142,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
               <span className="small muted" style={{ marginInlineEnd: '0.15rem' }}>Late rounds:</span>
               {[
-                { id: 'held', label: 'Output held' },
+                { id: 'held', label: 'Stayed strong' },
                 { id: 'faded', label: 'Faded late' },
               ].map((opt) => (
                 <button
@@ -208,7 +150,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                   type="button"
                   className={`seg-btn ${(item.roundFade || '') === opt.id ? 'active' : ''}`}
                   aria-pressed={(item.roundFade || '') === opt.id}
-                  style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+                  style={{ padding: '0.3rem 0.65rem', minBlockSize: '48px', fontSize: '0.875rem' }}
                   onClick={() =>
                     updateItem(idx, {
                       roundFade: item.roundFade === opt.id ? '' : opt.id,
@@ -231,7 +173,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                   type="button"
                   className={`seg-btn ${(item.drillType || '') === drill ? 'active' : ''}`}
                   aria-pressed={(item.drillType || '') === drill}
-                  style={{ width: '100%', whiteSpace: 'nowrap', padding: '0.35rem 0.55rem', minBlockSize: '44px', fontSize: '0.8rem', justifyContent: 'center' }}
+                  style={{ width: '100%', whiteSpace: 'nowrap', padding: '0.35rem 0.55rem', minBlockSize: '48px', fontSize: '0.875rem', justifyContent: 'center' }}
                   onClick={() => toggleDrill(drill)}
                 >
                   {drill}
@@ -242,7 +184,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
 
           {mod === 'boxing' && (
             <div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBlockEnd: '0.3rem' }}>
+              <div style={{ fontSize: '0.875rem', color: 'var(--muted)', marginBlockEnd: '0.3rem' }}>
                 Round bell sound
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', alignItems: 'center' }}>
@@ -252,7 +194,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                     type="button"
                     className={`seg-btn ${bellSound === b.id ? 'active' : ''}`}
                     aria-pressed={bellSound === b.id}
-                    style={{ padding: '0.3rem 0.55rem', minBlockSize: '40px', fontSize: '0.78rem' }}
+                    style={{ padding: '0.3rem 0.55rem', minBlockSize: '48px', fontSize: '0.875rem' }}
                     onClick={() => {
                       const next = setBoxingBellSound(b.id);
                       setBellSound(next);
@@ -268,8 +210,8 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
 
           {mod === 'boxing' && (
             <div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBlockEnd: '0.3rem' }}>
-                Combos · 1 Jab · 2 Cross · 3 L-Hook · 4 R-Hook · 5 L-Up · 6 R-Up
+              <div style={{ fontSize: '0.875rem', color: 'var(--muted)', marginBlockEnd: '0.3rem' }}>
+                Combos · 1 jab, 2 cross, 3 lead hook, 4 rear hook, 5 lead uppercut, 6 rear uppercut
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
                 {QUICK_COMBOS.map((combo) => {
@@ -280,7 +222,7 @@ export default function BoxingCard({ item, idx, mod, updateItem, setClockMode, c
                       type="button"
                       className={`seg-btn ${active ? 'active' : ''}`}
                       aria-pressed={active}
-                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '44px', fontSize: '0.8rem' }}
+                      style={{ padding: '0.3rem 0.6rem', minBlockSize: '48px', fontSize: '0.875rem' }}
                       onClick={() => {
                         const prev = Array.isArray(item.combos) ? item.combos : [];
                         const next = active ? prev.filter((c) => c !== combo) : [...prev, combo];

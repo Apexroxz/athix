@@ -11,7 +11,6 @@ export default function SortableExerciseTabs({
   exerciseTabRefs,
   onSelectIndex,
   onToggleList,
-  onOpenEdit,
 }) {
   return (
     <div style={{ marginBlockEnd: '0.55rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
@@ -79,23 +78,7 @@ export default function SortableExerciseTabs({
         }}
         onClick={onToggleList}
       >
-        {showAllExercises ? 'Focus' : 'List'}
-      </button>
-      <button
-        type="button"
-        className="btn btn-sm"
-        aria-label="Edit, rename, swap, reorder, or delete current exercise"
-        title="Edit, rename, reorder, or delete exercise"
-        onClick={onOpenEdit}
-        style={{
-          flexShrink: 0,
-          minBlockSize: '46px',
-          padding: '0.3rem 0.6rem',
-          fontSize: '0.82rem',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        Edit
+        {showAllExercises ? 'Back' : 'List'}
       </button>
     </div>
   );

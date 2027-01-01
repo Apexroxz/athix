@@ -13,80 +13,71 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
   const [showBenchmarks, setShowBenchmarks] = useState(false);
 
   return (
-    <div>
-      {item.movementsText && (
-        <div className="small muted" style={{ marginBlockEnd: '0.35rem' }}>
-          {item.movementsText}
+    <div className="sport-card">
+      {item.movementsText && item.movementsText !== item.name && <p className="focus-sub">{item.movementsText}</p>}
+      <div className="bento-card sport-block">
+        <div className="seg-row" role="group" aria-label="Workout type">
+          {['AMRAP', 'EMOM', 'For Time'].map((fmt) => {
+            const active = currFmt.toUpperCase() === fmt.toUpperCase();
+            return (
+              <button
+                key={fmt}
+                type="button"
+                className={`seg-btn ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => updateItem(idx, { wodFormat: fmt, touched: true })}
+              >
+                {fmt === 'For Time' ? 'For time' : fmt}
+              </button>
+            );
+          })}
         </div>
-      )}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockEnd: '0.4rem' }}>
-        {['AMRAP', 'EMOM', 'For Time'].map((fmt) => {
-          const active = currFmt.toUpperCase() === fmt.toUpperCase();
-          return (
+        <div className="btn-grid-2">
+          <div>
+            <label htmlFor={`cf-${idx}`} className="field-label">
+              {isAmrap ? 'Rounds + reps' : isEmom ? 'Minutes hit' : 'Your time'}
+            </label>
+            <input
+              id={`cf-${idx}`}
+              type="text"
+              className="clean-input big-input"
+              value={item.scoreInput || ''}
+              onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
+              placeholder={isAmrap ? '14+6' : isEmom ? '12/12' : '7:42'}
+            />
+          </div>
+          <div>
+            <label htmlFor={`cf-cap-${idx}`} className="field-label">{isAmrap || isEmom ? 'Length, minutes' : 'Time cap, minutes'}</label>
+            <NumericDraftInput
+              id={`cf-cap-${idx}`}
+              inputMode="numeric"
+              min={0}
+              className="clean-input big-input"
+              placeholder="20"
+              value={item.timeCapMin ?? ''}
+              onCommit={(cap) => updateItem(idx, { timeCapMin: cap ? Math.max(0, Number(cap)) : null, touched: true })}
+            />
+          </div>
+        </div>
+        <div className="seg-row" role="group" aria-label="As written or scaled">
+          {['Rx', 'Scaled'].map((sc) => (
             <button
-              key={fmt}
+              key={sc}
               type="button"
-              className={`seg-btn ${active ? 'active' : ''}`}
-              aria-pressed={active}
-              style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem' }}
-              onClick={() => updateItem(idx, { wodFormat: fmt, touched: true })}
+              className={`seg-btn ${(item.scaling || 'Rx') === sc ? 'active' : ''}`}
+              aria-pressed={(item.scaling || 'Rx') === sc}
+              onClick={() => updateItem(idx, { scaling: sc, touched: true })}
             >
-              {fmt}
+              {sc === 'Rx' ? 'As written (Rx)' : 'Scaled'}
             </button>
-          );
-        })}
-        <button
-          type="button"
-          className={`seg-btn ${item.scaling === 'Scaled' ? 'active' : ''}`}
-          aria-pressed={item.scaling === 'Scaled'}
-          style={{ padding: '0.3rem 0.65rem', minBlockSize: '44px', fontSize: '0.8rem', marginInlineStart: 'auto' }}
-          onClick={() =>
-            updateItem(idx, { scaling: item.scaling === 'Scaled' ? 'Rx' : 'Scaled', touched: true })
-          }
-        >
-          {item.scaling || 'Rx'}
-        </button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '0.45rem' }}>
-        <div>
-          <label htmlFor={`cf-${idx}`} className="field-label">
-            Score ({currFmt})
-          </label>
-          <input
-            id={`cf-${idx}`}
-            type="text"
-            className="clean-input"
-            value={item.scoreInput || ''}
-            onChange={(e) => updateItem(idx, { scoreInput: e.target.value, touched: true })}
-            placeholder={isAmrap ? '14+6' : isEmom ? '12/12' : '7:42'}
-          />
-        </div>
-        <div>
-          <label htmlFor={`cf-cap-${idx}`} className="field-label">
-            Cap (min)
-          </label>
-          <NumericDraftInput
-            id={`cf-cap-${idx}`}
-            inputMode="numeric"
-            min={0}
-            className="clean-input"
-            aria-label="Time cap in minutes"
-            placeholder="20"
-            value={item.timeCapMin ?? ''}
-            onCommit={(cap) =>
-              updateItem(idx, {
-                timeCapMin: cap ? Math.max(0, Number(cap)) : null,
-                touched: true,
-              })
-            }
-          />
+          ))}
         </div>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBlockStart: '0.4rem' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
         <button
           type="button"
-          className="btn btn-sm"
-          style={{ flex: '1 1 auto', justifyContent: 'center', minBlockSize: '44px' }}
+          className="btn btn-ink"
+          style={{ flex: '1 1 auto' }}
           onClick={() => {
             if (isClockRunning) {
               setClockMode(null);
@@ -120,13 +111,12 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
           ) : (
             <Play size={14} weight="fill" aria-hidden="true" />
           )}
-          {isClockRunning ? 'Stop Clock' : `Start ${currFmt} Clock`}
+          {isClockRunning ? 'Stop clock' : 'Start clock'}
         </button>
         {isAmrap && (
           <button
             type="button"
-            className="btn btn-sm"
-            style={{ minBlockSize: '44px' }}
+            className="btn"
             onClick={() => {
               const raw = String(item.scoreInput || '').trim();
               const m = raw.match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
@@ -135,15 +125,14 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
               updateItem(idx, { scoreInput: `${nextRounds}${extra}`, touched: true });
             }}
           >
-            +1 Round
+            +1 round
           </button>
         )}
         {isEmom && (
           <>
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ minBlockSize: '44px' }}
+              className="btn"
               onClick={() => {
                 const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
                 updateItem(idx, { emomHits: [...prev, true], touched: true });
@@ -153,8 +142,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
             </button>
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ minBlockSize: '44px' }}
+              className="btn"
               onClick={() => {
                 const prev = Array.isArray(item.emomHits) ? item.emomHits : [];
                 updateItem(idx, { emomHits: [...prev, false], touched: true });
@@ -167,7 +155,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
       </div>
       {Array.isArray(item.emomHits) && item.emomHits.length > 0 && (
         <div className="small muted" style={{ marginBlockStart: '0.25rem' }}>
-          EMOM consistency: {item.emomHits.filter(Boolean).length}/{item.emomHits.length} min hit
+          {item.emomHits.filter(Boolean).length}/{item.emomHits.length} minutes hit
         </div>
       )}
       <div style={{ marginBlockStart: '0.45rem' }}>
@@ -176,7 +164,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
           className="text-link small"
           onClick={() => setShowBenchmarks((v) => !v)}
         >
-          {showBenchmarks ? 'Hide benchmarks' : 'Benchmarks'}
+          {showBenchmarks ? 'Hide known workouts' : 'Pick a known workout (Fran, Cindy…)'}
         </button>
         {showBenchmarks && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBlockStart: '0.35rem', maxBlockSize: '150px', overflowY: 'auto' }}>
@@ -185,7 +173,7 @@ export default function CrossFitCard({ item, idx, updateItem, setClockMode, cloc
                 key={wod.name}
                 type="button"
                 className="seg-btn"
-                style={{ padding: '0.25rem 0.55rem', minBlockSize: '36px', fontSize: '0.78rem' }}
+                style={{ padding: '0.25rem 0.55rem', minBlockSize: '48px', fontSize: '0.875rem' }}
                 onClick={() => {
                   updateItem(idx, {
                     name: wod.name,

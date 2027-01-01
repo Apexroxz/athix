@@ -3,6 +3,7 @@ import {
   convertWeightFromKg,
   formatSecondsToTime,
   getModalityMeta,
+  parseDurationInput,
   parseTimeToSeconds,
 } from './modalities.js';
 import { parseLocalDate, toLocalDateString } from './db.js';
@@ -29,6 +30,19 @@ import {
   getSetVolumeWeight,
   summarizeReadiness,
 } from './sportsScience.js';
+import {
+  collectRecords,
+  compareLift,
+  findPlateaus,
+  formatBestSet,
+  formatRecordValue,
+  isLiftModality,
+  liftedVolumeKg,
+  measureLift,
+  recordsBeatenBy,
+  splitRoundsAndReps,
+  summarizeBrokenRecords,
+} from './progress.js';
 
 export const PRIOR_MUSCLE_SETS_THRESHOLD = 3;
 
@@ -161,7 +175,7 @@ export function computeItemMetrics(item, bodyweightKg = 0) {
 
   if (mod === 'running' || mod === 'cardio') {
     const distanceKm = Number(item.distanceKm) || 0;
-    const durationSec = item.durationSec ?? parseTimeToSeconds(item.durationInput) ?? (Number(item.durationMin) || 0) * 60;
+    const durationSec = item.durationSec ?? parseDurationInput(item.durationInput) ?? (Number(item.durationMin) || 0) * 60;
     const durationMin = durationSec > 0 ? Number((durationSec / 60).toFixed(2)) : Number(item.durationMin) || 0;
     const paceSecPerKm = distanceKm > 0 && durationSec > 0 ? Math.round(durationSec / distanceKm) : null;
     return {
@@ -320,6 +334,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     .filter((s) => s.localDate < latestDate || (s.localDate === latestDate && (s.timestamp || 0) < latestTs))
     .sort((a, b) => b.localDate.localeCompare(a.localDate) || (b.timestamp || 0) - (a.timestamp || 0));
 
+  const priorRecords = collectRecords(priorCompleted).best;
   const validItems = (normLatest.items || []).filter((item) => !item.isWarmup);
   const prevValidItems = (previousSession?.items || []).filter((item) => !item.isWarmup);
   const occurrenceCounts = new Map();
@@ -574,38 +589,41 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         };
       }
 
-      const prevLoad = prevItem ? (prevItem.durationMin || 0) * (prevRpe || 7) : null;
-      const latestLoad = (item.durationMin || 0) * (latestRpe || 7);
-      const useDensity = prevRpe !== null && latestRpe !== null && prevLoad > 0;
-      const pctDelta = useDensity
-        ? calcPct(latestLoad, prevLoad, false)
-        : prevRounds !== null
-        ? calcPct(latestRounds, prevRounds, false)
-        : null;
+      // Rounds and time are progress. Effort is how it felt, so it is shown but never scored.
       const roundDelta = prevRounds !== null ? latestRounds - prevRounds : null;
+      const minDelta = prevItem ? Number(((item.durationMin || 0) - (prevItem.durationMin || 0)).toFixed(1)) : null;
+      const pctDelta =
+        roundDelta === null
+          ? null
+          : roundDelta !== 0
+          ? calcPct(latestRounds, prevRounds, false)
+          : calcPct(item.durationMin || 0, prevItem.durationMin || 0, false) ?? 0;
+      const lead = roundDelta || minDelta || 0;
+      if (prevRpe && latestRpe && prevRpe !== latestRpe) notes.push(`Effort ${prevRpe} → ${latestRpe} out of 10`);
+      const fmtRounds = (n) => `${n} ${n === 1 ? 'round' : 'rounds'}`;
       return {
         name: latestDrill ? `${item.name} (${latestDrill})` : item.name,
         modality: mod,
         prevDate,
-        prevText: prevItem
-          ? `${prevRounds} rds (${prevItem.durationMin || 0}m${prevRpe ? ` · RPE ${prevRpe}` : ''})`
-          : 'First log',
-        latestText: `${latestRounds} rds (${item.durationMin || 0}m${latestRpe ? ` · RPE ${latestRpe}` : ''})`,
+        prevText: prevItem ? `${fmtRounds(prevRounds)} · ${prevItem.durationMin || 0} min` : 'First log',
+        latestText: `${fmtRounds(latestRounds)} · ${item.durationMin || 0} min`,
         deltaText:
           roundDelta === null
             ? 'Baseline'
-            : useDensity && roundDelta === 0 && latestRpe !== prevRpe
-            ? `RPE ${prevRpe} → ${latestRpe}`
-            : `${roundDelta >= 0 ? '+' : ''}${roundDelta} rds`,
+            : roundDelta !== 0
+            ? `${roundDelta > 0 ? '+' : '−'}${fmtRounds(Math.abs(roundDelta))}`
+            : minDelta
+            ? `${minDelta > 0 ? '+' : '−'}${Math.abs(minDelta)} min`
+            : 'Held',
         pctDelta,
         pctText: formatPctBadge(pctDelta),
-        isImproved: pctDelta !== null && pctDelta > 0,
-        isDeclined: pctDelta !== null && pctDelta < 0,
-        isPr: false,
+        isImproved: lead > 0 && prevItem !== null,
+        isDeclined: lead < 0 && prevItem !== null,
+        isPr: recordsBeatenBy(item, mod, priorRecords).length > 0,
         contextNote: notes.length ? notes.join(' · ') : null,
-        prevChartVal: prevItem?.durationMin || 0,
-        latestChartVal: item.durationMin || 0,
-        chartUnit: 'min',
+        prevChartVal: prevRounds || 0,
+        latestChartVal: latestRounds,
+        chartUnit: 'rounds',
       };
     }
 
@@ -631,9 +649,26 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
           isImproved = diff < 0;
           isDeclined = diff > 0;
         } else {
-          deltaText = diff === 0 ? 'Matched' : `${diff > 0 ? '+' : ''}${diff.toFixed(1)} rds`;
-          isImproved = diff > 0;
-          isDeclined = diff < 0;
+          const a = splitRoundsAndReps(item);
+          const b = splitRoundsAndReps(prevItem);
+          if (a && b) {
+            const dRounds = a.rounds - b.rounds;
+            const dReps = a.reps - b.reps;
+            const perRound = Number(item.repsPerRound) || 0;
+            const lead = dRounds || dReps;
+            pctDelta = perRound
+              ? calcPct(a.rounds * perRound + a.reps, b.rounds * perRound + b.reps, false)
+              : lead === 0 ? 0 : null;
+            deltaText = lead === 0 ? 'Matched' : dRounds
+              ? `${dRounds > 0 ? '+' : '−'}${Math.abs(dRounds)} ${Math.abs(dRounds) === 1 ? 'round' : 'rounds'}`
+              : `${dReps > 0 ? '+' : '−'}${Math.abs(dReps)} ${Math.abs(dReps) === 1 ? 'rep' : 'reps'}`;
+            isImproved = lead > 0;
+            isDeclined = lead < 0;
+          } else {
+            deltaText = diff === 0 ? 'Matched' : `${diff > 0 ? '+' : ''}${diff}`;
+            isImproved = diff > 0;
+            isDeclined = diff < 0;
+          }
         }
       }
       const cfMetrics = computeCrossFitMetrics({
@@ -662,99 +697,11 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
         pctText: formatPctBadge(pctDelta),
         isImproved,
         isDeclined,
-        isPr: false,
+        isPr: recordsBeatenBy(item, mod, priorRecords).length > 0,
         contextNote: cfNotes.length ? cfNotes.join(' · ') : null,
         prevChartVal: prevScore || 0,
         latestChartVal: latestScore || 0,
         chartUnit: lowerBetter ? 'sec' : 'score',
-      };
-    }
-
-    if (item.isBodyweight && (item.volumeKg || 0) === 0) {
-      const prevWeightedBw = prevItem && (prevItem.topWeightKg || 0) > 0;
-      const isHold =
-        Boolean(item.isTimedHold) ||
-        /\b(plank|wall\s*sit|l-sit|handstand\s*hold|hollow\s*(?:body\s*)?hold|dead\s*hang)\b/i.test(item.name || '');
-      const fmtVal = (v) => (isHold ? `${formatSecondsToTime(v)} hold` : `${v} reps`);
-      const latestReps = item.totalReps || 0;
-
-      if (prevWeightedBw) {
-        const prevDispW = convertWeightFromKg(prevItem.topWeightKg, weightUnit);
-        return {
-          name: item.name,
-          modality: mod,
-          prevDate,
-          prevText: `BW+${prevDispW} ${weightUnit} · ${prevItem.totalReps || 0} reps`,
-          latestText: `BW · ${fmtVal(latestReps)}`,
-          deltaText: `BW+${prevDispW} → BW`,
-          pctDelta: null,
-          pctText: null,
-          isImproved: false,
-          isDeclined: false,
-          isPr: false,
-          contextNote: orderNote || 'Weighted vs. bodyweight — not compared directly',
-          prevChartVal: prevItem.totalReps || 0,
-          latestChartVal: latestReps,
-          volumeKg: item.volumeKg,
-          est1RMKg: item.est1RMKg,
-          totalReps: item.totalReps,
-          bestSet,
-          chartUnit: isHold ? 'sec' : 'reps',
-        };
-      }
-
-      const calCmp = prevItem ? compareCalisthenicsProgression(item, prevItem) : null;
-      if (calCmp && (calCmp.status === 'level_up' || calCmp.status === 'tier_down')) {
-        return {
-          name: item.name,
-          modality: mod,
-          prevDate,
-          prevText: `${calCmp.prevTier}${calCmp.prevHoldSec ? ` · ${calCmp.prevHoldSec}s` : ''}`,
-          latestText: `${calCmp.currTier}${calCmp.currHoldSec ? ` · ${calCmp.currHoldSec}s` : ''}`,
-          deltaText: calCmp.label,
-          pctDelta: null,
-          pctText: null,
-          isImproved: calCmp.isImproved,
-          isDeclined: false,
-          isPr: calCmp.status === 'level_up',
-          contextNote: orderNote,
-          prevChartVal: calCmp.prevHoldSec || 0,
-          latestChartVal: calCmp.currHoldSec || 0,
-          volumeKg: item.volumeKg,
-          est1RMKg: item.est1RMKg,
-          totalReps: item.totalReps,
-          bestSet,
-          chartUnit: 'sec',
-        };
-      }
-
-      const prevReps = prevItem?.totalReps ?? null;
-      const delta = prevReps !== null ? latestReps - prevReps : null;
-      const pctDelta = prevReps !== null ? calcPct(latestReps, prevReps, false) : null;
-      const pureBwPriors = allPriorMatches.filter((p) => (p.topWeightKg || 0) === 0);
-      const isPr =
-        pureBwPriors.length > 0 &&
-        pureBwPriors.every((p) => latestReps > (p.totalReps || 0));
-      return {
-        name: item.name,
-        modality: mod,
-        prevDate,
-        prevText: prevItem ? fmtVal(prevReps) : 'First log',
-        latestText: fmtVal(latestReps),
-        deltaText: delta === null ? 'Baseline' : isHold ? `${delta >= 0 ? '+' : ''}${delta}s` : `${delta >= 0 ? '+' : ''}${delta} reps`,
-        pctDelta,
-        pctText: formatPctBadge(pctDelta),
-        isImproved: delta !== null && delta > 0,
-        isDeclined: delta !== null && delta < 0,
-        isPr,
-        contextNote: orderNote,
-        prevChartVal: prevReps || 0,
-        latestChartVal: latestReps,
-        volumeKg: item.volumeKg,
-        est1RMKg: item.est1RMKg,
-        totalReps: item.totalReps,
-        bestSet,
-        chartUnit: isHold ? 'sec' : 'reps',
       };
     }
 
@@ -780,73 +727,58 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       };
     }
 
-    // Weightlifting / Hypertrophy — compare Strength (Est. 1RM) separately from Volume so fewer sets never look weaker!
-    const prevVol = prevItem ? convertWeightFromKg(prevItem.volumeKg || 0, weightUnit) : null;
-    const latestVol = convertWeightFromKg(item.volumeKg || 0, weightUnit);
-    const prevTop = prevItem ? convertWeightFromKg(prevItem.topWeightKg || 0, weightUnit) : null;
-    const latestTop = convertWeightFromKg(item.topWeightKg || 0, weightUnit);
-    const prevE1rm = prevItem ? convertWeightFromKg(prevItem.est1RMKg || 0, weightUnit) : null;
-    const latestE1rm = convertWeightFromKg(item.est1RMKg || 0, weightUnit);
-    const e1rmDelta = prevE1rm !== null && prevE1rm > 0 ? Number((latestE1rm - prevE1rm).toFixed(1)) : null;
-    const pctDelta =
-      prevE1rm !== null && prevE1rm > 0
-        ? calcPct(latestE1rm, prevE1rm, false)
-        : prevVol !== null
-        ? calcPct(latestVol, prevVol, false)
-        : null;
+    // Lifting and bodyweight work: progress.js decides what "better" means.
+    const now = measureLift(item);
+    const before = measureLift(prevItem);
+    const tier = prevItem ? compareCalisthenicsProgression(item, prevItem) : null;
+    const tierChanged = tier?.status === 'level_up' || tier?.status === 'tier_down';
+    const result = tierChanged
+      ? { verdict: tier.status === 'level_up' ? 'up' : 'none', deltaText: tier.label, pctDelta: null, note: null }
+      : compareLift(now, before, { weightUnit, bodyweightKg: normLatest.bodyweightKg || 0 });
 
-    const latestSetCount = (item.sets || []).filter((s) => !s.isWarmup).length;
-    const prevSetCount = prevItem ? (prevItem.sets || []).filter((s) => !s.isWarmup).length : 0;
+    const prevRpeVal = Number(prevItem?.rpe) || null;
+    const latestRpeVal = Number(item.rpe) || null;
+    const easierEffortWin = result.verdict === 'held' && prevRpeVal && latestRpeVal && latestRpeVal < prevRpeVal;
+    const verdict = easierEffortWin ? 'up' : result.verdict;
+
     const notes = [];
     if (item.setTag) notes.push(item.setTag);
-    if (prevItem && latestSetCount > 0 && prevSetCount > 0 && latestSetCount !== prevSetCount) {
-      notes.push(`${latestSetCount} ${latestSetCount === 1 ? 'set' : 'sets'} vs ${prevSetCount} last time`);
+    if (result.note) notes.push(result.note);
+    if (now && before && now.setCount > 0 && before.setCount > 0 && now.setCount !== before.setCount) {
+      notes.push(`${now.setCount} ${now.setCount === 1 ? 'set' : 'sets'} vs ${before.setCount} last time`);
     }
     if (orderNote) notes.push(orderNote);
     if (item.note?.trim()) notes.push(item.note.trim());
 
-    const prevRpeVal = Number(prevItem?.rpe) || null;
-    const latestRpeVal = Number(item.rpe) || null;
-    const easierEffortWin =
-      e1rmDelta === 0 &&
-      prevRpeVal !== null &&
-      latestRpeVal !== null &&
-      latestRpeVal < prevRpeVal;
-
-    const isPr =
-      (item.est1RMKg || 0) > 0 &&
-      allPriorMatches.length > 0 &&
-      allPriorMatches.every((p) => (item.est1RMKg || 0) > (p.est1RMKg || 0));
-
-    const bwPrefix = item.isBodyweight && (item.topWeightKg || 0) > 0 ? 'BW+' : '';
+    const prKinds = recordsBeatenBy(item, mod, priorRecords, normLatest.bodyweightKg || 0);
+    if (tier?.status === 'level_up') prKinds.unshift('tier');
+    const chartVal = (m) => (!m ? 0 : m.kind === 'load' ? convertWeightFromKg(m.heaviest.weightKg, weightUnit) : m.best ?? m.total);
 
     return {
       name: `${item.name}${item.isPerSide ? ' (per side)' : ''}`,
       modality: mod,
-      prevDate,
-      prevText: prevItem
-        ? `${prevItem.isBodyweight && (prevItem.topWeightKg || 0) > 0 ? 'BW+' : ''}${prevTop} ${weightUnit} · e1RM ${prevE1rm} · ${prevVol} vol${prevRpeVal ? ` · RPE ${prevRpeVal}` : ''}`
-        : 'First log',
-      latestText: `${bwPrefix}${latestTop} ${weightUnit} · e1RM ${latestE1rm} · ${latestVol} vol${latestRpeVal ? ` · RPE ${latestRpeVal}` : ''}`,
-      deltaText:
-        e1rmDelta === null
-          ? 'Baseline'
-          : easierEffortWin
-          ? `Easier (RPE ${prevRpeVal} → ${latestRpeVal})`
-          : `${e1rmDelta >= 0 ? '+' : ''}${e1rmDelta} ${weightUnit} e1RM`,
-      pctDelta,
-      pctText: formatPctBadge(pctDelta),
-      isImproved: easierEffortWin || (e1rmDelta !== null ? e1rmDelta > 0 : prevVol !== null && latestVol > prevVol),
-      isDeclined: !easierEffortWin && (e1rmDelta !== null ? e1rmDelta < 0 : prevVol !== null && latestVol < prevVol),
-      isPr,
+      verdict,
+      prevDate: before ? prevDate : null,
+      prevText: tierChanged ? tier.prevTier : formatBestSet(prevItem, weightUnit) || 'First log',
+      latestText: tierChanged ? tier.currTier : formatBestSet(item, weightUnit) || 'Logged',
+      deltaText: easierEffortWin ? `Easier (RPE ${prevRpeVal} → ${latestRpeVal})` : result.deltaText,
+      pctDelta: result.pctDelta,
+      pctText: formatPctBadge(result.pctDelta),
+      isImproved: verdict === 'up',
+      isDeclined: verdict === 'down',
+      isPr: prKinds.length > 0,
+      prKinds,
       contextNote: notes.length ? notes.join(' · ') : null,
-      prevChartVal: prevVol || 0,
-      latestChartVal: latestVol,
-      volumeKg: item.volumeKg,
-      est1RMKg: item.est1RMKg,
+      prevChartVal: chartVal(before),
+      latestChartVal: chartVal(now),
+      kind: now?.kind || null,
+      bestReps: now?.heaviest?.reps || 0,
+      prevBestReps: before?.heaviest?.reps || 0,
+      volumeKg: now?.volume || 0,
+      est1RMKg: now?.kind === 'load' ? item.est1RMKg : 0,
       totalReps: item.totalReps,
       bestSet,
-      chartUnit: weightUnit,
+      chartUnit: now?.kind === 'hold' ? 'sec' : now?.kind === 'load' ? weightUnit : 'reps',
     };
   });
 
@@ -860,88 +792,34 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       date: p.date,
       value: p.value,
     }));
-    if (isDeload) {
-      return {
-        ...row,
-        pctDelta: null,
-        pctText: null,
-        isImproved: false,
-        isDeclined: false,
-        deltaText: 'Deload',
-        rawName: movementName,
-        last5,
-        disciplineKey: disc.key,
-        disciplineLabel: disc.label,
-      };
+    const shared = {
+      isHighRep: isHighRepWork(validItems[idx]),
+      hasPain: hasPainOrSoreness(validItems[idx]),
+      rawName: movementName,
+      last5,
+      disciplineKey: disc.key,
+      disciplineLabel: disc.label,
+    };
+    const neutral = (deltaText) => ({
+      ...row,
+      ...shared,
+      verdict: 'none',
+      pctDelta: null,
+      pctText: null,
+      isImproved: false,
+      isDeclined: false,
+      deltaText,
+    });
+    if (isDeload && !row.skipped) return neutral('Deload');
+    const wentDown = row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0 && !row.isImproved);
+    if (wentDown && shared.hasPain) return neutral('Not compared: sore/pain');
+    if (wentDown && fatigueByIdx[idx]?.direction === 'later') {
+      return neutral(
+        fatigueByIdx[idx].kind === 'muscle' ? 'Not compared: muscles already worked' : 'Not compared: done later'
+      );
     }
-    if (hasPainOrSoreness(validItems[idx]) && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
-      return {
-        ...row,
-        pctDelta: null,
-        pctText: null,
-        isImproved: false,
-        isDeclined: false,
-        isHighRep: isHighRepWork(validItems[idx]),
-        hasPain: true,
-        deltaText: 'Not compared: sore/pain',
-        rawName: movementName,
-        last5,
-        disciplineKey: disc.key,
-        disciplineLabel: disc.label,
-      };
-    }
-    if (fatigueByIdx[idx]?.direction === 'later' && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
-      const reasonLabel =
-        fatigueByIdx[idx].kind === 'muscle'
-          ? 'Not compared: muscles already worked'
-          : 'Not compared: done later';
-      return {
-        ...row,
-        pctDelta: null,
-        pctText: null,
-        isImproved: false,
-        isDeclined: false,
-        isHighRep: isHighRepWork(validItems[idx]),
-        hasPain: hasPainOrSoreness(validItems[idx]),
-        deltaText: reasonLabel,
-        rawName: movementName,
-        last5,
-        disciplineKey: disc.key,
-        disciplineLabel: disc.label,
-      };
-    }
-    if (comebackInfo?.isComeback && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
-      return {
-        ...row,
-        pctDelta: null,
-        pctText: null,
-        isImproved: false,
-        isDeclined: false,
-        isHighRep: isHighRepWork(validItems[idx]),
-        hasPain: hasPainOrSoreness(validItems[idx]),
-        deltaText: 'Not compared: return from break',
-        rawName: movementName,
-        last5,
-        disciplineKey: disc.key,
-        disciplineLabel: disc.label,
-      };
-    }
-    if (sameDayNote && (row.isDeclined || (row.pctDelta !== null && row.pctDelta < 0))) {
-      return {
-        ...row,
-        pctDelta: null,
-        pctText: null,
-        isImproved: false,
-        isDeclined: false,
-        isHighRep: isHighRepWork(validItems[idx]),
-        hasPain: hasPainOrSoreness(validItems[idx]),
-        deltaText: 'Not compared: later session today',
-        rawName: movementName,
-        last5,
-        disciplineKey: disc.key,
-        disciplineLabel: disc.label,
-      };
-    }
+    if (wentDown && comebackInfo?.isComeback) return neutral('Not compared: return from break');
+    if (wentDown && sameDayNote) return neutral('Not compared: later session today');
     const fresherNote =
       fatigueByIdx[idx]?.kind === 'muscle' &&
       fatigueByIdx[idx]?.direction === 'earlier' &&
@@ -955,13 +833,9 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
       : row.contextNote;
     return {
       ...row,
+      ...shared,
+      verdict: row.verdict || rowVerdict(row),
       contextNote: mergedNote,
-      isHighRep: isHighRepWork(validItems[idx]),
-      hasPain: hasPainOrSoreness(validItems[idx]),
-      rawName: movementName,
-      last5,
-      disciplineKey: disc.key,
-      disciplineLabel: disc.label,
     };
   });
 
@@ -991,7 +865,8 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   });
   const isHybrid = disciplineRollups.length > 1;
 
-  const comparedRows = rows.filter((r) => r.pctDelta !== null);
+  const comparedRows = rows.filter((r) => ['up', 'down', 'held'].includes(r.verdict));
+  const pctRows = comparedRows.filter((r) => r.pctDelta !== null);
   let overallProgress = {
     direction: 'baseline',
     avgPct: null,
@@ -1010,13 +885,14 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   };
 
   if (comparedRows.length > 0) {
-    const avgPct = Number(
-      (comparedRows.reduce((sum, r) => sum + r.pctDelta, 0) / comparedRows.length).toFixed(1)
-    );
-    const improvedCount = comparedRows.filter((r) => r.pctDelta > 0).length;
-    const declinedCount = comparedRows.filter((r) => r.pctDelta < 0).length;
-    const matchedCount = comparedRows.filter((r) => r.pctDelta === 0).length;
-    const direction = isHybrid ? 'hybrid' : avgPct > 0 ? 'up' : avgPct < 0 ? 'down' : 'flat';
+    const avgPct = pctRows.length
+      ? Number((pctRows.reduce((sum, r) => sum + r.pctDelta, 0) / pctRows.length).toFixed(1))
+      : 0;
+    const improvedCount = comparedRows.filter((r) => r.verdict === 'up').length;
+    const declinedCount = comparedRows.filter((r) => r.verdict === 'down').length;
+    const matchedCount = comparedRows.filter((r) => r.verdict === 'held').length;
+    const lean = avgPct || improvedCount - declinedCount;
+    const direction = isHybrid ? 'hybrid' : lean > 0 ? 'up' : lean < 0 ? 'down' : 'flat';
     const pctText = isHybrid ? `${disciplineRollups.length} sports` : `${avgPct > 0 ? '+' : ''}${avgPct}%`;
     const newCount = rows.filter((r) => !r.skipped).length - comparedRows.length;
     const baseHeadline = isHybrid
@@ -1100,9 +976,9 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   for (const r of rows) {
     if (!r || r.skipped || r.isDeclined === null) continue;
     const mod = String(r.modality || '').toLowerCase();
-    if (!['lifting', 'powerlifting', 'bodybuilding', 'weightlifting'].includes(mod)) continue;
-    const curReps = Number(String(r.latestText || '').match(/×\s*(\d+)/)?.[1]) || 0;
-    const prevReps = Number(String(r.prevText || '').match(/×\s*(\d+)/)?.[1]) || 0;
+    if (!isLiftModality(mod)) continue;
+    const curReps = r.bestReps || 0;
+    const prevReps = r.prevBestReps || 0;
     if (curReps > 0 && prevReps > 0) repPairs.push([prevReps, curReps]);
   }
   let repRangeNote = null;
@@ -1110,7 +986,7 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
     const avgPrev = Math.round(repPairs.reduce((s, p) => s + p[0], 0) / repPairs.length);
     const avgCur = Math.round(repPairs.reduce((s, p) => s + p[1], 0) / repPairs.length);
     if (Math.abs(avgCur - avgPrev) >= 4) {
-      repRangeNote = `Rep range shifted (${avgPrev} → ${avgCur} reps) — comparing e1RM, not total kg.`;
+      repRangeNote = `You trained a different rep range today (${avgPrev} → ${avgCur} reps).`;
     }
   }
   overallProgress.repRangeNote = repRangeNote;
@@ -1142,6 +1018,15 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   }
 
   return { previousSession, rows, overallProgress, disciplineRollups, contextAlerts };
+}
+
+/** Verdict for rows that only say improved / declined. */
+function rowVerdict(row) {
+  if (row.skipped) return 'skipped';
+  if (row.isImproved) return 'up';
+  if (row.isDeclined) return 'down';
+  if (row.pctDelta === 0) return 'held';
+  return row.prevDate ? 'none' : 'new';
 }
 
 /**
@@ -1186,14 +1071,15 @@ export function getMovementTimeline(movementName, allSessions, weightUnit = 'kg'
         : match.numericScore || 0;
       unit = match.scoreDirection === 'lower_is_better' ? 'sec' : 'pts';
       label = match.scoreDisplay || String(value);
-    } else if (match.isBodyweight && !match.volumeKg) {
-      value = match.totalReps || 0;
-      unit = 'reps';
-      label = `${value} reps`;
+    } else if (isLiftModality(mod) && measureLift(match) && measureLift(match).kind !== 'load') {
+      const m = measureLift(match);
+      value = m.kind === 'added' ? Math.max(...m.sets.map((x) => x.reps)) : m.best;
+      unit = m.kind === 'hold' ? 'sec' : 'reps';
+      label = formatBestSet(match, weightUnit);
     } else {
       value = convertWeightFromKg(match.topWeightKg || 0, weightUnit);
       unit = weightUnit;
-      label = `${value} ${weightUnit} (Vol ${convertWeightFromKg(match.volumeKg || 0, weightUnit)} ${weightUnit})`;
+      label = formatBestSet(match, weightUnit) || `${value} ${weightUnit}`;
     }
     points.push({ date: s.localDate, value, label, unit, modality: mod, programName: s.dayTitle });
   }
@@ -1255,7 +1141,7 @@ function summarizeList(list) {
     for (const mod of sessionMods) {
       modalityCounts[mod] = (modalityCounts[mod] || 0) + 1;
     }
-    totalVolumeKg += s.metrics?.totalVolumeKg || 0;
+    totalVolumeKg += liftedVolumeKg(s);
     totalDistanceKm += s.metrics?.totalDistanceKm || 0;
     totalRounds += s.metrics?.totalRounds || 0;
     const loggedCardioBoxingMin = (s.items || []).reduce((sum, it) => {
@@ -1302,53 +1188,11 @@ export function computePeriodRecap(periodType, offset, allSessions, allPrograms,
   const curr = summarizeList(currentSessions);
   const prev = summarizeList(prevSessions);
 
-  // Detect PRs / best performances inside the current period (chronological, keeping best PR per movement)
-  const winsByMovement = new Map();
-  const earlierSessions = allSessions
-    .filter((s) => s.localDate < bounds.startStr && s.status === 'completed')
-    .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
-  const priorBestTopKg = new Map();
-  const priorBestPace = new Map();
-
-  for (const s of earlierSessions) {
-    for (const item of s.items || []) {
-      const k = item.name?.toLowerCase();
-      if (item.topWeightKg) {
-        priorBestTopKg.set(k, Math.max(priorBestTopKg.get(k) || 0, item.topWeightKg));
-      }
-      if (item.paceSecPerKm) {
-        const curBest = priorBestPace.get(k);
-        priorBestPace.set(k, curBest ? Math.min(curBest, item.paceSecPerKm) : item.paceSecPerKm);
-      }
-    }
-  }
-
-  const chronologicalCurrent = [...currentSessions]
-    .filter((x) => x.status === 'completed')
-    .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
-
-  for (const s of chronologicalCurrent) {
-    for (const item of s.items || []) {
-      const k = item.name?.toLowerCase();
-      if (item.topWeightKg) {
-        const prevBest = priorBestTopKg.get(k);
-        if (prevBest && item.topWeightKg > prevBest) {
-          const displayW = convertWeightFromKg(item.topWeightKg, weightUnit);
-          winsByMovement.set(`w:${k}`, `New PR: ${item.name} at ${displayW} ${weightUnit} (${s.localDate})`);
-        }
-        priorBestTopKg.set(k, Math.max(prevBest || 0, item.topWeightKg));
-      }
-      if (item.paceSecPerKm) {
-        const prevPace = priorBestPace.get(k);
-        if (prevPace && item.paceSecPerKm < prevPace) {
-          const dispPace = Math.round(item.paceSecPerKm * (distUnit === 'mi' ? 1.60934 : 1));
-          winsByMovement.set(`p:${k}`, `Fastest Pace: ${item.name} @ ${formatSecondsToTime(dispPace)}/${distUnit} (${s.localDate})`);
-        }
-        priorBestPace.set(k, prevPace ? Math.min(prevPace, item.paceSecPerKm) : item.paceSecPerKm);
-      }
-    }
-  }
-  const wins = [...winsByMovement.values()];
+  const inPeriod = collectRecords((allSessions || []).filter((s) => s.localDate <= bounds.endStr)).broken.filter(
+    (r) => r.date >= bounds.startStr
+  );
+  const records = summarizeBrokenRecords(inPeriod, weightUnit, distUnit);
+  const wins = records.map((r) => `${r.name}: ${r.value}${r.why ? `, ${r.why}` : ''}`);
 
   // Program transitions occurring during this period
   const programSwitches = (allPrograms || [])
@@ -1382,6 +1226,7 @@ export function computePeriodRecap(periodType, offset, allSessions, allPrograms,
     displayVolume: convertWeightFromKg(curr.totalVolumeKg, weightUnit),
     displayDistance: convertDistanceFromKm(curr.totalDistanceKm, distUnit),
     wins: wins.slice(0, 5),
+    records,
     plateaus: plateaus.slice(0, 3),
     muscleBalance,
     muscleSetLandmarks,
@@ -1393,6 +1238,25 @@ export function computePeriodRecap(periodType, offset, allSessions, allPrograms,
       count,
     })),
   };
+}
+
+const MUSCLE_BUCKET = {
+  chest: 'Push', shoulders: 'Push', triceps: 'Push',
+  lats: 'Pull', 'middle back': 'Pull', 'lower back': 'Pull', traps: 'Pull', biceps: 'Pull', forearms: 'Pull', neck: 'Pull',
+  quadriceps: 'Legs', hamstrings: 'Legs', glutes: 'Legs', calves: 'Legs', adductors: 'Legs', abductors: 'Legs',
+  abdominals: 'Core',
+};
+const LEG_NAME = /\b(squats?|deadlifts?|rdls?|lunges?|leg press|leg ext\w*|leg curls?|calf|calves|hip thrusts?|glutes?|hamstrings?|quads?|hack|step-?ups?)\b/;
+
+/** Push, Pull, Legs or Core from the exercise library, then from the name. */
+function movementBucket(rawName, lowerName) {
+  if (LEG_NAME.test(lowerName)) return 'Legs';
+  const muscle = String(getExerciseMeta(rawName)?.primaryMuscles?.[0] || '').toLowerCase();
+  if (MUSCLE_BUCKET[muscle]) return MUSCLE_BUCKET[muscle];
+  if (/\b(planks?|crunch(es)?|abs?|core|twists?|sit-?ups?|leg raises?|hollow|l-sits?)\b/.test(lowerName)) return 'Core';
+  if (/\b(rows?|pull-?ups?|chin-?ups?|pulldowns?|curls?|face pulls?|rear delts?|shrugs?|lats?|biceps?)\b/.test(lowerName)) return 'Pull';
+  if (/\b(press(es)?|push-?ups?|dips?|fly(es|s)?|triceps?|pushdowns?|raises?|delts?|pecs?)\b/.test(lowerName)) return 'Push';
+  return null;
 }
 
 /**
@@ -1413,15 +1277,8 @@ export function computeMuscleBalance(sessions) {
       if (mod === 'mobility') continue;
       const workingSetsRaw = (item.sets || []).reduce((sum, st) => sum + getSetVolumeWeight(st), 0);
       const workingSets = Math.max(0.5, Number(workingSetsRaw.toFixed(1)) || 1);
-      if (/\b(plank|crunch|ab|core|twist|sit-?up|leg raise|hollow|l-sit)\b/.test(name)) {
-        buckets.Core += workingSets;
-      } else if (/\b(squat|deadlift|rdl|lunge|leg press|leg ext|leg curl|calf|hip thrust|glute|hamstring|quad|hack)\b/.test(name)) {
-        buckets.Legs += workingSets;
-      } else if (/\b(rows?|pull-?ups?|chin-?ups?|pulldowns?|curls?|face pulls?|rear delts?|shrugs?|lats?|biceps?)\b/.test(name)) {
-        buckets.Pull += workingSets;
-      } else {
-        buckets.Push += workingSets;
-      }
+      const bucket = movementBucket(item.name, name);
+      if (bucket) buckets[bucket] += workingSets;
     }
   }
   return Object.entries(buckets)
@@ -1440,6 +1297,7 @@ export function computeMuscleSetLandmarks(sessions) {
     Back: makeGroup(),
     Quads: makeGroup(),
     'Hamstrings & Glutes': makeGroup(),
+    Calves: makeGroup(),
     Shoulders: makeGroup(),
     Arms: makeGroup(),
     Core: makeGroup(),
@@ -1462,6 +1320,7 @@ export function computeMuscleSetLandmarks(sessions) {
     if (m === 'chest') return 'Chest';
     if (m === 'lats' || m === 'middle back' || m === 'lower back' || m === 'traps' || m === 'neck') return 'Back';
     if (m === 'quadriceps') return 'Quads';
+    if (m === 'calves') return 'Calves';
     if (m === 'hamstrings' || m === 'glutes' || m === 'adductors' || m === 'abductors') return 'Hamstrings & Glutes';
     if (m === 'shoulders') return 'Shoulders';
     if (m === 'biceps' || m === 'triceps' || m === 'forearms') return 'Arms';
@@ -1506,7 +1365,9 @@ export function computeMuscleSetLandmarks(sessions) {
       } else if (/\b(squat|lunge|leg press|hack)\b/.test(name)) {
         addWork('Quads', workingSets, shortName, 'primary');
         addWork('Hamstrings & Glutes', helperSets, shortName, 'helper');
-      } else if (/\b(leg ext|quad|calf)\b/.test(name)) {
+      } else if (/\bcal(f|ves)\b/.test(name)) {
+        addWork('Calves', workingSets, shortName, 'primary');
+      } else if (/\b(leg ext\w*|quads?)\b/.test(name)) {
         addWork('Quads', workingSets, shortName, 'primary');
       } else if (/\b(bench|chest press|push-?up|dip)\b/.test(name)) {
         addWork('Chest', workingSets, shortName, 'primary');
@@ -1527,8 +1388,6 @@ export function computeMuscleSetLandmarks(sessions) {
         addWork('Arms', workingSets, shortName, 'primary');
       } else if (/\b(shoulder|lateral raise|delt)\b/.test(name)) {
         addWork('Shoulders', workingSets, shortName, 'primary');
-      } else {
-        addWork('Chest', workingSets, shortName, 'primary');
       }
     }
   }
@@ -1546,61 +1405,29 @@ export function computeMuscleSetLandmarks(sessions) {
  * Builds the All-Time PR Vault across completed sessions (best e1RM, fastest run, best BW reps/hold).
  */
 export function computeAllTimePRs(allSessions, weightUnit = 'kg', distUnit = 'km') {
-  const bestByKey = new Map();
-  const completed = (allSessions || []).filter((s) => s.status === 'completed');
-
-  for (const s of completed) {
-    for (const item of s.items || []) {
-      if (item.isWarmup || item.skipped) continue;
-      const mod = item.itemModality || s.modality;
-      const key = item.canonicalId || item.name?.toLowerCase();
-      if (!key) continue;
-
-      if (['weightlifting', 'hypertrophy', 'calisthenics'].includes(mod)) {
-        if (item.isBodyweight && (item.topWeightKg || 0) === 0 && (item.totalReps || 0) > 0) {
-          const prev = bestByKey.get(key);
-          if (!prev || item.totalReps > prev.score) {
-            const isHold = Boolean(item.isTimedHold);
-            bestByKey.set(key, {
-              name: item.name,
-              valueText: isHold ? `${formatSecondsToTime(item.totalReps)} hold` : `${item.totalReps} reps`,
-              subText: 'Best total',
-              date: s.localDate,
-              score: item.totalReps,
-            });
-          }
-        } else if ((item.est1RMKg || 0) > 0) {
-          const prev = bestByKey.get(key);
-          if (!prev || item.est1RMKg > prev.score) {
-            const topDisp = convertWeightFromKg(item.topWeightKg || 0, weightUnit);
-            const e1rmDisp = convertWeightFromKg(item.est1RMKg || 0, weightUnit);
-            bestByKey.set(key, {
-              name: item.name,
-              valueText: `${topDisp} ${weightUnit}`,
-              subText: `e1RM ${e1rmDisp} ${weightUnit}`,
-              date: s.localDate,
-              score: item.est1RMKg,
-              topWeightKg: item.topWeightKg || 0,
-            });
-          }
-        }
-      } else if (mod === 'running' && (item.paceSecPerKm || 0) > 0) {
-        const prev = bestByKey.get(key);
-        if (!prev || item.paceSecPerKm < prev.score) {
-          const paceFactor = distUnit === 'mi' ? 1.60934 : 1;
-          bestByKey.set(key, {
-            name: item.name,
-            valueText: `${formatSecondsToTime(Math.round(item.paceSecPerKm * paceFactor))}/${distUnit}`,
-            subText: `${convertDistanceFromKm(item.distanceKm || 0, distUnit)} ${distUnit}`,
-            date: s.localDate,
-            score: item.paceSecPerKm,
-          });
-        }
-      }
-    }
+  const { best } = collectRecords(allSessions);
+  const byGroup = new Map();
+  for (const rec of best.values()) {
+    const key = ['run', 'rounds', 'wod'].includes(rec.group) ? rec.slot : rec.group;
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(rec);
   }
-
-  return [...bestByKey.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+  const rank = { weight: 0, max: 2, repsAt: 3 };
+  return [...byGroup.values()]
+    .map((list) => {
+      const main = [...list].sort((a, b) => (rank[a.kind] ?? 1) - (rank[b.kind] ?? 1))[0];
+      const max = list.find((r) => r.kind === 'max');
+      return {
+        name: main.name,
+        kind: main.kind,
+        valueText: formatRecordValue(main, weightUnit, distUnit),
+        subText: max && max.reps > 1 ? `Estimated one-rep max ${Math.round(convertWeightFromKg(max.score, weightUnit))} ${weightUnit}` : '',
+        date: main.date,
+        score: main.score,
+        ...(main.kind === 'weight' ? { topWeightKg: main.weightKg } : {}),
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /**
@@ -1642,34 +1469,13 @@ export function computeWeekStreak(allSessions) {
  * Detects lifts whose Est. 1RM has been flat or declining across the last 3 completed logs.
  */
 export function detectPlateaus(allSessions, weightUnit = 'kg') {
-  const byMovement = new Map();
-  const completed = [...(allSessions || [])]
-    .filter((s) => s.status === 'completed')
+  const usable = [...(allSessions || [])]
+    .filter((s) => s.status === 'completed' && s.phaseTag !== 'deload')
+    .filter((s) => !(summarizeReadiness(s.readiness)?.avg < 2.6))
     .sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.timestamp || 0) - (b.timestamp || 0));
-
-  for (const s of completed) {
-    if (s.phaseTag === 'deload') continue;
-    const rSum = summarizeReadiness(s.readiness);
-    if (rSum && rSum.avg < 2.6) continue;
-    for (const item of s.items || []) {
-      if (item.isWarmup || item.skipped || !(item.est1RMKg > 0)) continue;
-      const key = item.canonicalId || item.name?.toLowerCase();
-      if (!byMovement.has(key)) byMovement.set(key, { name: item.name, points: [] });
-      byMovement.get(key).points.push(item.est1RMKg);
-    }
-  }
-
-  const alerts = [];
-  for (const { name, points } of byMovement.values()) {
-    if (points.length < 3) continue;
-    const recent = points.slice(-3);
-    const [first, , last] = recent;
-    if (last <= first) {
-      const disp = convertWeightFromKg(last, weightUnit);
-      alerts.push(`${name} e1RM flat at ~${disp} ${weightUnit} for 3 sessions — try a deload or rep-range shift.`);
-    }
-  }
-  return alerts;
+  return findPlateaus(usable, weightUnit).map(
+    (p) => `${p.name} has stayed at ${p.best} for 3 sessions. Try one more rep, or an easier week.`
+  );
 }
 
 /**
@@ -1724,13 +1530,16 @@ export function computeSessionEffortScore(session) {
   return Math.max(5, Math.min(100, Math.round(points)));
 }
 
+/** Machine, dumbbell and single-leg versions don't count for the barbell trophies. */
+const NOT_MAIN_LIFT = /\b(split|hack|goblet|smith|machine|leverage|cable|dumbbell|db|kettlebell|kb|incline|decline|pistol|jump|sissy|belt|landmine)\b/;
+
 /**
  * Evaluates offline Trophy Case milestones across all completed workouts.
  */
 export function computeMilestones(allSessions = [], athleteProfile = null) {
   const completed = (allSessions || []).filter((s) => s.status === 'completed');
   const totalSessions = completed.length;
-  const totalVolumeKg = completed.reduce((sum, s) => sum + (s.metrics?.totalVolumeKg || 0), 0);
+  const totalVolumeKg = completed.reduce((sum, s) => sum + liftedVolumeKg(s), 0);
   const totalDistKm = completed.reduce((sum, s) => sum + (s.metrics?.totalDistanceKm || 0), 0);
   const totalBoxingRounds = completed.reduce(
     (sum, s) =>
@@ -1767,8 +1576,9 @@ export function computeMilestones(allSessions = [], athleteProfile = null) {
   for (const s of completed) {
     for (const it of s.items || []) {
       const n = String(it.name || '').toLowerCase();
-      if (/bench press/.test(n)) bestBenchKg = Math.max(bestBenchKg, it.topWeightKg || 0);
-      if (/squat/.test(n) && !/split/.test(n)) bestSquatKg = Math.max(bestSquatKg, it.topWeightKg || 0);
+      if (it.isBodyweight || it.skipped) continue;
+      if (/bench press/.test(n) && !NOT_MAIN_LIFT.test(n)) bestBenchKg = Math.max(bestBenchKg, it.topWeightKg || 0);
+      if (/squat/.test(n) && !NOT_MAIN_LIFT.test(n)) bestSquatKg = Math.max(bestSquatKg, it.topWeightKg || 0);
     }
   }
 

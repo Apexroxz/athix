@@ -15,7 +15,8 @@ const GROUP_TO_MUSCLE_IDS = {
     'lower-back-erectors-left',
     'lower-back-erectors-right',
   ],
-  Quads: ['quads-left', 'quads-right', 'calves-gastroc-medial-left', 'calves-gastroc-medial-right'],
+  Quads: ['quads-left', 'quads-right'],
+  Calves: ['calves-gastroc-medial-left', 'calves-gastroc-medial-right'],
   'Hamstrings & Glutes': [
     'hamstrings-medial-left',
     'hamstrings-lateral-left',
@@ -161,15 +162,15 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
           <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#facc15', flexShrink: 0 }} aria-hidden="true" />
-          Low
+          Less
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
           <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#f97316', flexShrink: 0 }} aria-hidden="true" />
-          Mod
+          More
         </span>
         <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap' }}>
           <span style={{ width: '12px', height: '12px', borderRadius: '4px', background: '#dc2626', flexShrink: 0 }} aria-hidden="true" />
-          High
+          Most
         </span>
       </div>
 
@@ -202,7 +203,7 @@ export default function MuscleHeatMap({ muscleBalance = [], muscleSetLandmarks =
         </div>
       ) : (
         <div className="small muted" style={{ marginBlockStart: '0.45rem', textAlign: 'center' }}>
-          Tap any muscle to see sets and exercises.
+          Colours compare your muscles with each other. Tap one to see its sets.
         </div>
       )}
     </div>

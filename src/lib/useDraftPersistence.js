@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { db, toLocalDateString } from './db.js';
 import { isItemCompleted } from './sessionModel.js';
+import { draftHasWork } from './sessionSave.js';
 
 /**
  * In-progress workout draft detection + autosave.
@@ -47,10 +48,7 @@ export function useDraftPersistence({
         ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${yesterdayStr}`),
       ];
       const checkDraft = async (k, d) => {
-        const hasTouched =
-          Boolean(d?.data?.hasEdits) ||
-          d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
-        if (!cancelled && hasTouched) {
+        if (!cancelled && draftHasWork(d)) {
           const isFreestyle = k.startsWith('draft-freestyle-');
           const dateMatch = String(k).match(/(\d{4}-\d{2}-\d{2})$/);
           const draftDate = dateMatch ? dateMatch[1] : todayStr;
@@ -65,7 +63,7 @@ export function useDraftPersistence({
             isFromPreviousDay: draftDate !== todayStr,
             isFreestyle,
             dayId: matchedDay?.id || null,
-            title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || 'Workout'),
+            title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || d?.data?.dayTitle || 'Workout'),
             doneCount: doneCnt,
             totalCount: draftItems.length,
           });
@@ -110,6 +108,7 @@ export function useDraftPersistence({
               startedAt: sessionStartedAt,
               lastActivityAt,
               hasEdits: hasDraftEdits,
+              dayTitle: freestyleMode ? null : selectedDay?.title || null,
             },
             updatedAt: Date.now(),
           })

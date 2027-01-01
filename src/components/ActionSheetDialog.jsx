@@ -4,7 +4,7 @@ import SortableExerciseList from './SortableExerciseList.jsx';
 import { db } from '../lib/db.js';
 import { generateWarmupSets } from '../lib/gymUtilities.js';
 import { getShortExerciseName, resolveMovementName } from '../lib/exerciseCatalog.js';
-import { LIFTING_MODS } from '../lib/sessionModel.js';
+import { LIFTING_MODS, stampSetDoneState } from '../lib/sessionModel.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 
 export default function ActionSheetDialog({
@@ -14,8 +14,7 @@ export default function ActionSheetDialog({
   items,
   setItems,
   displayModality,
-  expandedSetRows,
-  setExpandedSetRows,
+  formatSetsToRaw,
   setNoteSheetIndex,
   setPlateCalcWeight,
   updateItem,
@@ -114,7 +113,7 @@ export default function ActionSheetDialog({
                   <CaretLeft size={16} weight="bold" aria-hidden="true" />
                   <span>Back</span>
                 </button>
-                <h2 id="action-sheet-title" className="sheet-title" style={{ fontSize: '0.98rem' }}>
+                <h2 id="action-sheet-title" className="sheet-title">
                   Reorder workout
                 </h2>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={closeSheet} aria-label="Close">
@@ -146,7 +145,7 @@ export default function ActionSheetDialog({
         return (
           <div>
             <div className="dialog-header">
-              <h2 id="action-sheet-title" className="sheet-title" style={{ fontSize: '0.98rem' }}>
+              <h2 id="action-sheet-title" className="sheet-title">
                 {getShortExerciseName(sheetItem.name)}
               </h2>
               <button type="button" className="btn btn-ghost btn-sm" onClick={closeSheet} aria-label="Close actions">
@@ -157,9 +156,240 @@ export default function ActionSheetDialog({
             <div style={{ display: 'grid', gap: '0.75rem' }}>
               {/* Section 1: Change today (quick mid-workout fixes) */}
               <div style={{ display: 'grid', gap: '0.4rem' }}>
-                <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  Change today
+                <div style={{ display: 'grid', gridTemplateColumns: items.length > 1 ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: '0.4rem' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setExercisePicker({ mode: 'swap', index: sheetIdx });
+                      setSwapQuery('');
+                      closeSheet();
+                    }}
+                  >
+                    Swap
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      const nextSkipped = !sheetItem.skipped;
+                      updateItem(sheetIdx, { skipped: nextSkipped, touched: true });
+                      setHasDraftEdits(true);
+                      closeSheet();
+                      onNotify(
+                        nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`,
+                        {
+                          label: 'Undo',
+                          onClick: () => {
+                            updateItem(sheetIdx, { skipped: !nextSkipped, touched: true });
+                            setHasDraftEdits(true);
+                          },
+                        }
+                      );
+                    }}
+                  >
+                    {sheetItem.skipped ? 'Unskip' : 'Skip'}
+                  </button>
+                  {items.length > 1 && (
+                    <button type="button" className="btn" onClick={() => setReorderMode(true)}>
+                      Reorder
+                    </button>
+                  )}
                 </div>
+              </div>
+
+              {/* Section 2: Tools */}
+              <div style={{ display: 'grid', gap: '0.4rem' }}>
+                {sheetLift && !sheetItem.skipped && sheetItem.prevMatch?.sets?.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      const before = sheetItem.sets || [];
+                      const nextSets = sheetItem.prevMatch.sets
+                        .filter((s) => !s.isWarmup)
+                        .map((s) => stampSetDoneState({ weightKg: s.weightKg || 0, reps: s.reps, ...(s.holdSec ? { holdSec: s.holdSec } : {}) }, true));
+                      updateItem(sheetIdx, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, sheetItem.isBodyweight), touched: true });
+                      setHasDraftEdits(true);
+                      closeSheet();
+                      onNotify('All sets logged the same as last time.', {
+                        label: 'Undo',
+                        onClick: () => updateItem(sheetIdx, { sets: before, rawQuickInput: formatSetsToRaw(before, sheetItem.isBodyweight) }),
+                      });
+                    }}
+                  >
+                    Log all sets same as last time
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    setNoteSheetIndex(sheetIdx);
+                    closeSheet();
+                  }}
+                >
+                  {sheetItem.note || sheetItem.setTag ? 'Edit note' : 'Add a note'}
+                </button>
+                {sheetLift && !sheetItem.isBodyweight && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ justifyContent: 'flex-start' }}
+                      onClick={() => {
+                        const warmups = generateWarmupSets(topKg || 60, weightUnit);
+                        const existingSets = (sheetItem.sets || []).filter((s) => !s.isWarmup);
+                        updateItem(sheetIdx, {
+                          sets: [...warmups, ...existingSets],
+                          touched: true,
+                        });
+                        setFocusedIndex(sheetIdx);
+                        closeSheet();
+                        onNotify(`Added ${warmups.length} warm-up sets. They don’t count in Compare.`);
+                      }}
+                    >
+                      <Flame size={15} weight="duotone" aria-hidden="true" />
+                      Add warm-ups
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ justifyContent: 'flex-start' }}
+                      onClick={() => {
+                        setPlateCalcWeight(convertWeightFromKg(topKg || 60, weightUnit));
+                        closeSheet();
+                      }}
+                    >
+                      <Calculator size={15} weight="duotone" aria-hidden="true" />
+                      Plates
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Section 3: More (collapsed by default for calm UX) */}
+              <div style={{ display: 'grid', gap: '0.4rem', paddingBlockStart: '0' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ justifyContent: 'space-between' }}
+                  aria-expanded={showMore}
+                  onClick={() => setShowMore((v) => !v)}
+                >
+                  <span>More</span>
+                  <span>{showMore ? '−' : '+'}</span>
+                </button>
+                {showMore && (
+                  <div style={{ display: 'grid', gap: '0.75rem' }}>
+                {(sheetLift || (sheetItem.itemModality || displayModality) === 'calisthenics') && (sheetItem.sets || []).length > 0 && (() => {
+                  const safeSi = Math.min(Math.max(0, activeSetIndex), (sheetItem.sets || []).length - 1);
+                  const curS = sheetItem.sets[safeSi] || {};
+                  const curTag = curS.isFailure
+                    ? 'failure'
+                    : curS.isWarmup || curS.setType === 'warmup'
+                    ? 'warmup'
+                    : curS.setType === 'drop'
+                    ? 'drop'
+                    : 'working';
+                  const applyTag = (tag) => {
+                    const nextSets = (sheetItem.sets || []).map((s, si) => {
+                      if (si !== safeSi) return s;
+                      if (tag === 'warmup') return { ...s, setType: 'warmup', isWarmup: true, isFailure: false };
+                      if (tag === 'drop') return { ...s, setType: 'drop', isWarmup: false, isFailure: false };
+                      if (tag === 'failure') return { ...s, setType: 'straight', isWarmup: false, isFailure: true };
+                      return { ...s, setType: 'straight', isWarmup: false, isFailure: false };
+                    });
+                    updateItem(sheetIdx, { sets: nextSets, touched: true });
+                    setHasDraftEdits(true);
+                    closeSheet();
+                    onNotify(`Set ${safeSi + 1} marked as ${tag === 'working' ? 'working set' : tag}.`);
+                  };
+                  return (
+                    <div style={{ display: 'grid', gap: '0.25rem' }}>
+                      <span className="small muted">Set {safeSi + 1} type</span>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.3rem' }}>
+                        {[
+                          { id: 'working', label: 'Normal' },
+                          { id: 'warmup', label: 'Warm-up' },
+                          { id: 'drop', label: 'Drop' },
+                          { id: 'failure', label: 'Failure' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`seg-btn ${curTag === opt.id ? 'active' : ''}`}
+                            aria-pressed={curTag === opt.id}
+                            style={{ minBlockSize: '48px', padding: '0.2rem 0.25rem', fontSize: '0.78rem' }}
+                            onClick={() => applyTag(opt.id)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+                {sheetLift && (
+                  <div style={{ display: 'grid', gap: '0.25rem' }}>
+                    <span className="small muted">Rest after each set</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '0.28rem' }}>
+                      {[
+                        { label: 'Auto', val: null },
+                        { label: '60 s', val: 60 },
+                        { label: '90 s', val: 90 },
+                        { label: '2 min', val: 120 },
+                        { label: '3 min', val: 180 },
+                      ].map((opt) => {
+                        const active = (sheetItem.restSec ?? null) === opt.val;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            className={`seg-btn ${active ? 'active' : ''}`}
+                            aria-pressed={active}
+                            style={{ minBlockSize: '48px', padding: '0.2rem 0.15rem', fontSize: '0.78rem' }}
+                            onClick={() => {
+                              updateItem(sheetIdx, { restSec: opt.val, touched: true });
+                              setHasDraftEdits(true);
+                              onNotify(opt.val ? `Rest timer set to ${opt.label} for ${getShortExerciseName(sheetItem.name)}.` : 'Rest timer set to Auto.');
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {items.length > 1 && (sheetItem.supersetGroup || sheetIdx < items.length - 1) && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      if (sheetItem.supersetGroup) {
+                        const grp = sheetItem.supersetGroup;
+                        setItems((prev) => prev.map((it) => (it.supersetGroup === grp ? { ...it, supersetGroup: null } : it)));
+                        closeSheet();
+                        onNotify('Superset removed.');
+                      } else {
+                        const nextGroup = String.fromCharCode(65 + (sheetIdx % 6));
+                        setItems((prev) =>
+                          prev.map((it, i) =>
+                            i === sheetIdx || i === sheetIdx + 1 ? { ...it, supersetGroup: nextGroup } : it
+                          )
+                        );
+                        closeSheet();
+                        onNotify(`Paired ${sheetItem.name} + ${items[sheetIdx + 1].name} as Superset ${nextGroup}.`);
+                      }
+                    }}
+                  >
+                    {sheetItem.supersetGroup ? 'Stop superset' : `Superset with ${getShortExerciseName(items[sheetIdx + 1].name)}`}
+                  </button>
+                )}
                 {editingName ? (
                   <div style={{ display: 'grid', gap: '0.35rem' }}>
                     <input
@@ -276,49 +506,44 @@ export default function ActionSheetDialog({
                     }}
                   >
                     <PencilSimple size={15} weight="bold" aria-hidden="true" />
-                    Edit name
+                    Rename
                   </button>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: items.length > 1 ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: '0.4rem' }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setExercisePicker({ mode: 'swap', index: sheetIdx });
-                      setSwapQuery('');
-                      closeSheet();
-                    }}
-                  >
-                    Swap
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      const nextSkipped = !sheetItem.skipped;
-                      updateItem(sheetIdx, { skipped: nextSkipped, touched: true });
-                      setHasDraftEdits(true);
-                      closeSheet();
-                      onNotify(
-                        nextSkipped ? `Skipped ${getShortExerciseName(sheetItem.name)}.` : `Restored ${getShortExerciseName(sheetItem.name)}.`,
-                        {
-                          label: 'Undo',
-                          onClick: () => {
-                            updateItem(sheetIdx, { skipped: !nextSkipped, touched: true });
-                            setHasDraftEdits(true);
-                          },
-                        }
+                    {sheetLift && !sheetItem.isBodyweight && (sheetItem.prevMatch?.est1RMKg > 0 || topKg > 0) && (() => {
+                      const base1RmKg = sheetItem.prevMatch?.est1RMKg || Math.round(topKg * 1.15);
+                      return (
+                        <div style={{ display: 'grid', gap: '0.3rem', paddingBlock: '0.2rem' }}>
+                          <span className="small muted">Set weight from your best (about {convertWeightFromKg(base1RmKg, weightUnit)}{weightUnit}):</span>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            {[65, 75, 80, 85].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ padding: '0.25rem 0.55rem', minInlineSize: '48px', minBlockSize: '44px', fontSize: '0.8rem' }}
+                                onClick={() => {
+                                  const rawDisp = convertWeightFromKg(base1RmKg * (pct / 100), weightUnit);
+                                  const step = weightUnit === 'lbs' ? 5 : 2.5;
+                                  const roundedDisp = Math.max(step, Math.round(rawDisp / step) * step);
+                                  const nextKg = weightUnit === 'lbs' ? Number((roundedDisp / 2.20462).toFixed(2)) : roundedDisp;
+                                  updateItem(sheetIdx, {
+                                    sets: (sheetItem.sets || []).map((s) => (s.isWarmup ? s : { ...s, weightKg: nextKg, edited: true })),
+                                    touched: true,
+                                  });
+                                  closeSheet();
+                                  onNotify(`Set working weight to ${roundedDisp} ${weightUnit} (${pct}% of your best).`);
+                                }}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       );
-                    }}
-                  >
-                    {sheetItem.skipped ? 'Unskip' : 'Skip'}
-                  </button>
-                  {items.length > 1 && (
-                    <button type="button" className="btn" onClick={() => setReorderMode(true)}>
-                      Reorder
-                    </button>
-                  )}
-                </div>
+                    })()}
+                  </div>
+                )}
+              </div>
                 {items.length > 1 && (
                   <>
                     <button
@@ -411,229 +636,6 @@ export default function ActionSheetDialog({
                     )}
                   </>
                 )}
-              </div>
-
-              {/* Section 2: Tools */}
-              <div style={{ display: 'grid', gap: '0.4rem' }}>
-                <div className="small muted" style={{ fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  Tools
-                </div>
-                {sheetLift && (
-                  <div style={{ display: 'grid', gap: '0.25rem' }}>
-                    <span className="small muted">Rest timer for this exercise</span>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.28rem' }}>
-                      {[
-                        { label: 'Auto', val: null },
-                        { label: '60s', val: 60 },
-                        { label: '90s', val: 90 },
-                        { label: '2m', val: 120 },
-                        { label: '3m', val: 180 },
-                      ].map((opt) => {
-                        const active = (sheetItem.restSec ?? null) === opt.val;
-                        return (
-                          <button
-                            key={opt.label}
-                            type="button"
-                            className={`seg-btn ${active ? 'active' : ''}`}
-                            aria-pressed={active}
-                            style={{ minBlockSize: '40px', padding: '0.2rem 0.15rem', fontSize: '0.78rem' }}
-                            onClick={() => {
-                              updateItem(sheetIdx, { restSec: opt.val, touched: true });
-                              setHasDraftEdits(true);
-                              onNotify(opt.val ? `Rest timer set to ${opt.label} for ${getShortExerciseName(sheetItem.name)}.` : 'Rest timer set to Auto.');
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setNoteSheetIndex(sheetIdx);
-                    closeSheet();
-                  }}
-                >
-                  {sheetItem.note || sheetItem.setTag ? 'Edit note & effort' : 'Add note & effort'}
-                </button>
-                {(sheetLift || (sheetItem.itemModality || displayModality) === 'calisthenics') && (sheetItem.sets || []).length > 0 && (() => {
-                  const safeSi = Math.min(Math.max(0, activeSetIndex), (sheetItem.sets || []).length - 1);
-                  const curS = sheetItem.sets[safeSi] || {};
-                  const curTag = curS.isFailure
-                    ? 'failure'
-                    : curS.isWarmup || curS.setType === 'warmup'
-                    ? 'warmup'
-                    : curS.setType === 'drop'
-                    ? 'drop'
-                    : 'working';
-                  const applyTag = (tag) => {
-                    const nextSets = (sheetItem.sets || []).map((s, si) => {
-                      if (si !== safeSi) return s;
-                      if (tag === 'warmup') return { ...s, setType: 'warmup', isWarmup: true, isFailure: false };
-                      if (tag === 'drop') return { ...s, setType: 'drop', isWarmup: false, isFailure: false };
-                      if (tag === 'failure') return { ...s, setType: 'straight', isWarmup: false, isFailure: true };
-                      return { ...s, setType: 'straight', isWarmup: false, isFailure: false };
-                    });
-                    updateItem(sheetIdx, { sets: nextSets, touched: true });
-                    setHasDraftEdits(true);
-                    closeSheet();
-                    onNotify(`Set ${safeSi + 1} marked as ${tag === 'working' ? 'working set' : tag}.`);
-                  };
-                  return (
-                    <div style={{ display: 'grid', gap: '0.25rem' }}>
-                      <span className="small muted">Set {safeSi + 1} type</span>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.3rem' }}>
-                        {[
-                          { id: 'working', label: 'Normal' },
-                          { id: 'warmup', label: 'Warm-up' },
-                          { id: 'drop', label: 'Drop' },
-                          { id: 'failure', label: 'Failure' },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`seg-btn ${curTag === opt.id ? 'active' : ''}`}
-                            aria-pressed={curTag === opt.id}
-                            style={{ minBlockSize: '40px', padding: '0.2rem 0.25rem', fontSize: '0.78rem' }}
-                            onClick={() => applyTag(opt.id)}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-                {sheetLift && !sheetItem.isBodyweight && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ justifyContent: 'flex-start' }}
-                      onClick={() => {
-                        const warmups = generateWarmupSets(topKg || 60, weightUnit);
-                        const existingSets = (sheetItem.sets || []).filter((s) => !s.isWarmup);
-                        updateItem(sheetIdx, {
-                          sets: [...warmups, ...existingSets],
-                          touched: true,
-                        });
-                        setFocusedIndex(sheetIdx);
-                        closeSheet();
-                        onNotify(`Added ${warmups.length} warm-up set(s) (excluded from PRs).`);
-                      }}
-                    >
-                      <Flame size={15} weight="duotone" aria-hidden="true" />
-                      Warm-ups
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ justifyContent: 'flex-start' }}
-                      onClick={() => {
-                        setPlateCalcWeight(convertWeightFromKg(topKg || 60, weightUnit));
-                        closeSheet();
-                      }}
-                    >
-                      <Calculator size={15} weight="duotone" aria-hidden="true" />
-                      Plate calc
-                    </button>
-                  </div>
-                )}
-                {items.length > 1 && (sheetItem.supersetGroup || sheetIdx < items.length - 1) && (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ justifyContent: 'flex-start' }}
-                    onClick={() => {
-                      if (sheetItem.supersetGroup) {
-                        const grp = sheetItem.supersetGroup;
-                        setItems((prev) => prev.map((it) => (it.supersetGroup === grp ? { ...it, supersetGroup: null } : it)));
-                        closeSheet();
-                        onNotify('Unlinked superset.');
-                      } else {
-                        const nextGroup = String.fromCharCode(65 + (sheetIdx % 6));
-                        setItems((prev) =>
-                          prev.map((it, i) =>
-                            i === sheetIdx || i === sheetIdx + 1 ? { ...it, supersetGroup: nextGroup } : it
-                          )
-                        );
-                        closeSheet();
-                        onNotify(`Paired ${sheetItem.name} + ${items[sheetIdx + 1].name} as Superset ${nextGroup}.`);
-                      }
-                    }}
-                  >
-                    {sheetItem.supersetGroup ? `Unlink Superset ${sheetItem.supersetGroup}` : 'Pair as Superset with next'}
-                  </button>
-                )}
-              </div>
-
-              {/* Section 3: More (collapsed by default for calm UX) */}
-              <div style={{ display: 'grid', gap: '0.4rem', borderBlockStart: '1px solid var(--border)', paddingBlockStart: '0.5rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ justifyContent: 'space-between' }}
-                  aria-expanded={showMore}
-                  onClick={() => setShowMore((v) => !v)}
-                >
-                  <span>More</span>
-                  <span>{showMore ? '−' : '+'}</span>
-                </button>
-                {showMore && (
-                  <div style={{ display: 'grid', gap: '0.4rem' }}>
-                    {sheetLift && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ justifyContent: 'flex-start' }}
-                        onClick={() => {
-                          setExpandedSetRows((p) => ({ ...p, [sheetIdx]: !p[sheetIdx] }));
-                          closeSheet();
-                        }}
-                      >
-                        {expandedSetRows[sheetIdx] ? 'Hide numeric inputs' : 'Type all sets numerically'}
-                      </button>
-                    )}
-                    {sheetLift && !sheetItem.isBodyweight && (sheetItem.prevMatch?.est1RMKg > 0 || topKg > 0) && (() => {
-                      const base1RmKg = sheetItem.prevMatch?.est1RMKg || Math.round(topKg * 1.15);
-                      return (
-                        <div style={{ display: 'grid', gap: '0.3rem', paddingBlock: '0.2rem' }}>
-                          <span className="small muted">Use % of your best ({convertWeightFromKg(base1RmKg, weightUnit)}{weightUnit}):</span>
-                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                            {[65, 75, 80, 85].map((pct) => (
-                              <button
-                                key={pct}
-                                type="button"
-                                className="btn btn-sm"
-                                style={{ padding: '0.25rem 0.55rem', minInlineSize: '48px', minBlockSize: '44px', fontSize: '0.8rem' }}
-                                onClick={() => {
-                                  const rawDisp = convertWeightFromKg(base1RmKg * (pct / 100), weightUnit);
-                                  const step = weightUnit === 'lbs' ? 5 : 2.5;
-                                  const roundedDisp = Math.max(step, Math.round(rawDisp / step) * step);
-                                  const nextKg = weightUnit === 'lbs' ? Number((roundedDisp / 2.20462).toFixed(2)) : roundedDisp;
-                                  updateItem(sheetIdx, {
-                                    sets: (sheetItem.sets || []).map((s) => (s.isWarmup ? s : { ...s, weightKg: nextKg, edited: true })),
-                                    touched: true,
-                                  });
-                                  closeSheet();
-                                  onNotify(`Set working weight to ${roundedDisp} ${weightUnit} (${pct}% of 1RM).`);
-                                }}
-                              >
-                                {pct}%
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         );

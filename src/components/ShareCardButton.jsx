@@ -3,7 +3,7 @@ import { Camera, DownloadSimple, ShareNetwork, X } from '@phosphor-icons/react';
 import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { buildShareCardData } from '../lib/shareCardModel.js';
-import { convertWeightFromKg } from '../lib/modalities.js';
+import { buildDays } from './WeekSquares.jsx';
 
 async function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -24,23 +24,23 @@ async function saveOrShareBlob(blob, filename, title, text, onNotify, mode = 'sh
     if (Capacitor.isNativePlatform()) {
       const { Filesystem, Directory } = await import('@capacitor/filesystem');
       const base64Data = await blobToBase64(blob);
-      const saved = await Filesystem.writeFile({
-        path: filename,
-        data: base64Data,
-        directory: Directory.Cache,
-      });
       if (mode === 'save') {
-        onNotify?.('Saved image to device.');
-        return;
+        try {
+          await Filesystem.writeFile({ path: `Athix/${filename}`, data: base64Data, directory: Directory.Documents, recursive: true });
+          onNotify?.('Saved in Documents, in the Athix folder.');
+          return;
+        } catch {
+          // This phone won't allow it directly, so the share sheet below offers "Save" instead.
+        }
       }
+      const saved = await Filesystem.writeFile({ path: filename, data: base64Data, directory: Directory.Cache });
       const { Share } = await import('@capacitor/share');
       await Share.share({ title, text, url: saved.uri, dialogTitle: 'Share Athix Card' });
-      onNotify?.('Ready to share.');
       return;
     }
   } catch (err) {
-    if (err?.name === 'AbortError') return;
-    onNotify?.('Could not share image. Try saving it instead.');
+    if (err?.name === 'AbortError' || /cancel/i.test(String(err?.message || ''))) return;
+    onNotify?.('Could not share the picture. Please try again.');
     return;
   }
 
@@ -160,41 +160,24 @@ function drawCoverPhoto(ctx, img, width, height) {
 }
 
 function drawBrandHeader(ctx, { x, y, p, fontDisplay, athleteName }) {
+  // The same mark as in the app header, drawn on its 100-unit grid.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(0.52, 0.52);
   ctx.fillStyle = p.brand;
   ctx.beginPath();
-  ctx.roundRect(x, y, 52, 52, 12);
+  ctx.roundRect(0, 0, 100, 100, 22);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.font = `700 38px ${fontDisplay}`;
-  ctx.fillText('A', x + 17, y + 39);
+  ctx.fill(new window.Path2D('M14 80 41 18h18l27 62H68L50 36 32 80Z'));
   ctx.fillStyle = '#f5c518';
-  ctx.fillRect(x + 13, y + 32, 26, 5);
+  ctx.fill(new window.Path2D('M36 68 64 52v13L36 81Z'));
+  ctx.restore();
 
   ctx.fillStyle = p.ink;
   ctx.font = `700 36px ${fontDisplay}`;
   const label = athleteName ? `ATHIX · ${athleteName.toUpperCase().slice(0, 16)}` : 'ATHIX';
   ctx.fillText(label, x + 68, y + 39);
-}
-
-function drawSessionTrace(ctx, { x, y, width, height, trace, trackColor }) {
-  if (!trace || trace.length < 2) return false;
-  ctx.fillStyle = trackColor;
-  ctx.beginPath();
-  ctx.roundRect(x, y + height - 6, width, 6, 3);
-  ctx.fill();
-
-  const barW = Math.max(8, Math.min(22, Math.floor((width * 0.55) / trace.length)));
-  const usableW = width - barW;
-  for (const bar of trace) {
-    const bx = x + Math.round(bar.pos * usableW);
-    const bh = Math.max(24, Math.round(height * bar.heightRatio));
-    const by = y + height - bh;
-    ctx.fillStyle = bar.color;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, barW, bh, 5);
-    ctx.fill();
-  }
-  return true;
 }
 
 function drawFooter(ctx, { x, y, width, p, fontSans, signature, dateLabel }) {
@@ -224,7 +207,6 @@ function drawRedesignedCard(ctx, {
   data,
   athleteProfile,
   photoImg,
-  weightUnit = 'kg',
   bwKg = 0,
   showBwRatio = false,
 }) {
@@ -354,100 +336,62 @@ function drawRedesignedCard(ctx, {
     return;
   }
 
-  // Default: "Today's Work" card
-  ctx.fillStyle = p.muted;
-  ctx.font = `700 28px ${fontSans}`;
-  ctx.fillText("TODAY'S WORK", padX, safeTop + 118);
-
-  fitFont(ctx, data.title.toUpperCase(), contentW, fontDisplay, story ? 96 : 72, 46, 700);
+  // The workout card: one giant number, then the exercises fill the rest. No empty middle.
+  let y = safeTop + (story ? 150 : 124);
+  fitFont(ctx, data.title, contentW, fontDisplay, story ? 76 : 60, 40, 700);
   ctx.fillStyle = p.ink;
-  ctx.fillText(data.title.toUpperCase(), padX, safeTop + (story ? 212 : 190));
+  ctx.fillText(data.title, padX, y);
 
-  // Hero line ("14 sets. Showed up." / "5 km · 5:24/km" / "6 rounds. Showed up.")
-  fitFont(ctx, data.heroLine, contentW, fontDisplay, story ? 104 : 74, 44, 700);
+  const list = data.exercises.slice(0, story ? 6 : 4);
+  const meta = [data.durationLabel, data.volumeLabel ? `${data.volumeLabel} lifted` : null].filter(Boolean).join('   ');
+  const listBottom = safeBottom - 74;
+  const rowH = story ? 112 : 78;
+  const listTop = listBottom - list.length * rowH;
+
+  const unitSize = story ? 60 : 44;
+  const room = listTop - y - unitSize - (meta ? 60 : 0) - (story ? 110 : 70);
+  const numSize = fitFont(ctx, data.hero.value, contentW, fontDisplay, Math.max(120, Math.min(story ? 460 : 300, room / 0.74)), 90, 700);
+  const capH = numSize * 0.7;
+  const blockH = capH + unitSize + 28 + (meta ? 60 : 0);
+  y += Math.max(36, (listTop - y - blockH) / 2) + capH;
   ctx.fillStyle = p.pr;
-  ctx.fillText(data.heroLine, padX, safeTop + (story ? 326 : 276));
-
-  let curY = safeTop + (story ? 395 : 326);
-
-  // Meta row: duration & volume (only if > 0; never show 0)
-  const metaBits = [];
-  if (data.durationLabel) metaBits.push(data.durationLabel);
-  if (data.volumeLabel) metaBits.push(data.volumeLabel);
-  if (metaBits.length > 0) {
+  ctx.fillText(data.hero.value, padX - numSize * 0.03, y);
+  y += unitSize + 20;
+  fitFont(ctx, data.hero.unit, contentW, fontDisplay, unitSize, 32, 700);
+  ctx.fillStyle = p.ink;
+  ctx.fillText(data.hero.unit, padX, y);
+  if (meta) {
     ctx.fillStyle = p.muted;
-    ctx.font = `600 ${story ? 34 : 28}px ${fontSans}`;
-    ctx.fillText(metaBits.join('  ·  '), padX, curY);
-    curY += story ? 72 : 54;
+    ctx.font = `400 ${story ? 36 : 30}px ${fontSans}`;
+    ctx.fillText(meta, padX, y + (story ? 60 : 48));
   }
 
-  // Session trace (hidden automatically if < 2 valid distinct timestamps)
-  if (data.trace.length >= 2) {
-    const traceH = story ? 140 : 96;
-    drawSessionTrace(ctx, {
-      x: padX,
-      y: curY,
-      width: contentW,
-      height: traceH,
-      trace: data.trace,
-      trackColor: p.barTrack,
-    });
-    curY += traceH + (story ? 74 : 46);
-  } else {
-    curY += story ? 40 : 20;
-  }
-
-  // Up to 3 top exercises with best set
-  if (data.topExercises.length > 0) {
-    const rowH = story ? 116 : 86;
-    const blockH = data.topExercises.length * rowH + 28;
-    const maxBlockY = safeBottom - 80 - blockH;
-    const listY = Math.min(curY, Math.max(curY, maxBlockY));
-
-    ctx.fillStyle = p.cardBg;
+  list.forEach((ex, i) => {
+    const ry = listTop + i * rowH + rowH * 0.64;
+    ctx.fillStyle = ex.color;
     ctx.beginPath();
-    ctx.roundRect(padX, listY, contentW, blockH, 22);
+    ctx.roundRect(padX, ry - (story ? 44 : 34), 12, story ? 56 : 42, 6);
     ctx.fill();
-
-    data.topExercises.forEach((ex, i) => {
-      const ry = listY + 72 + i * rowH;
-      // Sport accent bar
-      ctx.fillStyle = ex.color;
-      ctx.beginPath();
-      ctx.roundRect(padX + 26, ry - 34, 8, 42, 4);
-      ctx.fill();
-
-      ctx.fillStyle = p.ink;
-      fitFont(ctx, ex.name, contentW * 0.56, fontSans, story ? 36 : 30, 24, 700);
-      ctx.fillText(ex.name, padX + 52, ry);
-
-      ctx.fillStyle = ex.isPR ? p.pr : p.muted;
-      const rightText = ex.isPR ? `${ex.bestLabel}  PR` : ex.bestLabel;
-      fitFont(ctx, rightText, contentW * 0.36, fontDisplay, story ? 38 : 32, 24, 700);
-      ctx.textAlign = 'right';
-      ctx.fillText(rightText, padX + contentW - 26, ry + 1);
-      ctx.textAlign = 'left';
-    });
-  }
-
-  drawFooter(ctx, {
-    x: padX,
-    y: safeBottom,
-    width: contentW,
-    p,
-    fontSans,
-    signature: data.signature,
-    dateLabel: data.dateLabel,
+    const value = ex.isPR ? `${ex.bestLabel}  New best` : ex.bestLabel;
+    fitFont(ctx, value, contentW * 0.5, fontDisplay, story ? 48 : 38, 24, 700);
+    ctx.fillStyle = ex.isPR ? p.pr : p.ink;
+    ctx.textAlign = 'right';
+    ctx.fillText(value, padX + contentW, ry);
+    const used = ctx.measureText(value).width;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = p.ink;
+    fitFont(ctx, ex.name, contentW - used - 72, fontSans, story ? 40 : 32, 22, 600);
+    ctx.fillText(ex.name, padX + 36, ry, contentW - used - 60);
   });
 
-  // Unused param lint guard
-  void weightUnit;
+  drawFooter(ctx, { x: padX, y: safeBottom, width: contentW, p, fontSans, signature: data.signature, dateLabel: data.dateLabel });
 }
 
 async function renderShareBlob(opts) {
   const size = opts.size || 'story';
   const width = 1080;
   const height = size === 'story' ? 1920 : 1080;
+  await document.fonts?.ready;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -456,125 +400,127 @@ async function renderShareBlob(opts) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+/** The week or month as a picture, always on ink like the Wrap page. */
 export async function generateWrapPosterCard({
-  periodType,
-  recap,
-  weightUnit,
-  athleteProfile,
-  allSessions = [],
-  size = 'story',
-  onNotify,
+  periodType, recap, weekStreak = 0, weightUnit, distUnit = 'km', athleteProfile, allSessions = [], size = 'story', mode = 'share', onNotify,
 }) {
   try {
+    await document.fonts?.ready;
+    const story = size === 'story';
     const width = 1080;
-    const height = size === 'story' ? 1920 : 1080;
+    const height = story ? 1920 : 1080;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    const story = size === 'story';
     const padX = story ? 84 : 68;
     const contentW = width - padX * 2;
     const safeTop = story ? 270 : 68;
     const safeBottom = story ? height - 270 : height - 64;
     const fontDisplay = '"Barlow Condensed", system-ui, sans-serif';
     const fontSans = '"Barlow", system-ui, sans-serif';
-    const p = stylePalette(defaultCardStyle(), false);
+    const p = { ...stylePalette('dark', false), bg: '#0E1424' };
 
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, width, height);
     drawBrandHeader(ctx, { x: padX, y: safeTop, p, fontDisplay, athleteName: athleteProfile?.name || '' });
 
-    const heading = periodType === 'week' ? 'WEEKLY WRAP' : 'MONTHLY WRAP';
-    ctx.fillStyle = p.pr;
-    ctx.font = `700 30px ${fontSans}`;
-    ctx.fillText(heading, padX, safeTop + 130);
-
-    const sessionsCount = Number(recap?.curr?.sessionsCount) || 0;
-    const headline = `${sessionsCount} ${sessionsCount === 1 ? 'workout' : 'workouts'}. Showed up.`;
-    fitFont(ctx, headline.toUpperCase(), contentW, fontDisplay, story ? 104 : 78, 48, 700);
-    ctx.fillStyle = p.ink;
-    ctx.fillText(headline.toUpperCase(), padX, safeTop + (story ? 235 : 210));
-
-    // Training day squares
-    const days = [...new Set((allSessions || []).filter((s) => s.status === 'completed' && s.localDate).map((s) => s.localDate))].slice(-28);
-    if (days.length > 0) {
-      const cols = 7;
-      const gap = 14;
-      const sq = Math.min(72, Math.floor((contentW - gap * (cols - 1)) / cols));
-      const sy0 = safeTop + (story ? 310 : 265);
-      for (let i = 0; i < 28; i += 1) {
-        const r = Math.floor(i / cols);
-        const c = i % cols;
-        ctx.fillStyle = i < days.length ? p.brand : p.chipInactive;
-        ctx.beginPath();
-        ctx.roundRect(padX + c * (sq + gap), sy0 + r * (sq + gap), sq, sq, 12);
-        ctx.fill();
-      }
-    }
-
-    const stats = [];
-    const vol = Number(recap?.displayVolume) || 0;
-    if (vol > 0) stats.push(['VOLUME', `${vol.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnit}`]);
-    const durMin = Math.round(Number(recap?.curr?.totalDurationMin) || 0);
-    if (durMin > 0) stats.push(['ACTIVE TIME', durMin >= 60 ? `${(durMin / 60).toFixed(1)} h` : `${durMin} min`]);
-
-    let sy = safeBottom - 210;
-    for (const [k, v] of stats.slice(0, 2)) {
-      ctx.fillStyle = p.muted;
-      ctx.font = `600 28px ${fontSans}`;
-      ctx.fillText(k, padX, sy);
-      ctx.fillStyle = p.ink;
-      ctx.font = `700 44px ${fontDisplay}`;
-      ctx.textAlign = 'right';
-      ctx.fillText(v, padX + contentW, sy + 2);
-      ctx.textAlign = 'left';
-      sy += 74;
-    }
-
-    drawFooter(ctx, {
-      x: padX,
-      y: safeBottom,
-      width: contentW,
-      p,
-      fontSans,
-      signature: 'Same work. Better you.',
-      dateLabel: recap?.bounds?.label || '',
+    const count = Number(recap?.curr?.sessionsCount) || 0;
+    const numSize = story ? 440 : 280;
+    let y = safeTop + 52 + (story ? 60 : 36) + numSize * 0.72;
+    ctx.fillStyle = '#F5C518';
+    ctx.font = `700 ${numSize}px ${fontDisplay}`;
+    ctx.fillText(String(count), padX - 10, y);
+    const numW = ctx.measureText(String(count)).width;
+    const words = [
+      count === 1 ? 'workout' : 'workouts',
+      periodType === 'week' ? 'this week' : 'this month',
+      weekStreak > 1 ? `${weekStreak}-week streak` : null,
+    ].filter(Boolean);
+    const wordSize = story ? 76 : 56;
+    words.forEach((w, i) => {
+      ctx.fillStyle = i === 2 ? p.muted : '#FFFFFF';
+      fitFont(ctx, w, contentW - numW - 40, fontDisplay, wordSize, 30, 700);
+      ctx.fillText(w, padX + numW + 30, y - (words.length - 1 - i) * wordSize * 1.08);
     });
+
+    // Real days, in the colour of what was trained.
+    const days = buildDays(recap.bounds.startStr, recap.bounds.endStr, allSessions);
+    const isWeek = days.length <= 7;
+    const lead = isWeek ? 0 : (new Date(`${recap.bounds.startStr}T12:00:00`).getDay() + 6) % 7;
+    const gap = isWeek ? 16 : 12;
+    const sq = (contentW - gap * 6) / 7;
+    const sqH = isWeek ? sq : Math.min(sq, story ? 84 : 44);
+    y += story ? 84 : 48;
+    days.forEach((d, i) => {
+      const cell = i + lead;
+      const x = padX + (cell % 7) * (sq + gap);
+      const top = y + Math.floor(cell / 7) * (sqH + gap);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, top, sq, sqH, 18);
+      ctx.clip();
+      const colors = d.colors.length > 0 ? d.colors : ['#2A3248'];
+      colors.forEach((c, k) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(x + (sq / colors.length) * k, top, sq / colors.length + 1, sqH);
+      });
+      ctx.restore();
+      ctx.fillStyle = d.colors[0] === '#F5C518' ? '#0E1424' : d.colors.length ? '#FFFFFF' : '#C5CAD8';
+      ctx.font = `700 ${isWeek ? 44 : 30}px ${fontDisplay}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(isWeek ? d.letter : String(d.dayNum), x + sq / 2, top + sqH / 2 + (isWeek ? 15 : 10));
+      ctx.textAlign = 'left';
+    });
+    y += Math.ceil((days.length + lead) / 7) * (sqH + gap);
+
+    const min = Math.round(Number(recap?.curr?.totalDurationMin) || 0);
+    const lines = [
+      ...(recap.records || []).slice(0, story ? 4 : 2).map((r) => [r.name, r.value, true]),
+      recap.displayVolume > 0 ? ['Lifted', `${Math.round(recap.displayVolume).toLocaleString()} ${weightUnit}`] : null,
+      recap.displayDistance > 0 ? ['Distance', `${recap.displayDistance} ${distUnit}`] : null,
+      recap.curr.totalRounds > 0 ? ['Boxing', `${recap.curr.totalRounds} rounds`] : null,
+      min > 0 ? ['Time', min >= 60 ? `${(min / 60).toFixed(1)} hours` : `${min} min`] : null,
+    ].filter(Boolean);
+    const listBottom = safeBottom - 74;
+    const space = listBottom - y - 20;
+    const maxRows = Math.max(0, Math.floor(space / (story ? 92 : 64)));
+    const shown = lines.slice(0, Math.min(lines.length, maxRows));
+    const rowH = shown.length ? Math.min(story ? 132 : 88, space / shown.length) : 0;
+    const top = y + 20 + (space - rowH * shown.length) / 2;
+    shown.forEach(([k, v, isRecord], i) => {
+      const ry = top + rowH * i + rowH * 0.62;
+      fitFont(ctx, v, contentW * 0.5, fontDisplay, story ? 56 : 42, 26, 700);
+      ctx.fillStyle = isRecord ? '#F5C518' : '#FFFFFF';
+      ctx.textAlign = 'right';
+      ctx.fillText(v, padX + contentW, ry);
+      const used = ctx.measureText(v).width;
+      ctx.textAlign = 'left';
+      const label = isRecord ? `New best: ${k}` : k;
+      ctx.fillStyle = isRecord ? '#FFFFFF' : p.muted;
+      fitFont(ctx, label, contentW - used - 30, fontSans, story ? 40 : 32, 22, 600);
+      ctx.fillText(label, padX, ry, contentW - used - 24);
+    });
+
+    drawFooter(ctx, { x: padX, y: safeBottom, width: contentW, p, fontSans, signature: 'Same work. Better you.', dateLabel: recap.bounds.label || '' });
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (blob) {
-      await saveOrShareBlob(blob, `athix-${periodType}-wrap-${size}.png`, `Athix ${heading}`, 'Same work. Better you.', onNotify, 'share');
+      await saveOrShareBlob(blob, `athix-${periodType}-${recap.bounds.startStr}-${size}.png`, 'My Athix wrap', 'Same work. Better you.', onNotify, mode);
     }
   } catch {
-    onNotify?.('Could not generate wrap card.');
+    onNotify?.('Could not make the picture. Please try again.');
   }
 }
 
-function toggleBtn(active) {
-  return {
-    padding: '0.32rem 0.7rem',
-    border: 'none',
-    cursor: 'pointer',
-    fontSize: '0.78rem',
-    fontWeight: 600,
-    background: active ? 'var(--accent)' : 'transparent',
-    color: active ? 'var(--accent-contrast)' : 'var(--muted)',
-  };
-}
-
 function cardTypeLabel(t) {
-  if (t === 'today') return "Today's Work";
-  if (t === 'pr') return 'New Best';
-  if (t === 'week') return 'My Week';
+  if (t === 'today') return 'Workout';
+  if (t === 'pr') return 'New best';
+  if (t === 'week') return 'My week';
   return t;
 }
 
-/**
- * Inline live card preview shown at the top of the saved session summary (`CompareAndGraphs`).
- * Includes Share / Save / Add photo / card type switcher.
- */
-export function SessionSummaryCard({
+function SessionSummaryCard({
   session,
   rows = [],
   athleteProfile,
@@ -582,14 +528,12 @@ export function SessionSummaryCard({
   weekStreak = 0,
   weightUnit = 'kg',
   distUnit = 'km',
-  defaultExpanded = true,
   onNotify,
 }) {
   const data = useMemo(
     () => buildShareCardData({ session, rows, allSessions, weekStreak, weightUnit, distUnit }),
     [session, rows, allSessions, weekStreak, weightUnit, distUnit]
   );
-  const [expanded, setExpanded] = useState(defaultExpanded);
   const [cardType, setCardType] = useState('today');
   const [style, setStyle] = useState(defaultCardStyle);
   const [photoImg, setPhotoImg] = useState(null);
@@ -598,10 +542,6 @@ export function SessionSummaryCard({
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef(null);
   const bwKg = Number(session?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
-
-  useEffect(() => {
-    setExpanded(defaultExpanded);
-  }, [session?.id, defaultExpanded]);
 
   const activeType = data.availableTypes.includes(cardType) ? cardType : 'today';
 
@@ -670,7 +610,7 @@ export function SessionSummaryCard({
       if (blob) {
         await saveOrShareBlob(
           blob,
-          `athix-${activeType}-${data.dateLabel || 'session'}.png`,
+          `athix-${activeType}-${session?.localDate || 'session'}.png`,
           `Athix — ${data.title}`,
           data.signature,
           onNotify,
@@ -684,73 +624,14 @@ export function SessionSummaryCard({
 
   if (!session) return null;
 
-  if (!expanded) {
-    return (
-      <div className="bento-card" style={{ marginBlockEnd: '0.85rem', paddingBlock: '0.6rem' }}>
-        <button
-          type="button"
-          aria-expanded={false}
-          onClick={() => setExpanded(true)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'transparent',
-            border: 0,
-            padding: '0.15rem 0',
-            color: 'inherit',
-            cursor: 'pointer',
-            fontWeight: 650,
-            fontSize: '0.94rem',
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-            <ShareNetwork size={16} weight="duotone" aria-hidden="true" />
-            <span>Share card</span>
-          </span>
-          <span className="small muted">{data.heroLine} ▾</span>
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="bento-card" style={{ marginBlockEnd: '0.9rem', display: 'grid', gap: '0.65rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
-          {data.availableTypes.map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={activeType === t ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-              style={{ minBlockSize: '36px', padding: '0.2rem 0.65rem', fontSize: '0.8rem' }}
-              onClick={() => setCardType(t)}
-            >
-              {cardTypeLabel(t)}
-            </button>
-          ))}
-        </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-          {!photoImg && (
-            <div style={{ display: 'inline-flex', border: '1px solid var(--border-strong)', borderRadius: 999, overflow: 'hidden' }}>
-              {['dark', 'light', 'blue'].map((st) => (
-                <button key={st} type="button" style={toggleBtn(style === st)} onClick={() => setStyle(st)}>
-                  {st[0].toUpperCase() + st.slice(1)}
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label="Hide share card"
-            onClick={() => setExpanded(false)}
-            style={{ minBlockSize: '34px', padding: '0.15rem 0.45rem', fontSize: '0.8rem' }}
-          >
-            Hide
+    <div style={{ display: 'grid', gap: '0.75rem' }}>
+      <div className="seg-row" role="group" aria-label="What to show">
+        {data.availableTypes.map((t) => (
+          <button key={t} type="button" className={`seg-btn ${activeType === t ? 'active' : ''}`} aria-pressed={activeType === t} onClick={() => setCardType(t)}>
+            {cardTypeLabel(t)}
           </button>
-        </div>
+        ))}
       </div>
 
       {previewSrc && (
@@ -761,9 +642,9 @@ export function SessionSummaryCard({
             style={{
               display: 'block',
               width: '100%',
-              maxWidth: '280px',
-              borderRadius: 12,
-              border: '1px solid var(--border-strong)',
+              maxWidth: '240px',
+              aspectRatio: '9 / 16',
+              borderRadius: 14,
             }}
           />
         </div>
@@ -778,31 +659,41 @@ export function SessionSummaryCard({
         aria-label="Choose background photo"
       />
 
-      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => handleExport('share')}>
-          <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
-          <span>Share</span>
+      {!photoImg && (
+        <div className="seg-row" role="group" aria-label="Card colour">
+          {[['dark', 'Dark'], ['light', 'Light'], ['blue', 'Blue']].map(([st, label]) => (
+            <button key={st} type="button" className={`seg-btn ${style === st ? 'active' : ''}`} aria-pressed={style === st} onClick={() => setStyle(st)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" className="btn btn-primary btn-main" disabled={busy} onClick={() => handleExport('share')}>
+        <ShareNetwork size={20} weight="bold" aria-hidden="true" />
+        Share
+      </button>
+      <div className="btn-grid-2">
+        <button type="button" className="btn" disabled={busy} onClick={() => handleExport('save')}>
+          <DownloadSimple size={18} weight="bold" aria-hidden="true" />
+          Save picture
         </button>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleExport('save')}>
-          <DownloadSimple size={15} weight="bold" aria-hidden="true" />
-          <span>Save</span>
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
-          <Camera size={15} weight="duotone" aria-hidden="true" />
-          <span>{photoImg ? 'Change photo' : 'Add photo'}</span>
-        </button>
-        {photoImg && (
+        {photoImg ? (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn"
             onClick={() => {
               if (photoUrl) URL.revokeObjectURL(photoUrl);
               setPhotoUrl('');
               setPhotoImg(null);
             }}
           >
-            <X size={14} aria-hidden="true" />
-            <span>Remove</span>
+            <X size={18} aria-hidden="true" />
+            Remove photo
+          </button>
+        ) : (
+          <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
+            <Camera size={18} weight="bold" aria-hidden="true" />
+            Add photo
           </button>
         )}
       </div>
@@ -829,12 +720,11 @@ export default function ShareCardButton({
     <>
       <button
         type="button"
-        className="btn btn-ghost btn-sm"
+        className="btn btn-ink"
         onClick={() => setOpen(true)}
-        aria-label="Share workout summary card"
       >
-        <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
-        <span>{label}</span>
+        <ShareNetwork size={18} weight="bold" aria-hidden="true" />
+        {label}
       </button>
       <dialog
         ref={dialogRef}
@@ -846,7 +736,7 @@ export default function ShareCardButton({
         }}
       >
         <div className="dialog-header">
-          <h3 className="sheet-title" style={{ fontSize: '1.05rem' }}>Share card</h3>
+          <h3 className="sheet-title">Share card</h3>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
             Close
           </button>
@@ -867,6 +757,3 @@ export default function ShareCardButton({
     </>
   );
 }
-
-// Re-export helper for external tests/checks if needed
-export { convertWeightFromKg };

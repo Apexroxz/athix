@@ -15,22 +15,22 @@ export default function PartialSaveDialog({ dialogRef, prompt, setPrompt, onSave
       {prompt !== null && (
         <div>
           <div className="dialog-header">
-            <h2 id="partial-save-title" className="sheet-title" style={{ fontSize: '1.25rem' }}>
-              Save partial session?
+            <h2 id="partial-save-title" className="sheet-title">
+              Finish now?
             </h2>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPrompt(null)} aria-label="Close">
               <X size={18} aria-hidden="true" />
             </button>
           </div>
           <p className="small muted" style={{ marginBlockEnd: '1rem' }}>
-            {prompt} {prompt === 1 ? 'set is' : 'sets are'} still unfinished.
+            {prompt} {prompt === 1 ? 'set is' : 'sets are'} not done. They won’t be saved, and what you did will be.
           </p>
-          <div className="toolbar">
+          <div className="btn-grid-2">
             <button type="button" className="btn btn-primary" onClick={onSavePartial}>
-              Save Partial
+              Finish workout
             </button>
             <button type="button" className="btn" onClick={() => setPrompt(null)}>
-              Keep Logging
+              Keep going
             </button>
           </div>
         </div>

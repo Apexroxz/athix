@@ -12,7 +12,8 @@ import {
 } from '@phosphor-icons/react';
 import { registerSW } from 'virtual:pwa-register';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
-import { db, getSetting, loadUserMemory, setSetting } from './lib/db.js';
+import { db, getSetting, loadUserMemory, setSetting, toLocalDateString } from './lib/db.js';
+import { draftHasWork } from './lib/sessionSave.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { syncNativeStatusBar } from './lib/nativeDevice.js';
 
@@ -55,6 +56,8 @@ export default function App() {
   const inActiveWorkoutRef = useRef(false);
   inActiveWorkoutRef.current = inActiveWorkout;
   const [quickStartNonce, setQuickStartNonce] = useState(0);
+  const [repeatTitle, setRepeatTitle] = useState('');
+  const [startDayId, setStartDayId] = useState(null);
   const [planInitialMode, setPlanInitialMode] = useState(null);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
   const [needRefresh, setNeedRefresh] = useState(false);
@@ -279,6 +282,10 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
   const activeProgram = programs.find((p) => p.isActive === 1) || programs[0] || null;
 
   const onboardingPending =
@@ -287,7 +294,7 @@ export default function App() {
   const isFullScreenLogger = activeTab === 'log' && inActiveWorkout && !onboardingPending;
 
   return (
-    <div className={`app-shell ${isFullScreenLogger ? 'in-active-workout' : ''}`}>
+    <div className={`app-shell ${isFullScreenLogger ? 'in-active-workout' : ''} ${activeTab === 'recap' ? 'wrap-shell' : ''}`}>
       {!isFullScreenLogger && (
         <header className="app-header">
           <div className="brand">
@@ -311,23 +318,19 @@ export default function App() {
               )}
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost icon-btn"
                 onClick={toggleTheme}
-                aria-label="Toggle light or dark theme"
-                style={{ whiteSpace: 'nowrap' }}
+                aria-label="Switch between light and dark"
               >
-                {theme === 'dark' ? <Sun size={16} weight="duotone" aria-hidden="true" /> : <Moon size={16} weight="duotone" aria-hidden="true" />}
-                <span>Theme</span>
+                {theme === 'dark' ? <Sun size={22} weight="bold" aria-hidden="true" /> : <Moon size={22} weight="bold" aria-hidden="true" />}
               </button>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost icon-btn"
                 onClick={() => setBackupOpen(true)}
                 aria-label="Settings and backups"
-                style={{ whiteSpace: 'nowrap' }}
               >
-                <GearSix size={16} weight="duotone" aria-hidden="true" />
-                <span>Settings</span>
+                <GearSix size={22} weight="bold" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -360,7 +363,7 @@ export default function App() {
                   if (pausedMessage) setTimeout(() => notify(pausedMessage), 0);
                 }}
               >
-                <Icon size={16} weight={selected ? 'duotone' : 'regular'} aria-hidden="true" />
+                <Icon size={22} weight={selected ? 'fill' : 'regular'} aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -388,7 +391,7 @@ export default function App() {
         )}
 
         <div role="status" aria-live="polite" className={statusToast ? 'live-toast' : 'visually-hidden'}>
-          {statusToast?.text}
+          <span>{statusToast?.text}</span>
           {statusToast?.action && (
             <button
               type="button"
@@ -421,6 +424,7 @@ export default function App() {
                         setPlanInitialMode('paste');
                         setActiveTab('studio');
                       } else if (nextAction === 'quick') {
+                        setRepeatTitle('');
                         setQuickStartNonce((n) => n + 1);
                       }
                     }}
@@ -438,6 +442,10 @@ export default function App() {
                     weightUnit={weightUnit}
                     distUnit={distUnit}
                     quickStartNonce={quickStartNonce}
+                    repeatTitle={repeatTitle}
+                    startDayId={startDayId}
+                    onDayStarted={() => setStartDayId(null)}
+                    onQuickStarted={() => setQuickStartNonce(0)}
                     onActiveWorkoutChange={setInActiveWorkout}
                     onEditSession={(session) => setEditingSession(session)}
                     onCancelEdit={() => {
@@ -478,6 +486,7 @@ export default function App() {
                       await loadWorkspace();
                       if (opts?.goToLog) {
                         setEditingSession(null);
+                        setStartDayId(opts.startDayId || null);
                         setActiveTab('log');
                       }
                     }}
@@ -493,12 +502,12 @@ export default function App() {
                 <ErrorBoundary>
                   <CompareAndGraphs
                     allSessions={sessions}
-                    allPrograms={programs}
                     selectedSessionId={selectedSessionId}
                     athleteProfile={athleteProfile}
                     weightUnit={weightUnit}
                     distUnit={distUnit}
                     onGoToLog={() => setActiveTab('log')}
+                    onGoToWrap={() => setActiveTab('recap')}
                     onNotify={notify}
                     onEditSession={(session) => {
                       setEditingSession(session);
@@ -506,11 +515,14 @@ export default function App() {
                     }}
                     onRepeatSession={async (session) => {
                       if (!session) return;
+                      const draftKey = `draft-freestyle-${toLocalDateString(new Date())}`;
+                      if (draftHasWork(await db.drafts.get(draftKey))) {
+                        notify('Finish or discard your quick workout on Today first.');
+                        return;
+                      }
+                      const { stripWeekdayPrefix } = await import('./components/LogWorkout.jsx');
                       const repeatDraft = {
-                        dayId: session.dayId || 'freestyle',
-                        dayTitle: session.dayTitle || 'Quick Workout',
-                        modality: session.modality || 'lifting',
-                        freestyleMode: (session.dayId || 'freestyle') === 'freestyle',
+                        dayTitle: stripWeekdayPrefix(session.dayTitle) || 'Quick Workout',
                         items: (session.items || []).map((it, idx) => ({
                           ...it,
                           id: `ex-rep-${Date.now()}-${idx}`,
@@ -518,16 +530,26 @@ export default function App() {
                           completed: false,
                           touched: false,
                           orderIndex: idx,
+                          rawQuickInput: '',
+                          scoreInput: '',
+                          scoreDisplay: '',
+                          numericScore: null,
+                          durationInput: '',
+                          durationSec: null,
+                          note: '',
+                          prevMatch: { ...it, prevMatch: undefined, prevDate: session.localDate },
                           sets: (it.sets || []).map((st) => ({
                             ...st,
                             done: false,
+                            edited: false,
                             completedAt: undefined,
                             actualRestSec: undefined,
                           })),
                         })),
                       };
-                      await db.settings.put({ key: 'activeDraft', value: repeatDraft });
+                      await db.drafts.put({ key: draftKey, data: repeatDraft, updatedAt: Date.now() });
                       setEditingSession(null);
+                      setRepeatTitle(repeatDraft.dayTitle);
                       setQuickStartNonce((n) => n + 1);
                       setActiveTab('log');
                       notify(`Loaded "${repeatDraft.dayTitle}" to do again.`);

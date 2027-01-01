@@ -1,4 +1,5 @@
 import Dexie from 'dexie';
+import { draftHasWork } from './sessionSave.js';
 
 export const db = new Dexie('AthixOfflineDB');
 
@@ -142,9 +143,15 @@ export async function setSetting(key, value) {
   await db.settings.put({ key, value });
 }
 
+/** Removes day previews that a plan change made stale, never a workout in progress. */
+async function clearUntouchedDrafts() {
+  const drafts = await db.drafts.toArray();
+  await db.drafts.bulkDelete(drafts.filter((d) => !draftHasWork(d)).map((d) => d.key));
+}
+
 /**
- * Non-destructive program save: archives any currently active program,
- * clears stale drafts from prior versions, and creates a new version.
+ * Non-destructive program save: archives any currently active program
+ * and creates a new version. A workout in progress is kept.
  */
 export async function saveNewProgramVersion({ name, rawText, days, optimizerNotes }) {
   const existing = await db.programs.where('name').equals(name).toArray();
@@ -155,7 +162,7 @@ export async function saveNewProgramVersion({ name, rawText, days, optimizerNote
     for (const active of activeOnes) {
       await db.programs.update(active.id, { isActive: 0 });
     }
-    await db.drafts.clear();
+    await clearUntouchedDrafts();
     await db.programs.add({
       name,
       version: nextVersion,
@@ -178,7 +185,7 @@ export async function updateProgramInPlace(programId, { name, rawText, days, opt
       optimizerNotes: optimizerNotes || [],
       localDate: toLocalDateString(new Date()),
     });
-    await db.drafts.clear();
+    await clearUntouchedDrafts();
   });
 }
 
@@ -200,7 +207,7 @@ export async function deleteProgramVersion(programId) {
     const allDrafts = await db.drafts.toArray();
     const prefix = `draft-${programId}-`;
     for (const d of allDrafts) {
-      if (d.key && d.key.startsWith(prefix)) {
+      if (d.key && d.key.startsWith(prefix) && !draftHasWork(d)) {
         await db.drafts.delete(d.key);
       }
     }
