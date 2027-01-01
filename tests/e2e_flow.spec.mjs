@@ -174,3 +174,18 @@ test('a deleted workout is gone from every page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Your week starts here' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('going straight back to Today after finishing does not reopen the workout', async ({ page }) => {
+  const errors = await openApp(page);
+  await pastePlan(page, PUSH);
+  await startDay(page, 'Push day');
+  await page.getByRole('button', { name: 'Done set' }).click();
+  await finish(page);
+  await openTab(page, 'Today');
+  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.getByRole('button', { name: 'Done set' }).click();
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

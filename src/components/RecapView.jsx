@@ -238,7 +238,7 @@ export default function RecapView({
               </li>
             ))}
           </ul>
-          <p className="muted">{isWeek ? 'Hard sets this week.' : 'Average hard sets per week.'} The lighter band is a range that suits most people building muscle. An exercise counts half for muscles that only help.</p>
+          <p className="muted">{isWeek ? 'Hard sets this week.' : 'Average hard sets per week.'} The shaded band is a range that suits most people building muscle. An exercise counts half for muscles that only help.</p>
           <MuscleHeatMap muscleBalance={recap.muscleBalance} muscleSetLandmarks={recap.muscleSetLandmarks} />
         </Fold>
       )}

@@ -13,3 +13,5 @@ android/keystore.properties
 test-results/
 playwright-report/
 .trae-html-share-packages/
+
+.firebase/

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Barbell,
   ClipboardText,
@@ -19,9 +19,12 @@ import { syncNativeStatusBar } from './lib/nativeDevice.js';
 
 const LogWorkout = lazy(() => import('./components/LogWorkout.jsx'));
 const AthleteOnboarding = lazy(() => import('./components/AthleteOnboarding.jsx'));
-const ProgramStudio = lazy(() => import('./components/ProgramStudio.jsx'));
-const CompareAndGraphs = lazy(() => import('./components/CompareAndGraphs.jsx'));
-const RecapView = lazy(() => import('./components/RecapView.jsx'));
+const loadPlan = () => import('./components/ProgramStudio.jsx');
+const ProgramStudio = lazy(loadPlan);
+const loadCompare = () => import('./components/CompareAndGraphs.jsx');
+const CompareAndGraphs = lazy(loadCompare);
+const loadWrap = () => import('./components/RecapView.jsx');
+const RecapView = lazy(loadWrap);
 const BackupDialog = lazy(() => import('./components/BackupDialog.jsx'));
 
 const TABS = [
@@ -39,7 +42,11 @@ export default function App() {
   const [editingSession, setEditingSession] = useState(null);
   const [weightUnit, setWeightUnit] = useState('kg');
   const [distUnit, setDistUnit] = useState('km');
-  const [theme, setTheme] = useState('system');
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('athix_theme') || 'system'; } catch { return 'system'; }
+  });
+  const [phoneIsDark, setPhoneIsDark] = useState(() => Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+  const isDark = theme === 'dark' || (theme !== 'light' && phoneIsDark);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const [lastBackupAt, setLastBackupAt] = useState(null);
@@ -58,6 +65,8 @@ export default function App() {
   const [quickStartNonce, setQuickStartNonce] = useState(0);
   const [repeatTitle, setRepeatTitle] = useState('');
   const [startDayId, setStartDayId] = useState(null);
+  // Goes up after each finished workout so the logger starts clean, even if Today is reopened at once.
+  const [logRound, setLogRound] = useState(0);
   const [planInitialMode, setPlanInitialMode] = useState(null);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
   const [needRefresh, setNeedRefresh] = useState(false);
@@ -91,39 +100,34 @@ export default function App() {
     setAthleteProfile(savedProfile);
   }, []);
 
+  // Fetch the other pages once the first one is up, so no tab ever shows a loading gap.
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'light' || theme === 'dark') {
-      root.setAttribute('data-theme', theme);
-    } else {
-      root.removeAttribute('data-theme');
-    }
+    if (!ready) return undefined;
+    const timer = setTimeout(() => {
+      [loadPlan, loadCompare, loadWrap].forEach((load) => load().catch(() => {}));
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [ready]);
 
-    const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    const syncThemeColor = () => {
-      const isDark = theme === 'dark' || (theme === 'system' && !!mediaQuery?.matches);
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', isDark ? '#0e1424' : '#eef0f5');
-      syncNativeStatusBar(isDark);
-    };
-    syncThemeColor();
+  // Follow the phone's own light/dark setting until the user picks one.
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!query) return undefined;
+    const onChange = (e) => setPhoneIsDark(e.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
+  // One answer to "is it dark?" drives the page, the status bar and the button icon.
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#0e1424' : '#eef0f5');
+    try { localStorage.setItem('athix_theme', theme); } catch { /* the saved setting still applies */ }
+    syncNativeStatusBar(isDark);
     if (Capacitor.isNativePlatform()) {
-      const style =
-        theme === 'dark'
-          ? SystemBarsStyle.Dark
-          : theme === 'light'
-          ? SystemBarsStyle.Light
-          : SystemBarsStyle.Default;
-      SystemBars.setStyle({ style }).catch(() => {});
+      SystemBars.setStyle({ style: isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
     }
-
-    if (theme === 'system' && mediaQuery) {
-      mediaQuery.addEventListener('change', syncThemeColor);
-      return () => mediaQuery.removeEventListener('change', syncThemeColor);
-    }
-    return undefined;
-  }, [theme]);
+  }, [isDark, theme]);
 
   // Hide mobile fixed bottom tabs while soft keyboard is open so inputs remain unobstructed.
   useEffect(() => {
@@ -258,10 +262,7 @@ export default function App() {
   }, [loadWorkspace]);
 
   async function toggleTheme() {
-    const isDarkNow =
-      theme === 'dark' ||
-      (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    const next = isDarkNow ? 'light' : 'dark';
+    const next = isDark ? 'light' : 'dark';
     setTheme(next);
     await setSetting('theme', next);
   }
@@ -322,7 +323,7 @@ export default function App() {
                 onClick={toggleTheme}
                 aria-label="Switch between light and dark"
               >
-                {theme === 'dark' ? <Sun size={22} weight="bold" aria-hidden="true" /> : <Moon size={22} weight="bold" aria-hidden="true" />}
+                {isDark ? <Sun size={22} weight="bold" aria-hidden="true" /> : <Moon size={22} weight="bold" aria-hidden="true" />}
               </button>
               <button
                 type="button"
@@ -433,7 +434,7 @@ export default function App() {
               ) : activeTab === 'log' ? (
                 <ErrorBoundary>
                   <LogWorkout
-                    key={resetNonce}
+                    key={`${resetNonce}-${logRound}`}
                     activeProgram={activeProgram}
                     allSessions={sessions}
                     editingSession={editingSession}
@@ -456,6 +457,7 @@ export default function App() {
                       setEditingSession(null);
                       await loadWorkspace();
                       setSelectedSessionId(savedId);
+                      setLogRound((n) => n + 1);
                       setActiveTab('compare');
                     }}
                     onGoToStudio={() => setActiveTab('studio')}
