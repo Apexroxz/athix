@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { getNextUnfinishedSetIndex, triggerHaptic } from '../lib/gymUtilities.js';
 import { getExerciseMeta, getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg, convertWeightToKg, formatSecondsToTime } from '../lib/modalities.js';
@@ -35,6 +36,13 @@ export default function ExerciseFocusCard({
   const otherExercisesDone = items.every((it, idx) => idx === focusedIndex || it.skipped || (Array.isArray(it.sets) && it.sets.length > 0 && it.sets.every((s) => s.done)) || it.completed);
   const isFinishAction = allSetsDone && otherExercisesDone;
   const isNextAction = allSetsDone && !isFinishAction;
+  const nextExItem = isNextAction && focusedIndex + 1 < items.length ? items[focusedIndex + 1] : null;
+  const nextBtnLabel = isFinishAction
+    ? 'Finish workout'
+    : isNextAction
+    ? `Next → ${getShortExerciseName(nextExItem?.name || '') || 'exercise'}`
+    : 'Done set';
+  const swipeStartRef = useRef(null);
   const prev = activeItem.prevMatch;
   const lastSet = prev?.sets?.[safeSetIdx] || prev?.sets?.[0];
   const lastHint = lastSet
@@ -55,9 +63,36 @@ export default function ExerciseFocusCard({
   };
 
   return (
-    <div style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}>
+    <div
+      style={{ display: 'grid', gap: '0.5rem', marginBlockEnd: '0.75rem' }}
+      onTouchStart={(e) => {
+        if (items.length <= 1) return;
+        const t = e.touches?.[0];
+        if (!t) return;
+        swipeStartRef.current = { x: t.clientX, y: t.clientY };
+      }}
+      onTouchEnd={(e) => {
+        const start = swipeStartRef.current;
+        swipeStartRef.current = null;
+        if (!start || items.length <= 1) return;
+        const t = e.changedTouches?.[0];
+        if (!t) return;
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        if (Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        if (dx < 0 && focusedIndex < items.length - 1) {
+          triggerHaptic('setDone');
+          setFocusedIndex(focusedIndex + 1);
+          setActiveSetIndex(0);
+        } else if (dx > 0 && focusedIndex > 0) {
+          triggerHaptic('setDone');
+          setFocusedIndex(focusedIndex - 1);
+          setActiveSetIndex(0);
+        }
+      }}
+    >
       <div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', minWidth: 0 }}>
             <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.15rem', fontWeight: 700, lineHeight: 1.05 }}>
               {getShortExerciseName(activeItem.name)}
@@ -68,30 +103,78 @@ export default function ExerciseFocusCard({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Exercise options for ${getShortExerciseName(activeItem.name)}`}
-            onClick={() => setActionSheetIndex(focusedIndex)}
-          >
-            Exercise options
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label={`Exercise options for ${getShortExerciseName(activeItem.name)}`}
+              onClick={() => setActionSheetIndex(focusedIndex)}
+            >
+              Exercise options
+            </button>
+          </div>
         </div>
         <div className="muted" style={{ fontSize: '0.9rem', marginBlockStart: '0.15rem' }}>
           {activeItem.skipped ? (
             'Skipped'
           ) : (
             <>
-              Set {safeSetIdx + 1} of {setsArr.length}
-              {getExerciseMeta(activeItem.name)?.unilateral ? ' · per side' : ''}
+              <button
+                type="button"
+                aria-label="Tap to change set type"
+                title="Tap to cycle Normal / Warm-up / Drop / Failure"
+                onClick={() => {
+                  const cur = currSet.isFailure
+                    ? 'failure'
+                    : currSet.isWarmup || currSet.setType === 'warmup'
+                    ? 'warmup'
+                    : currSet.setType === 'drop'
+                    ? 'drop'
+                    : 'normal';
+                  const order = ['normal', 'warmup', 'drop', 'failure'];
+                  const next = order[(order.indexOf(cur) + 1) % order.length];
+                  const nextSets = setsArr.map((s, si) => {
+                    if (si !== safeSetIdx) return s;
+                    if (next === 'warmup') return { ...s, setType: 'warmup', isWarmup: true, isFailure: false };
+                    if (next === 'drop') return { ...s, setType: 'drop', isWarmup: false, isFailure: false };
+                    if (next === 'failure') return { ...s, setType: 'straight', isWarmup: false, isFailure: true };
+                    return { ...s, setType: 'straight', isWarmup: false, isFailure: false };
+                  });
+                  triggerHaptic('setDone');
+                  updateItem(focusedIndex, { sets: nextSets, touched: true });
+                  onNotify?.(`Set ${safeSetIdx + 1}: ${next === 'normal' ? 'working set' : next === 'warmup' ? 'warm-up' : next === 'drop' ? 'drop set' : 'failure'}.`);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: 0,
+                  padding: 0,
+                  color: 'inherit',
+                  font: 'inherit',
+                  cursor: 'pointer',
+                  textDecoration: 'underline dotted',
+                  textUnderlineOffset: '3px',
+                }}
+              >
+                Set {safeSetIdx + 1} of {setsArr.length}
+              </button>
+              {getExerciseMeta(activeItem.name)?.unilateral
+                ? ' · per side'
+                : !activeItem.isBodyweight && /\b(db|dumbbell|dumbbells)\b/i.test(activeItem.name || '')
+                ? ' · per hand'
+                : ''}
               {activeItem.targetPercent != null ? ` · @ ${activeItem.targetPercent}%` : ''}
               {Array.isArray(activeItem.targetRepScheme) && activeItem.targetRepScheme.length > 0 ? ` · ${activeItem.targetRepScheme.join('/')}` : ''}
               {` · ${lastHint}`}
             </>
           )}
         </div>
-        {!activeItem.skipped && (currSet.setType && currSet.setType !== 'straight' || currSet.rir != null || currSet.rpe != null || currSet.holdSec > 0 || currSet.tempo || currSet.progressionTier) && (
+        {!activeItem.skipped && (currSet.isFailure || currSet.setType && currSet.setType !== 'straight' || currSet.rir != null || currSet.rpe != null || currSet.holdSec > 0 || currSet.tempo || currSet.progressionTier) && (
           <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBlockStart: '0.25rem' }}>
+            {currSet.isFailure && (
+              <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>
+                Failure
+              </span>
+            )}
             {currSet.setType && currSet.setType !== 'straight' && (
               <span className="pill" style={{ fontSize: '0.72rem', padding: '0.1rem 0.45rem' }}>
                 {currSet.setType === 'drop' ? 'Drop set' : currSet.setType === 'warmup' ? 'Warm-up' : currSet.setType.charAt(0).toUpperCase() + currSet.setType.slice(1)}
@@ -476,19 +559,48 @@ export default function ExerciseFocusCard({
           });
           updateItem(focusedIndex, { sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, false), touched: true });
           const nextUndone = getNextUnfinishedSetIndex(nextSets, safeSetIdx);
-          const nextExName = nextUndone >= 0 ? activeItem.name : items[focusedIndex + 1]?.name || activeItem.name;
-          const nextSetNum = nextUndone >= 0 ? nextUndone + 1 : 1;
+          // Superset auto-bounce: jump to partner exercise in the same superset group if it has an incomplete set.
+          let supersetTargetIdx = -1;
+          if (activeItem.supersetGroup && items.length > 1) {
+            for (let k = 1; k < items.length; k += 1) {
+              const candIdx = (focusedIndex + k) % items.length;
+              const cand = items[candIdx];
+              if (cand && !cand.skipped && cand.supersetGroup === activeItem.supersetGroup) {
+                const hasOpenSet = (cand.sets || []).some((s) => !s.done);
+                if (hasOpenSet) {
+                  supersetTargetIdx = candIdx;
+                  break;
+                }
+              }
+            }
+          }
+          const nextExName = supersetTargetIdx >= 0
+            ? items[supersetTargetIdx]?.name || activeItem.name
+            : nextUndone >= 0
+            ? activeItem.name
+            : items[focusedIndex + 1]?.name || activeItem.name;
+          const nextSetNum = supersetTargetIdx >= 0
+            ? Math.max(1, (items[supersetTargetIdx]?.sets || []).findIndex((s) => !s.done) + 1)
+            : nextUndone >= 0
+            ? nextUndone + 1
+            : 1;
           const isComp = /\b(squat|deadlift|bench|press|row|pull-?ups?|chin-?ups?|dip|rdl)\b/i.test(String(activeItem.name || ''));
           const suggSec = computeRestSuggestionSec({
             modality: activeItem.itemModality || 'weightlifting',
             targetReps: loggedSet.reps ?? activeItem.targetReps,
             isCompound: isComp,
           });
-          startRestTimer(hasCustomRestPreset ? restPresetSec : suggSec || restPresetSec, { exerciseName: nextExName, setNumber: nextSetNum });
+          const itemRestSec = Number(activeItem.restSec) > 0 ? Number(activeItem.restSec) : null;
+          startRestTimer(itemRestSec ?? (hasCustomRestPreset ? restPresetSec : suggSec || restPresetSec), { exerciseName: nextExName, setNumber: nextSetNum });
           if (!editingSession) {
             scheduleUnfinishedWorkoutReminder(freestyleMode ? 'Quick Workout' : selectedDayTitle || 'Workout');
           }
-          if (nextUndone >= 0) {
+          if (supersetTargetIdx >= 0) {
+            const partnerSets = items[supersetTargetIdx]?.sets || [];
+            const partnerOpen = partnerSets.findIndex((s) => !s.done);
+            setFocusedIndex(supersetTargetIdx);
+            setActiveSetIndex(partnerOpen >= 0 ? partnerOpen : 0);
+          } else if (nextUndone >= 0) {
             setActiveSetIndex(nextUndone);
           } else if (focusedIndex + 1 < items.length) {
             setFocusedIndex(focusedIndex + 1);
@@ -496,7 +608,7 @@ export default function ExerciseFocusCard({
           }
         }}
       >
-        {isFinishAction ? 'Finish workout' : isNextAction ? 'Next exercise' : 'Done set'}
+        {nextBtnLabel}
       </button>
 
       <div style={{ display: 'flex', gap: '0.6rem' }}>

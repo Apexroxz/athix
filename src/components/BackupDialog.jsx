@@ -6,6 +6,7 @@ import {
   exportSessionsCsv,
   exportTextFile,
   importAllDataJson,
+  getSetting,
   setSetting,
 } from '../lib/db.js';
 import { toLocalDateString } from '../lib/db.js';
@@ -19,6 +20,7 @@ import {
 } from '../lib/gymUtilities.js';
 import { getWeeklyWrapNotifEnabled, syncWeeklyWrapNotification } from '../lib/notifications.js';
 import { buildMesocyclePlan, computeMafTargetHr, getFocusDefaults } from '../lib/sportsScience.js';
+import { checkStaticUpdate } from '../lib/nativeDevice.js';
 
 const FOCUS_OPTIONS = ['Strength', 'Hybrid', 'Boxing / Combat', 'Running', 'CrossFit'];
 
@@ -63,6 +65,9 @@ export default function BackupDialog({
     athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : ''
   );
   const [profAge, setProfAge] = useState(athleteProfile?.age ? String(athleteProfile.age) : '');
+  const [bwLog, setBwLog] = useState([]);
+  const [bwInput, setBwInput] = useState('');
+  const [waistInput, setWaistInput] = useState('');
   const [profFocuses, setProfFocuses] = useState(() =>
     Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
       ? athleteProfile.focuses
@@ -78,6 +83,11 @@ export default function BackupDialog({
     setProfName(athleteProfile?.name || '');
     setProfBw(athleteProfile?.bodyweightKg ? String(convertWeightFromKg(athleteProfile.bodyweightKg, weightUnit)) : '');
     setProfAge(athleteProfile?.age ? String(athleteProfile.age) : '');
+    if (open) {
+      getSetting('bodyweightLog', []).then((rows) => {
+        setBwLog(Array.isArray(rows) ? rows : []);
+      }).catch(() => {});
+    }
     setProfFocuses(
       Array.isArray(athleteProfile?.focuses) && athleteProfile.focuses.length
         ? athleteProfile.focuses
@@ -335,6 +345,97 @@ export default function BackupDialog({
         </div>
       </div>
 
+      <div className="field-label" style={{ marginBlockEnd: '0.4rem' }}>Bodyweight check-ins</div>
+      <div className="bento-card" style={{ marginBlockEnd: '1rem', display: 'grid', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+          <input
+            type="number"
+            inputMode="decimal"
+            step="0.1"
+            min="25"
+            max="350"
+            aria-label={`Today's bodyweight in ${weightUnit}`}
+            placeholder={`Weight (${weightUnit})`}
+            value={bwInput}
+            onChange={(e) => setBwInput(e.target.value)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            step="0.5"
+            min="40"
+            max="200"
+            aria-label="Optional waist in cm"
+            placeholder="Waist cm"
+            value={waistInput}
+            onChange={(e) => setWaistInput(e.target.value)}
+            style={{ width: '92px', flexShrink: 0 }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!(Number(bwInput) >= 25 && Number(bwInput) <= 350)}
+            onClick={async () => {
+              const kg = convertWeightToKg(Number(bwInput), weightUnit);
+              const waistCm = Number(waistInput) >= 40 && Number(waistInput) <= 200 ? Number(waistInput) : null;
+              const today = toLocalDateString(new Date());
+              const next = [...bwLog.filter((r) => r.date !== today), { date: today, weightKg: kg, ...(waistCm ? { waistCm } : {}) }]
+                .sort((a, b) => a.date.localeCompare(b.date));
+              setBwLog(next);
+              setBwInput('');
+              setWaistInput('');
+              await setSetting('bodyweightLog', next);
+              onNotify(`Logged bodyweight: ${Number(bwInput)} ${weightUnit}${waistCm ? ` · ${waistCm}cm waist` : ''}.`);
+            }}
+          >
+            Log
+          </button>
+        </div>
+        {bwLog.length >= 2 && (() => {
+          const pts = bwLog.slice(-14).map((r) => convertWeightFromKg(r.weightKg, weightUnit));
+          const min = Math.min(...pts);
+          const max = Math.max(...pts);
+          const span = max - min || 1;
+          const w = 260;
+          const h = 38;
+          const pad = 4;
+          const coords = pts.map((v, i) => {
+            const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
+            const y = h - pad - ((v - min) / span) * (h - pad * 2);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          }).join(' ');
+          return (
+            <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: '38px' }} aria-label="Bodyweight trend sparkline">
+              <polyline fill="none" stroke="var(--signal)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={coords} />
+            </svg>
+          );
+        })()}
+        {bwLog.length > 0 ? (
+          <div style={{ display: 'grid', gap: '0.25rem' }}>
+            {bwLog.slice(-4).reverse().map((row, idx, arr) => {
+              const disp = convertWeightFromKg(row.weightKg, weightUnit);
+              const prevRow = arr[idx + 1];
+              const diff = prevRow ? Number((disp - convertWeightFromKg(prevRow.weightKg, weightUnit)).toFixed(1)) : null;
+              return (
+                <div key={row.date} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                  <span className="muted">{row.date}</span>
+                  <span className="num">
+                    <strong>{disp} {weightUnit}</strong>
+                    {row.waistCm ? <span className="small muted"> · {row.waistCm}cm</span> : null}
+                    {diff !== null && diff !== 0 && (
+                      <span className="small muted"> ({diff > 0 ? `+${diff}` : diff})</span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="small muted">No check-ins yet. Saved locally in your backups.</div>
+        )}
+      </div>
+
       <div className="field-label" style={{ marginBlockEnd: '0.45rem' }}>2 · Units</div>
       <div className="grid-2" style={{ marginBlockEnd: '1rem' }}>
         <div>
@@ -515,7 +616,11 @@ export default function BackupDialog({
         Saved locally on your device (
         {storagePersisted ? 'protected storage active' : 'add to Home Screen for best protection'}).{' '}
         {lastBackupAt
-          ? `Last backup: ${new Date(lastBackupAt).toLocaleDateString()}.`
+          ? (() => {
+              const days = Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 86400000);
+              const rel = days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+              return `Last backup: ${rel} (${new Date(lastBackupAt).toLocaleDateString()}).`;
+            })()
           : 'No backup saved yet.'}
       </p>
 
@@ -610,7 +715,37 @@ export default function BackupDialog({
           </button>
         )}
       </div>
-      <div className="small muted" style={{ textAlign: 'center', marginBlockStart: '1rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>
+      <div style={{ paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)', marginBlockStart: '0.75rem', display: 'grid', gap: '0.5rem' }}>
+        <div className="bento-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Health Connect (optional)</div>
+            <div className="small muted">
+              Off by default. Will sync sleep, resting HR &amp; HRV for smarter recovery context.
+            </div>
+          </div>
+          <span className="small muted" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>Soon</span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ width: '100%' }}
+          onClick={async () => {
+            try {
+              const info = await checkStaticUpdate('1.9.40');
+              if (info.updateAvailable) {
+                onNotify(`Athix v${info.latest} is available — download from athix-d800d.web.app/download.html`);
+              } else {
+                onNotify(`You are on the latest version (v1.9.40).`);
+              }
+            } catch {
+              onNotify('Could not check updates offline. Connect to internet and try again.');
+            }
+          }}
+        >
+          Check for updates (v1.9.40)
+        </button>
+      </div>
+      <div className="small muted" style={{ textAlign: 'center', marginBlockStart: '0.85rem', paddingBlockStart: '0.75rem', borderBlockStart: '1px solid var(--border)' }}>
         <strong style={{ color: 'var(--text)' }}>Athix</strong> · Same work. Better you. · Log it. Beat it.
       </div>
     </dialog>

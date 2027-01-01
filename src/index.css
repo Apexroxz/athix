@@ -122,6 +122,10 @@ p, li {
   outline-offset: 2px;
 }
 
+:where(a:any-link, button, input, select, textarea, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important;
   clip-path: inset(50%) !important;
@@ -1925,6 +1929,23 @@ textarea {
   max-block-size: 86dvh;
   padding-block-end: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+button,
+a,
+select,
+input,
+summary,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+.sheet-title {
+  text-wrap: balance;
 }
 
 .trophy-pill {

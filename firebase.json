@@ -23,7 +23,7 @@
         ]
       },
       {
-        "source": "/@(sw.js|index.html|manifest.webmanifest)",
+        "source": "/@(sw.js|index.html|manifest.webmanifest|download.html|privacy-policy.html)",
         "headers": [
           {
             "key": "Cache-Control",

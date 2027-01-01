@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download Athix — Free Offline Workout Log</title>
+  <meta name="description" content="Free 1.93 MB offline workout log for Android and iPhone. Zero sign-in, zero ads. Get Athix directly." />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <style>
+    :root {
+      --bg: #1e2430;
+      --white: #272f3e;
+      --ink: #f1f4f9;
+      --ink-soft: #b2bccd;
+      --line: #3a4457;
+      --blue: #3b6bff;
+      --blue-hover: #2d5be8;
+      --gold: #f5c518;
+      --black: #111621;
+      --border-strong: #111621;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    /* Simple clean header */
+    nav {
+      padding: 1.15rem 0;
+      border-bottom: 2px solid var(--border-strong);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 900;
+      font-size: 1.05rem;
+      letter-spacing: 0.06em;
+    }
+
+    .logo img {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: block;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .nav-links a {
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .nav-links a:hover { color: var(--blue); }
+
+    /* Hero: real app + direct download buttons */
+    .hero {
+      padding: 2.75rem 0 2.5rem;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    .hero-tag {
+      display: inline-block;
+      background: var(--gold);
+      color: #11151d;
+      font-weight: 800;
+      font-size: 0.78rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 0.28rem 0.65rem;
+      border-radius: 4px;
+      margin-bottom: 0.95rem;
+    }
+
+    h1 {
+      margin: 0 0 0.9rem;
+      font-size: clamp(2.5rem, 6vw, 3.85rem);
+      line-height: 0.98;
+      font-weight: 900;
+      letter-spacing: -0.035em;
+      text-transform: uppercase;
+    }
+
+    .hero-sub {
+      margin: 0 0 1.4rem;
+      font-size: 1.08rem;
+      color: var(--ink-soft);
+      max-width: 44ch;
+    }
+
+    .dl-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.7rem;
+      margin-bottom: 0.9rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      min-height: 52px;
+      padding: 0 1.35rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 0.98rem;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .btn:active { transform: translateY(1px); }
+
+    .btn-blue {
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .btn-blue:hover { background: var(--blue-hover); }
+
+    .btn-black {
+      background: var(--black);
+      color: #fff;
+    }
+
+    .btn-black:hover { background: #222938; }
+
+    .hero-facts {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--ink-soft);
+    }
+
+    /* Real phone screenshot showcase */
+    .phone-stack {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      min-height: 360px;
+    }
+
+    .phone-frame {
+      width: 215px;
+      border-radius: 22px;
+      border: 4px solid var(--black);
+      background: var(--black);
+      overflow: hidden;
+      box-shadow: 0 18px 40px rgba(15, 19, 26, 0.18);
+    }
+
+    .phone-frame img {
+      width: 100%;
+      display: block;
+    }
+
+    .phone-back {
+      position: absolute;
+      transform: translateX(62px) translateY(16px) rotate(5deg);
+      width: 185px;
+      z-index: 1;
+      opacity: 0.96;
+    }
+
+    .phone-front {
+      position: relative;
+      transform: translateX(-34px) rotate(-2deg);
+      z-index: 2;
+    }
+
+    /* Section wrapper */
+    .section {
+      padding: 2.25rem 0;
+      border-top: 2px solid var(--border-strong);
+    }
+
+    .section h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.65rem;
+      font-weight: 900;
+      letter-spacing: -0.025em;
+      text-transform: uppercase;
+    }
+
+    .section-lead {
+      margin: 0 0 1.35rem;
+      color: var(--ink-soft);
+      font-size: 0.98rem;
+    }
+
+    /* Platform split cards */
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.25rem;
+    }
+
+    .box {
+      background: var(--white);
+      border: 2px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .box-head h3 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 900;
+    }
+
+    .size-tag {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    .box p {
+      margin: 0;
+      font-size: 0.94rem;
+      color: var(--ink-soft);
+    }
+
+    /* Visual iPhone install steps */
+    .ios-steps {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .ios-step {
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.7rem 0.8rem;
+      background: var(--bg);
+      border-radius: 8px;
+      border: 1px solid var(--line);
+    }
+
+    .ios-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 8px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #7ea0ff;
+    }
+
+    .ios-step > div > strong {
+      display: block;
+      font-size: 0.94rem;
+      color: var(--ink);
+    }
+
+    .ios-step span {
+      display: block;
+      font-size: 0.84rem;
+      color: var(--ink-soft);
+    }
+
+    .backup-reminder {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ink);
+      padding-top: 0.25rem;
+    }
+
+    /* Honest "Why not on Play Store / App Store?" note */
+    .honest-note {
+      background: var(--gold);
+      border: 2px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 1.5rem 1.6rem;
+      color: #11151d;
+    }
+
+    .honest-note h2 {
+      margin: 0 0 0.55rem;
+      font-size: 1.4rem;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: -0.02em;
+      color: #11151d;
+    }
+
+    .honest-note p {
+      margin: 0 0 0.7rem;
+      font-size: 1rem;
+      color: #1b202b;
+      max-width: 68ch;
+    }
+
+    .honest-note p:last-child { margin-bottom: 0; }
+
+    /* Screenshots grid */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.9rem;
+    }
+
+    .gallery figure {
+      margin: 0;
+    }
+
+    .gallery img {
+      width: 100%;
+      display: block;
+      border-radius: 10px;
+      border: 2px solid var(--border-strong);
+    }
+
+    .gallery figcaption {
+      margin-top: 0.45rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    footer {
+      margin-top: 1rem;
+      padding: 1.5rem 0 3rem;
+      border-top: 2px solid var(--border-strong);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+    }
+
+    footer a {
+      color: var(--ink);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    footer a:hover { text-decoration: underline; }
+
+    .foot-links {
+      display: flex;
+      gap: 1.15rem;
+    }
+
+    @media (max-width: 760px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding: 2rem 0 2rem;
+        gap: 2rem;
+      }
+      .split {
+        grid-template-columns: 1fr;
+      }
+      .gallery {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .phone-stack {
+        min-height: 315px;
+      }
+      .phone-frame { width: 175px; }
+      .phone-back {
+        width: 155px;
+        transform: translateX(52px) translateY(14px) rotate(5deg);
+      }
+      .phone-front {
+        transform: translateX(-28px) rotate(-2deg);
+      }
+      .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <nav>
+      <div class="nav-inner">
+        <a class="logo" href="/">
+          <img src="/icon-512.png" alt="Athix logo" />
+          <span>ATHIX</span>
+        </a>
+        <div class="nav-links">
+          <a href="#get">Download</a>
+          <a href="#why-direct">Why no store?</a>
+          <a href="/privacy-policy.html">Privacy</a>
+        </div>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <div>
+        <span class="hero-tag">Free &middot; Offline &middot; 1.93 MB</span>
+        <h1>Log it.<br />Beat it.</h1>
+        <p class="hero-sub">
+          A dead-simple workout log for lifting, boxing, CrossFit, calisthenics, and running. No sign-up, no ads, no bloat between sets.
+        </p>
+        <div class="dl-group">
+          <a class="btn btn-blue" href="#android">Get on Android</a>
+          <a class="btn btn-black" href="#iphone">Install on iPhone</a>
+        </div>
+        <p class="hero-facts">v1.9.35 &middot; 1.93 MB &middot; Works offline &middot; Stays on your phone</p>
+      </div>
+
+      <div class="phone-stack" aria-hidden="true">
+        <div class="phone-frame phone-back">
+          <img src="/screenshots/muscle-map.png" alt="" />
+        </div>
+        <div class="phone-frame phone-front">
+          <img src="/screenshots/compare-math.png" alt="Athix smart compare screen" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="get">
+      <h2>Get Athix</h2>
+      <p class="section-lead">Pick your phone below. Takes less than 30 seconds.</p>
+
+      <div class="split">
+        <div class="box" id="android">
+          <div class="box-head">
+            <h3>Android</h3>
+            <span class="size-tag">v1.9.35 &middot; 1.93 MB</span>
+          </div>
+          <p>
+            Fastest way right now: open the web app in Chrome and tap <strong>Add to Home screen</strong> so it runs full-screen offline like a normal app.
+          </p>
+          <a class="btn btn-blue" href="/">Open Athix on Android</a>
+          <p>
+            Direct signed APK (v1.9.35 &middot; 1.93 MB) is being prepared for direct download so you can install it without a browser.
+          </p>
+        </div>
+
+        <div class="box" id="iphone">
+          <div class="box-head">
+            <h3>iPhone &amp; iPad</h3>
+            <span class="size-tag">No App Store needed</span>
+          </div>
+          <div class="ios-steps">
+            <div class="ios-step">
+              <div class="ios-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              </div>
+              <div>
+                <strong>1. Open in Safari</strong>
+                <span>Tap the button below using Safari (not Instagram&rsquo;s built-in browser).</span>
+              </div>
+            </div>
+
+            <div class="ios-step">
+              <div class="ios-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              </div>
+              <div>
+                <strong>2. Tap the Share icon</strong>
+                <span>The square with an arrow pointing up at the bottom of Safari.</span>
+              </div>
+            </div>
+
+            <div class="ios-step">
+              <div class="ios-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              </div>
+              <div>
+                <strong>3. Tap &ldquo;Add to Home Screen&rdquo;</strong>
+                <span>Then tap <strong>Add</strong>. Athix now lives on your Home Screen and works offline.</span>
+              </div>
+            </div>
+          </div>
+
+          <a class="btn btn-black" href="/">Open Athix in Safari</a>
+          <p class="backup-reminder">Save a backup regularly from Settings.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="why-direct">
+      <div class="honest-note">
+        <h2>Why isn&rsquo;t this on the App Store or Play Store?</h2>
+        <p>
+          <strong>Honestly? Money.</strong> Apple charges <strong>$99 every single year</strong> just to put a free app on the App Store. Google charges <strong>$25</strong> plus a bunch of verification hoops.
+        </p>
+        <p>
+          I&rsquo;m building Athix solo and keeping it free, ad-free, and private—no subscriptions, no investors, no selling your workout data. If you like it, the best way to support it is simply using it, sending honest feedback to <strong>athix.support@gmail.com</strong>, or sharing this page with a gym buddy.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>What it looks like</h2>
+      <p class="section-lead">Real screenshots from a full year of logged workouts.</p>
+      <div class="gallery">
+        <figure>
+          <img src="/screenshots/compare-math.png" alt="Smart Compare fatigue protection" loading="lazy" />
+          <figcaption>No false declines</figcaption>
+        </figure>
+        <figure>
+          <img src="/screenshots/trend-graph.png" alt="1-year Bench Press progression chart" loading="lazy" />
+          <figcaption>1-year strength trend</figcaption>
+        </figure>
+        <figure>
+          <img src="/screenshots/muscle-map.png" alt="Front and back anatomical body heat map" loading="lazy" />
+          <figcaption>Body heat map</figcaption>
+        </figure>
+        <figure>
+          <img src="/screenshots/share-card.png" alt="Personal best story share card" loading="lazy" />
+          <figcaption>Shareable PR cards</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <footer>
+      <span><strong>Athix</strong> &mdash; Same work. Better you.</span>
+      <div class="foot-links">
+        <a href="/privacy-policy.html">Privacy Policy</a>
+        <a href="mailto:athix.support@gmail.com">athix.support@gmail.com</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

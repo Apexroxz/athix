@@ -16,6 +16,7 @@ function SessionMetaFields({
   setReadiness,
   notes,
   setNotes,
+  onScaleDeload,
 }) {
   if (!showOptions) return null;
   const rSummary = summarizeReadiness(readiness);
@@ -86,6 +87,16 @@ function SessionMetaFields({
               </button>
             ))}
           </div>
+          {(phaseTag === 'deload' || status === 'deload') && onScaleDeload && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ marginBlockStart: '0.45rem', width: '100%' }}
+              onClick={onScaleDeload}
+            >
+              Scale remaining sets −20%
+            </button>
+          )}
         </div>
       )}
       {setReadiness && (
@@ -153,6 +164,7 @@ export default function SessionToolsDialog({
   setPhotos,
   compressImageFile,
   onNotify,
+  onScaleDeload,
   setCalendarOpen,
   localDate,
   formatFriendlyDate,
@@ -361,6 +373,7 @@ export default function SessionToolsDialog({
           setReadiness={setReadiness}
           notes={notes}
           setNotes={setNotes}
+          onScaleDeload={onScaleDeload}
         />
 
         {photos.length > 0 && (

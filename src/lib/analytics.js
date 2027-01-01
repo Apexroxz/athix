@@ -1095,6 +1095,26 @@ export function buildSessionComparison(latestSession, allSessions, weightUnit = 
   }
   overallProgress.consistencyMessage = consistencyMessage;
 
+  // Detect meaningful rep-range shift (e.g. 4x5 strength -> 3x12 hypertrophy) across matched lifting rows
+  const repPairs = [];
+  for (const r of rows) {
+    if (!r || r.skipped || r.isDeclined === null) continue;
+    const mod = String(r.modality || '').toLowerCase();
+    if (!['lifting', 'powerlifting', 'bodybuilding', 'weightlifting'].includes(mod)) continue;
+    const curReps = Number(String(r.latestText || '').match(/×\s*(\d+)/)?.[1]) || 0;
+    const prevReps = Number(String(r.prevText || '').match(/×\s*(\d+)/)?.[1]) || 0;
+    if (curReps > 0 && prevReps > 0) repPairs.push([prevReps, curReps]);
+  }
+  let repRangeNote = null;
+  if (repPairs.length > 0) {
+    const avgPrev = Math.round(repPairs.reduce((s, p) => s + p[0], 0) / repPairs.length);
+    const avgCur = Math.round(repPairs.reduce((s, p) => s + p[1], 0) / repPairs.length);
+    if (Math.abs(avgCur - avgPrev) >= 4) {
+      repRangeNote = `Rep range shifted (${avgPrev} → ${avgCur} reps) — comparing e1RM, not total kg.`;
+    }
+  }
+  overallProgress.repRangeNote = repRangeNote;
+
   const hasActualLower = rows.some(
     (r) =>
       !r.skipped &&

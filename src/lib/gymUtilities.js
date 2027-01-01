@@ -79,8 +79,48 @@ export function setHapticsEnabled(enabled) {
   }
 }
 
+let cachedHaptics = null;
+let cachedHapticsStyle = null;
+let hapticsLoadPromise = null;
+function loadNativeHaptics() {
+  if (cachedHaptics) return Promise.resolve(cachedHaptics);
+  if (typeof window === 'undefined' || !window.Capacitor?.isNativePlatform?.()) return Promise.resolve(null);
+  if (!hapticsLoadPromise) {
+    hapticsLoadPromise = import('@capacitor/haptics')
+      .then((mod) => {
+        cachedHaptics = mod.Haptics;
+        cachedHapticsStyle = mod.ImpactStyle;
+        return cachedHaptics;
+      })
+      .catch(() => null);
+  }
+  return hapticsLoadPromise;
+}
+if (typeof window !== 'undefined') loadNativeHaptics();
+
 export function triggerHaptic(kind = 'setDone') {
   if (!getHapticsEnabled()) return;
+  const runNative = (Haptics, ImpactStyle) => {
+    if (!Haptics || !ImpactStyle) return false;
+    if (kind === 'pr' || kind === 'strong' || kind === 'success') {
+      Haptics.impact({ style: ImpactStyle.Heavy }).catch(() => {});
+      return true;
+    }
+    if (kind === 'restOver' || kind === 'double' || kind === 'warning') {
+      Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+      return true;
+    }
+    Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    return true;
+  };
+  try {
+    if (runNative(cachedHaptics, cachedHapticsStyle)) return;
+    if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
+      loadNativeHaptics().then((h) => runNative(h, cachedHapticsStyle));
+    }
+  } catch {
+    // fall through to navigator.vibrate
+  }
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {
     if (kind === 'pr' || kind === 'strong' || kind === 'success') {

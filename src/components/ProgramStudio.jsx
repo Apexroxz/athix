@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Trash, PencilSimple, X, Sparkle, ArrowUp, ArrowDown, ArrowsLeftRight } from '@phosphor-icons/react';
+import SortableExerciseList from './SortableExerciseList.jsx';
 import { parseWorkoutPlan } from '../lib/workoutParser.js';
 import { getFocusStarterLifts, getShortExerciseName, resolveMovementName, searchExerciseCatalog } from '../lib/exerciseCatalog.js';
 import { MODALITY_LIST, convertDistanceFromKm, convertDistanceToKm, convertWeightFromKg, convertWeightToKg } from '../lib/modalities.js';
@@ -184,7 +185,7 @@ export default function ProgramStudio({
       return undefined;
     }
     // Only auto-create when user has already populated builder days; if activeProgram exists, auto-update in place
-    setSaveBadge('Saving...');
+    setSaveBadge('Saving…');
     pendingAutoSaveRef.current = async () => {
       try {
         const payload = {
@@ -348,6 +349,20 @@ export default function ProgramStudio({
         if (idx < 0 || nextIdx < 0 || nextIdx >= d.items.length) return d;
         const copy = [...d.items];
         [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+        return { ...d, items: copy };
+      })
+    );
+  }
+
+  function handleReorderItem(dayId, fromIdx, toIdx) {
+    if (fromIdx === toIdx) return;
+    setDays((prev) =>
+      prev.map((d) => {
+        if (d.id !== dayId) return d;
+        if (fromIdx < 0 || fromIdx >= d.items.length || toIdx < 0 || toIdx >= d.items.length) return d;
+        const copy = [...d.items];
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(toIdx, 0, moved);
         return { ...d, items: copy };
       })
     );
@@ -547,9 +562,11 @@ export default function ProgramStudio({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            aria-label={activeProgram ? `Switch or edit ${activeProgram.name}` : 'Plan options'}
             onClick={() => setPlanOptionsOpen(true)}
+            style={{ maxWidth: '185px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
-            Plan options
+            {activeProgram ? `${activeProgram.name} v${activeProgram.version} ▾` : 'Plan options ▾'}
           </button>
         </div>
       </div>
@@ -646,7 +663,7 @@ export default function ProgramStudio({
                     setViewMode('paste');
                   }}
                 >
-                  Paste Text
+                  Paste workout text
                 </button>
                 <button type="button" className="btn" onClick={handleAddDay}>
                   <Plus size={15} aria-hidden="true" />
@@ -742,88 +759,33 @@ export default function ProgramStudio({
                   )}
 
                   {day.items.length > 0 && (
-                    <div className="row-list" style={{ marginBlockEnd: '0.65rem' }}>
-                      {day.items.map((item) => {
-                        return (
-                          <div key={item.id} className="row-item" style={{ paddingBlock: '0.45rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => setSheetItemTarget({ dayId: day.id, itemId: item.id })}
-                              onContextMenu={(e) => {
-                                e.preventDefault();
-                                setSheetItemTarget({ dayId: day.id, itemId: item.id });
-                              }}
-                              onPointerDown={() => {
-                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-                                longPressTimerRef.current = setTimeout(() => {
-                                  setSheetItemTarget({ dayId: day.id, itemId: item.id });
-                                }, 500);
-                              }}
-                              onPointerUp={() => {
-                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-                              }}
-                              onPointerCancel={() => {
-                                if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-                              }}
-                              style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: '0.75rem',
-                                minHeight: '48px',
-                                background: 'transparent',
-                                border: 0,
-                                padding: '0.35rem 0',
-                                textAlign: 'left',
-                                color: 'inherit',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: '1.05rem', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                  <span>{getShortExerciseName(item.name)}</span>
-                                  {item.supersetGroup && (
-                                    <span className="small" style={{ background: 'var(--signal-bg)', color: 'var(--signal)', padding: '0.08rem 0.4rem', borderRadius: '6px', fontWeight: 700 }}>
-                                      {String(item.supersetGroup).replace(/^SS/i, 'SS ')}
-                                    </span>
-                                  )}
-                                </div>
-                                {item.movementsText && (
-                                  <div className="small muted" style={{ marginBlockStart: '0.1rem' }}>
-                                    {item.movementsText}
-                                  </div>
-                                )}
-                                {item.ambiguousReason && (
-                                  <div className="small" style={{ color: '#b45309' }}>
-                                    Check this: {item.ambiguousReason}
-                                  </div>
-                                )}
-                              </div>
-                              <div
-                                style={{
-                                  fontFamily: 'var(--font-display)',
-                                  fontSize: '1.25rem',
-                                  fontWeight: 700,
-                                  color: 'var(--muted)',
-                                  lineHeight: 1.05,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {formatTargetSummary(item)}
-                              </div>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <>
+                      {day.items.length > 1 && (
+                        <div className="small muted" style={{ marginBlockEnd: '0.35rem', fontSize: '0.78rem' }}>
+                          Use ↑ ↓ to reorder · Tap an exercise to edit or delete
+                        </div>
+                      )}
+                      <SortableExerciseList
+                        items={day.items}
+                        formatTargetSummary={formatTargetSummary}
+                        onEditItem={(itemId) => setSheetItemTarget({ dayId: day.id, itemId })}
+                        onReorder={(fromIdx, toIdx) => {
+                          const origDays = days;
+                          const movedName = getShortExerciseName(day.items[fromIdx]?.name || 'Exercise');
+                          handleReorderItem(day.id, fromIdx, toIdx);
+                          onNotify(`Moved ${movedName} to #${toIdx + 1}.`, {
+                            label: 'Undo',
+                            onClick: () => setDays(origDays),
+                          });
+                        }}
+                      />
+                    </>
                   )}
 
                   <div className="action-grid-2" style={{ marginBlockStart: '0.35rem' }}>
                     <button
                       type="button"
-                      className="btn"
-                      style={{ background: 'var(--bg)' }}
+                      className="btn btn-primary"
                       onClick={() => {
                         setPickerQuery('');
                         setPickerState({ mode: 'add', dayId: day.id });
@@ -834,7 +796,7 @@ export default function ProgramStudio({
                     </button>
                     <button
                       type="button"
-                      className="btn"
+                      className="btn btn-ghost"
                       style={{ background: 'var(--bg)' }}
                       onClick={() => setEditingDayId(isEditingDay ? null : day.id)}
                     >
@@ -856,7 +818,7 @@ export default function ProgramStudio({
                     setViewMode('paste');
                   }}
                 >
-                  Paste a plan
+                  Paste workout text
                 </button>
                 <button
                   type="button"

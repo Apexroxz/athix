@@ -7,7 +7,8 @@ import { detectReturnToBaseline } from '../lib/sportsScience.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
 import { convertWeightFromKg } from '../lib/modalities.js';
 import { formatSecondsToTime, getModalityMeta } from '../lib/modalities.js';
-import ShareCardButton from './ShareCardButton.jsx';
+import { SessionSummaryCard } from './ShareCardButton.jsx';
+import { computeAllTimePRs } from '../lib/personalRecords.js';
 
 function Sparkline({ points, improved, declined }) {
   if (!points || points.length < 2) return null;
@@ -36,6 +37,7 @@ function Sparkline({ points, improved, declined }) {
 
 export default function CompareAndGraphs({
   allSessions,
+  allPrograms = [],
   selectedSessionId,
   athleteProfile,
   weightUnit,
@@ -43,6 +45,7 @@ export default function CompareAndGraphs({
   onGoToLog,
   onNotify,
   onEditSession,
+  onRepeatSession,
   onDeleteSession,
 }) {
   const sortedSessions = useMemo(
@@ -51,6 +54,8 @@ export default function CompareAndGraphs({
   );
 
   const [activeId, setActiveId] = useState(selectedSessionId || sortedSessions[0]?.id || null);
+  const [showAllPrs, setShowAllPrs] = useState(false);
+  const allTimePrs = useMemo(() => computeAllTimePRs(allSessions), [allSessions]);
   const [chartView, setChartView] = useState('delta');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
@@ -270,22 +275,50 @@ export default function CompareAndGraphs({
         </div>
 
         <div className="toolbar" style={{ gap: '0.35rem', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
-          <label htmlFor="compare-session-select" className="visually-hidden">
-            Select workout session
-          </label>
-          <select
-            id="compare-session-select"
-            className="single-line-select"
-            value={latestSession.id}
-            onChange={(e) => setActiveId(Number(e.target.value))}
-            style={{ minWidth: '160px', flex: '1 1 auto', maxWidth: '100%' }}
-          >
-            {sortedSessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.localDate} — {s.dayTitle}
-              </option>
-            ))}
-          </select>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flex: '1 1 100%', minWidth: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Previous workout"
+              disabled={sortedSessions.findIndex((s) => s.id === latestSession.id) >= sortedSessions.length - 1}
+              onClick={() => {
+                const idx = sortedSessions.findIndex((s) => s.id === latestSession.id);
+                if (idx >= 0 && idx < sortedSessions.length - 1) setActiveId(sortedSessions[idx + 1].id);
+              }}
+              style={{ minInlineSize: '40px', minBlockSize: '44px', padding: 0, flexShrink: 0 }}
+            >
+              ‹
+            </button>
+            <label htmlFor="compare-session-select" className="visually-hidden">
+              Select workout session
+            </label>
+            <select
+              id="compare-session-select"
+              className="single-line-select"
+              value={latestSession.id}
+              onChange={(e) => setActiveId(Number(e.target.value))}
+              style={{ minWidth: 0, flex: '1 1 auto', maxWidth: '100%' }}
+            >
+              {sortedSessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.localDate} — {s.dayTitle}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Next workout"
+              disabled={sortedSessions.findIndex((s) => s.id === latestSession.id) <= 0}
+              onClick={() => {
+                const idx = sortedSessions.findIndex((s) => s.id === latestSession.id);
+                if (idx > 0) setActiveId(sortedSessions[idx - 1].id);
+              }}
+              style={{ minInlineSize: '40px', minBlockSize: '44px', padding: 0, flexShrink: 0 }}
+            >
+              ›
+            </button>
+          </div>
 
           <div style={{ display: 'inline-flex', gap: '0.25rem' }} role="group" aria-label="Comparison scope">
             {[
@@ -305,17 +338,6 @@ export default function CompareAndGraphs({
             ))}
           </div>
 
-          {comparison.previousSession && (
-            <ShareCardButton
-              session={latestSession}
-              overall={overall}
-              rows={comparison.rows}
-              athleteProfile={athleteProfile}
-              allSessions={allSessions}
-              weekStreak={weekStreak}
-              onNotify={onNotify}
-            />
-          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -343,6 +365,16 @@ export default function CompareAndGraphs({
                 Close
               </button>
             </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                setConfirmDelete(false);
+                await onRepeatSession?.(latestSession);
+              }}
+            >
+              <span>Do again today</span>
+            </button>
             <button
               type="button"
               className="btn"
@@ -466,6 +498,11 @@ export default function CompareAndGraphs({
                   {overall.consistencyMessage}
                 </div>
               ) : null}
+              {overall.repRangeNote ? (
+                <div className="small muted" style={{ marginBlockStart: '0.3rem' }}>
+                  {overall.repRangeNote}
+                </div>
+              ) : null}
             </>
           ) : (
             <>
@@ -500,6 +537,18 @@ export default function CompareAndGraphs({
           )}
         </div>
       )}
+
+      <SessionSummaryCard
+        session={latestSession}
+        rows={comparison.rows}
+        athleteProfile={athleteProfile}
+        allSessions={allSessions}
+        weekStreak={weekStreak}
+        weightUnit={weightUnit}
+        distUnit={distUnit}
+        defaultExpanded={Boolean(selectedSessionId && latestSession?.id === selectedSessionId)}
+        onNotify={onNotify}
+      />
 
       {timeline.length >= 3 && (() => {
         const recent6 = timeline.slice(-6);
@@ -861,8 +910,79 @@ export default function CompareAndGraphs({
               {baselineCount} new baseline movement{baselineCount > 1 ? 's' : ''} omitted from chart to avoid fake spikes.
             </p>
           )}
+          {chartView === 'trend' && timeline.length >= 2 && (() => {
+            const minDate = timeline[0]?.date;
+            const maxDate = timeline[timeline.length - 1]?.date;
+            const switches = (allPrograms || []).filter(
+              (p) => p?.localDate && p.localDate >= minDate && p.localDate <= maxDate
+            );
+            if (switches.length === 0) return null;
+            return (
+              <p className="small muted" style={{ marginBlockStart: '0.45rem', marginBlockEnd: 0 }}>
+                {switches
+                  .slice(-2)
+                  .map((p) => `Plan switched: ${p.name} v${p.version} (${p.localDate})`)
+                  .join(' · ')}
+              </p>
+            );
+          })()}
         </div>
       </div>
+
+      {(allTimePrs.lifting.length > 0 || allTimePrs.bodyweight.length > 0 || allTimePrs.endurance.longestRun || allTimePrs.endurance.mostBoxingRounds) && (
+        <div className="bento-card" style={{ marginBlockStart: '0.85rem' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ width: '100%', justifyContent: 'space-between', paddingInline: 0 }}
+            aria-expanded={showAllPrs}
+            onClick={() => setShowAllPrs((v) => !v)}
+          >
+            <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+              All-Time PRs ({allTimePrs.lifting.length + allTimePrs.bodyweight.length})
+            </span>
+            <span>{showAllPrs ? '−' : '+'}</span>
+          </button>
+          {showAllPrs && (
+            <div style={{ display: 'grid', gap: '0.45rem', marginBlockStart: '0.55rem' }}>
+              {allTimePrs.lifting.slice(0, 12).map((pr) => (
+                <div key={pr.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', borderBlockEnd: '1px solid var(--border)', paddingBlockEnd: '0.35rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {pr.label}
+                  </span>
+                  <span className="small num" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    {convertWeightFromKg(pr.weightKg, weightUnit)}{weightUnit} × {pr.reps} · <span className="muted">est {convertWeightFromKg(pr.est1RMKg, weightUnit)}</span>
+                  </span>
+                </div>
+              ))}
+              {allTimePrs.bodyweight.slice(0, 8).map((pr) => (
+                <div key={pr.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', borderBlockEnd: '1px solid var(--border)', paddingBlockEnd: '0.35rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{pr.label}</span>
+                  <span className="small num" style={{ whiteSpace: 'nowrap' }}>
+                    {pr.isHold ? `${formatSecondsToTime(pr.value)} hold` : `${pr.value} reps`}
+                  </span>
+                </div>
+              ))}
+              {allTimePrs.endurance.longestRun && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Longest Run</span>
+                  <span className="small num">
+                    {allTimePrs.endurance.longestRun.distanceKm.toFixed(1)} km ({allTimePrs.endurance.longestRun.date})
+                  </span>
+                </div>
+              )}
+              {allTimePrs.endurance.mostBoxingRounds && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Most Boxing Rounds</span>
+                  <span className="small num">
+                    {allTimePrs.endurance.mostBoxingRounds.rounds} rds ({allTimePrs.endurance.mostBoxingRounds.date})
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {onGoToLog && (
         <div style={{ marginBlockStart: '1rem' }}>

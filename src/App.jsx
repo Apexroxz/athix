@@ -14,6 +14,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { db, getSetting, loadUserMemory, setSetting } from './lib/db.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import { syncNativeStatusBar } from './lib/nativeDevice.js';
 
 const LogWorkout = lazy(() => import('./components/LogWorkout.jsx'));
 const AthleteOnboarding = lazy(() => import('./components/AthleteOnboarding.jsx'));
@@ -100,6 +101,7 @@ export default function App() {
       const isDark = theme === 'dark' || (theme === 'system' && !!mediaQuery?.matches);
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', isDark ? '#0e1424' : '#eef0f5');
+      syncNativeStatusBar(isDark);
     };
     syncThemeColor();
 
@@ -202,10 +204,10 @@ export default function App() {
     };
   }, []);
 
-  // Transient toast: plain messages hide after 3s, messages offering Undo after 5s.
+  // Transient toast: plain messages hide after 3s, messages offering Undo after 8.5s.
   useEffect(() => {
     if (!statusToast) return undefined;
-    const t = setTimeout(() => setStatusToast(null), statusToast.action ? 5000 : 3000);
+    const t = setTimeout(() => setStatusToast(null), statusToast.action ? 8500 : 3000);
     return () => clearTimeout(t);
   }, [statusToast]);
 
@@ -491,6 +493,7 @@ export default function App() {
                 <ErrorBoundary>
                   <CompareAndGraphs
                     allSessions={sessions}
+                    allPrograms={programs}
                     selectedSessionId={selectedSessionId}
                     athleteProfile={athleteProfile}
                     weightUnit={weightUnit}
@@ -500,6 +503,34 @@ export default function App() {
                     onEditSession={(session) => {
                       setEditingSession(session);
                       setActiveTab('log');
+                    }}
+                    onRepeatSession={async (session) => {
+                      if (!session) return;
+                      const repeatDraft = {
+                        dayId: session.dayId || 'freestyle',
+                        dayTitle: session.dayTitle || 'Quick Workout',
+                        modality: session.modality || 'lifting',
+                        freestyleMode: (session.dayId || 'freestyle') === 'freestyle',
+                        items: (session.items || []).map((it, idx) => ({
+                          ...it,
+                          id: `ex-rep-${Date.now()}-${idx}`,
+                          skipped: false,
+                          completed: false,
+                          touched: false,
+                          orderIndex: idx,
+                          sets: (it.sets || []).map((st) => ({
+                            ...st,
+                            done: false,
+                            completedAt: undefined,
+                            actualRestSec: undefined,
+                          })),
+                        })),
+                      };
+                      await db.settings.put({ key: 'activeDraft', value: repeatDraft });
+                      setEditingSession(null);
+                      setQuickStartNonce((n) => n + 1);
+                      setActiveTab('log');
+                      notify(`Loaded "${repeatDraft.dayTitle}" to do again.`);
                     }}
                     onDeleteSession={async (sessionId) => {
                       await db.sessions.delete(sessionId);

@@ -55,13 +55,35 @@ import { resolveSessionTiming, shouldPromptIdleFinish } from '../lib/sessionDura
 import { useDraftPersistence } from '../lib/useDraftPersistence.js';
 import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
 import { useActiveSessionNotification } from '../lib/useActiveSessionNotification.js';
+import { useScreenWakeLock } from '../lib/nativeDevice.js';
+import SortableExerciseTabs from './SortableExerciseTabs.jsx';
+
+const WEEKDAY_PREFIX_RE = /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b(\s*(?:[-–—:/|]\s*)?)?/i;
+const WEEKDAY_NAMES_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function stripWeekdayPrefix(title = '') {
   const raw = String(title || '').trim();
-  const stripped = raw
-    .replace(/^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b\s*(?:[-–—:/|]\s*)?/i, '')
-    .trim();
+  const stripped = raw.replace(WEEKDAY_PREFIX_RE, '').trim();
   return stripped || raw;
+}
+
+export function formatDayTitleForDate(title = '', localDate = '') {
+  const raw = String(title || '').trim();
+  if (!raw) return raw;
+  const match = raw.match(WEEKDAY_PREFIX_RE);
+  if (!match) return raw;
+  const dateObj = localDate ? new Date(`${localDate}T12:00:00`) : new Date();
+  if (Number.isNaN(dateObj.getTime())) return raw;
+  const matchedDay = match[1];
+  const sep = match[2] || '';
+  const isShort = matchedDay.length <= 4;
+  const actualDay = isShort
+    ? WEEKDAY_NAMES_SHORT[dateObj.getDay()]
+    : WEEKDAY_NAMES_FULL[dateObj.getDay()];
+  const rest = raw.slice(match[0].length).trim();
+  if (!rest) return actualDay;
+  return `${actualDay}${sep || ' '}${rest}`;
 }
 
 export default function LogWorkout({
@@ -216,6 +238,7 @@ export default function LogWorkout({
     setActiveSetIndexState((prev) => (prev === resolved.setIndex ? prev : resolved.setIndex));
   }, [items, focusedIndex]);
   const [showAllExercises, setShowAllExercises] = useState(false);
+  useScreenWakeLock(Boolean(editingSession || freestyleMode || sessionStarted));
   const [selectedWeekDate, setSelectedWeekDate] = useState(null);
   const [exercisePicker, setExercisePicker] = useState(null); // null | { mode: 'swap', index } | { mode: 'add' }
   const [swapQuery, setSwapQuery] = useState('');
@@ -571,9 +594,13 @@ export default function LogWorkout({
         {resumeDraftInfo && (
           <div className="bento-card" style={{ border: '2px solid var(--signal)', padding: '0.9rem' }} role="status">
             <div className="field-label" style={{ color: 'var(--signal)', marginBlockEnd: '0.2rem' }}>
-              In-progress workout
+              {resumeDraftInfo.isFromPreviousDay
+                ? `Unfinished workout · ${resumeDraftInfo.draftDate}`
+                : 'In-progress workout'}
             </div>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{resumeDraftInfo.title}</div>
+            <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
+              {formatDayTitleForDate(resumeDraftInfo.title, resumeDraftInfo.draftDate)}
+            </div>
             <div className="small muted" style={{ marginBlockEnd: '0.65rem' }}>
               {resumeDraftInfo.doneCount} / {resumeDraftInfo.totalCount} movements done
             </div>
@@ -581,12 +608,29 @@ export default function LogWorkout({
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => {
-                  if (resumeDraftInfo.isFreestyle) {
+                onClick={async () => {
+                  const snap = resumeDraftInfo;
+                  const savedDraft = await db.drafts.get(snap.key).catch(() => null);
+                  if (snap.draftDate) {
+                    setLocalDate(snap.draftDate);
+                  }
+                  if (snap.isFreestyle) {
                     setFreestyleMode(true);
-                  } else if (resumeDraftInfo.dayId) {
-                    setSelectedDayId(resumeDraftInfo.dayId);
+                  } else if (snap.dayId) {
+                    setSelectedDayId(snap.dayId);
                     setFreestyleMode(false);
+                  }
+                  if (savedDraft?.data?.items?.length) {
+                    setItems(savedDraft.data.items);
+                    setNotes(savedDraft.data.notes || '');
+                    setPhotos(Array.isArray(savedDraft.data.photos) ? savedDraft.data.photos : []);
+                    setStatus(savedDraft.data.status || 'completed');
+                    setEffortZone(savedDraft.data.effortZone || '');
+                    setSessionRpe(savedDraft.data.sessionRpe ?? null);
+                    setPhaseTag(savedDraft.data.phaseTag ?? null);
+                    setReadiness(savedDraft.data.readiness ?? null);
+                    setSessionStartedAt(savedDraft.data.startedAt || null);
+                    setLastActivityAt(savedDraft.data.lastActivityAt || savedDraft.data.startedAt || null);
                   }
                   setSessionStarted(true);
                 }}
@@ -622,13 +666,13 @@ export default function LogWorkout({
           <div className="small muted" style={{ marginBlockEnd: '0.2rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
               {showLastPrefix
-                ? `Next up · Last: ${suggestedNext.lastDayTitle}`
+                ? `Next up · Last: ${stripWeekdayPrefix(suggestedNext.lastDayTitle)}`
                 : `Next up · ${activeProgram.name}`}
             </span>
             {nextDayMods.length > 1 && <span>{nextDayMods.join(' · ')}</span>}
           </div>
           <h2 id="start-session-heading" className="sheet-title" style={{ marginBlockEnd: '0.35rem', overflowWrap: 'anywhere' }}>
-            {stripWeekdayPrefix(nextDay.title)}
+            {formatDayTitleForDate(nextDay.title, localDate)}
           </h2>
           <p className="small muted" style={{ marginBlockEnd: '0.85rem' }}>
             {(nextDay.items || []).slice(0, 4).map((it) => getShortExerciseName(it.name)).join(' · ')}
@@ -647,7 +691,7 @@ export default function LogWorkout({
           >
             <Play size={15} weight="fill" aria-hidden="true" />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${stripWeekdayPrefix(nextDay.title)}`}
+              {nextDay.title.length > 26 ? 'Start Workout' : `Start ${formatDayTitleForDate(nextDay.title, localDate)}`}
             </span>
           </button>
         </div>
@@ -794,7 +838,7 @@ export default function LogWorkout({
     ? `Edit: ${editingSession.dayTitle}`
     : freestyleMode
     ? freestyleTitle.trim() || 'Quick Workout'
-    : stripWeekdayPrefix(selectedDay?.title);
+    : formatDayTitleForDate(selectedDay?.title, localDate);
   const dayMeta = getModalityMeta(displayModality);
 
   function advanceFocusIfDone(nextItems, changedIdx) {
@@ -1208,7 +1252,7 @@ export default function LogWorkout({
         programId: freestyleMode ? null : activeProgram.id,
         programVersion: freestyleMode ? null : activeProgram.version,
         dayId: freestyleMode ? 'freestyle' : selectedDay.id,
-        dayTitle: sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : stripWeekdayPrefix(selectedDay.title)),
+        dayTitle: sessionTitleOverride.trim() || (freestyleMode ? (freestyleTitle.trim() || 'Quick Workout') : formatDayTitleForDate(selectedDay.title, localDate)),
         modality: freestyleMode ? (computedItems[0]?.itemModality || 'weightlifting') : selectedDay.modality,
         status,
         effortZone,
@@ -1326,7 +1370,7 @@ export default function LogWorkout({
               type="text"
               className="clean-input"
               aria-label="Rename workout session"
-              value={freestyleMode ? freestyleTitle : (sessionTitleOverride || stripWeekdayPrefix(selectedDay?.title || ''))}
+              value={freestyleMode ? freestyleTitle : (sessionTitleOverride || formatDayTitleForDate(selectedDay?.title || '', localDate))}
               autoFocus
               onChange={(e) => {
                 if (freestyleMode) setFreestyleTitle(e.target.value);
@@ -1391,7 +1435,7 @@ export default function LogWorkout({
             onClick={() => setSessionMenuOpen(true)}
           >
             <SlidersHorizontal size={16} weight="bold" aria-hidden="true" />
-            <span>Session</span>
+            <span>Timer &amp; Tools</span>
           </button>
         </div>
       </div>
@@ -1453,68 +1497,48 @@ export default function LogWorkout({
       )}
 
       {items.length > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            gap: '0.35rem',
-            alignItems: 'center',
-            flexWrap: 'nowrap',
-            overflowX: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
-            paddingBlockEnd: '0.15rem',
-            marginBlockEnd: '0.55rem',
+        <SortableExerciseTabs
+          items={items}
+          focusedIndex={focusedIndex}
+          showAllExercises={showAllExercises}
+          exerciseTabRefs={exerciseTabRefs}
+          onSelectIndex={(eIdx, it) => {
+            setShowAllExercises(false);
+            setFocusedIndex(eIdx);
+            const setsArr = it.sets || [];
+            const firstUndone = setsArr.findIndex((s) => !s.done);
+            setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
           }}
-        >
-          {items.map((it, eIdx) => {
-            const isCurr = !showAllExercises && focusedIndex === eIdx;
-            const shortName = getExerciseTabLabel(it.name);
-            return (
-              <button
-                key={it.id || eIdx}
-                ref={(el) => {
-                  exerciseTabRefs.current[eIdx] = el;
-                }}
-                type="button"
-                className="btn btn-sm"
-                style={{
-                  flex: '0 0 auto',
-                  minBlockSize: '48px',
-                  padding: '0.3rem 0.65rem',
-                  fontSize: '0.875rem',
-                  background: isCurr ? 'var(--signal)' : 'var(--surface)',
-                  color: isCurr ? '#ffffff' : 'var(--text)',
-                  whiteSpace: 'nowrap',
-                }}
-                onClick={() => {
-                  setShowAllExercises(false);
-                  setFocusedIndex(eIdx);
-                  const setsArr = it.sets || [];
-                  const firstUndone = setsArr.findIndex((s) => !s.done);
-                  setActiveSetIndex(firstUndone >= 0 ? firstUndone : 0);
-                }}
-              >
-                {shortName}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{
-              flexShrink: 0,
-              minBlockSize: '48px',
-              padding: '0.3rem 0.65rem',
-              fontSize: '0.875rem',
-              background: showAllExercises ? 'var(--signal)' : 'var(--surface)',
-              color: showAllExercises ? '#ffffff' : 'var(--text)',
-              whiteSpace: 'nowrap',
-            }}
-            onClick={() => setShowAllExercises((v) => !v)}
-          >
-            {showAllExercises ? 'One at a time' : 'All exercises'}
-          </button>
-        </div>
+          onReorder={(fromIdx, toIdx) => {
+            const origItems = items;
+            const movedName = getExerciseTabLabel(items[fromIdx]?.name || 'Exercise');
+            setItems((prev) => {
+              const copy = [...prev];
+              const [m] = copy.splice(fromIdx, 1);
+              copy.splice(toIdx, 0, m);
+              return copy.map((it, orderIdx) => ({ ...it, orderIndex: orderIdx }));
+            });
+            setHasDraftEdits(true);
+            setFocusedIndex((prev) => {
+              if (prev === fromIdx) return toIdx;
+              if (fromIdx < prev && toIdx >= prev) return prev - 1;
+              if (fromIdx > prev && toIdx <= prev) return prev + 1;
+              return prev;
+            });
+            onNotify(`Moved ${movedName} to #${toIdx + 1}.`, {
+              label: 'Undo',
+              onClick: () => {
+                setItems(origItems);
+                setHasDraftEdits(true);
+              },
+            });
+          }}
+          onToggleList={() => setShowAllExercises((v) => !v)}
+          onOpenEdit={() => {
+            setShowAllExercises(false);
+            setActionSheetIndex(focusedIndex);
+          }}
+        />
       )}
 
       {!showAllExercises && items[focusedIndex] && LIFTING_MODS.includes(items[focusedIndex].itemModality || displayModality) && (
@@ -2268,7 +2292,13 @@ export default function LogWorkout({
             onClick={() => handleSaveSession(false)}
           >
             <Check size={16} aria-hidden="true" />
-            {saving ? 'Saving...' : editingSession ? 'Update & Compare' : 'Save & Compare'}
+            {saving
+              ? 'Saving…'
+              : editingSession
+              ? 'Update & Compare'
+              : completedCount === 0
+              ? 'Finish workout'
+              : 'Save & Compare'}
           </button>
         </div>
       </div>
@@ -2379,6 +2409,34 @@ export default function LogWorkout({
         freestyleMode={freestyleMode}
         selectedDayTitle={selectedDay?.title}
         onNotify={onNotify}
+        onScaleDeload={() => {
+          const prevItems = items;
+          const step = weightUnit === 'lbs' ? 5 : 2.5;
+          let scaledCount = 0;
+          const nextItems = items.map((it) => {
+            if (!it || it.skipped || it.isBodyweight) return it;
+            const mod = String(it.itemModality || displayModality || '').toLowerCase();
+            if (!['lifting', 'powerlifting', 'bodybuilding', 'weightlifting'].includes(mod)) return it;
+            const nextSets = (it.sets || []).map((s) => {
+              if (!s || s.done || s.isWarmup || s.setType === 'warmup' || !(Number(s.weightKg) > 0)) return s;
+              const disp = convertWeightFromKg(Number(s.weightKg), weightUnit);
+              const scaledDisp = Math.max(step, Math.round((disp * 0.8) / step) * step);
+              scaledCount += 1;
+              return { ...s, weightKg: convertWeightToKg(scaledDisp, weightUnit), edited: true };
+            });
+            return { ...it, sets: nextSets, rawQuickInput: formatSetsToRaw(nextSets, it.isBodyweight), touched: true };
+          });
+          if (scaledCount === 0) {
+            onNotify('No remaining weighted sets to scale.');
+            return;
+          }
+          setItems(nextItems);
+          setHasDraftEdits(true);
+          onNotify(`Scaled ${scaledCount} remaining set(s) down ~20% for deload.`, {
+            label: 'Undo',
+            onClick: () => setItems(prevItems),
+          });
+        }}
       />
 
       <ActionSheetDialog
@@ -2394,6 +2452,7 @@ export default function LogWorkout({
         setPlateCalcWeight={setPlateCalcWeight}
         updateItem={updateItem}
         setFocusedIndex={setFocusedIndex}
+        activeSetIndex={activeSetIndex}
         weightUnit={weightUnit}
         onNotify={onNotify}
         setHasDraftEdits={setHasDraftEdits}

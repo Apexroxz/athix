@@ -46,13 +46,14 @@ export function useDraftPersistence({
         `draft-freestyle-${yesterdayStr}`,
         ...(activeProgram?.days || []).map((d) => `draft-${activeProgram.id}-${d.id}-${yesterdayStr}`),
       ];
-      for (const k of keysToCheck) {
-        const d = await db.drafts.get(k).catch(() => null);
+      const checkDraft = async (k, d) => {
         const hasTouched =
           Boolean(d?.data?.hasEdits) ||
           d?.data?.items?.some((it) => it.touched || it.completed || it.skipped || (it.sets || []).some((s) => s.done));
         if (!cancelled && hasTouched) {
           const isFreestyle = k.startsWith('draft-freestyle-');
+          const dateMatch = String(k).match(/(\d{4}-\d{2}-\d{2})$/);
+          const draftDate = dateMatch ? dateMatch[1] : todayStr;
           const matchedDay = !isFreestyle && activeProgram
             ? (activeProgram.days || []).find((day) => k.startsWith(`draft-${activeProgram.id}-${day.id}-`))
             : null;
@@ -60,14 +61,27 @@ export function useDraftPersistence({
           const doneCnt = draftItems.filter((it) => isItemCompleted(it, matchedDay?.modality || 'weightlifting')).length;
           setResumeDraftInfo({
             key: k,
+            draftDate,
+            isFromPreviousDay: draftDate !== todayStr,
             isFreestyle,
             dayId: matchedDay?.id || null,
             title: isFreestyle ? 'Quick Workout' : (matchedDay?.title || 'Workout'),
             doneCount: doneCnt,
             totalCount: draftItems.length,
           });
-          return;
+          return true;
         }
+        return false;
+      };
+      for (const k of keysToCheck) {
+        const d = await db.drafts.get(k).catch(() => null);
+        if (await checkDraft(k, d)) return;
+      }
+      // Fallback: never orphan a touched draft from an older date or program edit.
+      const allDrafts = await db.drafts.toArray().catch(() => []);
+      allDrafts.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
+      for (const d of allDrafts) {
+        if (d?.key && await checkDraft(d.key, d)) return;
       }
       if (!cancelled) setResumeDraftInfo(null);
     })();

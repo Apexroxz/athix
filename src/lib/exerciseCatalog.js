@@ -407,6 +407,7 @@ const KNOWN_ALIAS_KEYS = Object.keys(ALIAS_MAP);
 export function normalizeExerciseKey(name) {
   return String(name || '')
     .toLowerCase()
+    .replace(/\b\d{1,2}\s*(?:°|deg(?:rees?)?)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }

@@ -17,13 +17,13 @@ export function useActiveSessionNotification({
   sessionStartedAt,
 }) {
   useEffect(() => {
-    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0 || !sessionStartedAt) return;
+    if (editingSession || !(sessionStarted || freestyleMode) || items.length === 0) return;
     const doneCnt = items.filter((it) => isItemCompleted(it, displayModality)).length;
     const nextIt = items.find((it) => !isItemCompleted(it, displayModality));
     const title = freestyleMode ? 'Quick Workout' : (selectedDayTitle || 'Workout');
     const body = nextIt
       ? `${doneCnt}/${items.length} done · Next: ${getShortExerciseName(nextIt.name)}`
       : `${doneCnt}/${items.length} done · Ready to save`;
-    showActiveSessionNotification({ title, body, startedAt: sessionStartedAt });
-  }, [editingSession, sessionStarted, freestyleMode, items, selectedDayTitle, sessionStartedAt]);
+    showActiveSessionNotification({ title, body, startedAt: sessionStartedAt || Date.now() });
+  }, [editingSession, sessionStarted, freestyleMode, items, selectedDayTitle, displayModality, sessionStartedAt]);
 }

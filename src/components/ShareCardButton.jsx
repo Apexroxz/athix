@@ -1,36 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
-import { ShareNetwork } from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, DownloadSimple, ShareNetwork, X } from '@phosphor-icons/react';
+import { useDialogOpenSync } from '../lib/useDialogOpenSync.js';
 import { getShortExerciseName } from '../lib/exerciseCatalog.js';
+import { buildShareCardData } from '../lib/shareCardModel.js';
+import { convertWeightFromKg } from '../lib/modalities.js';
 
-export async function shareOrDownloadPng(blob, filename) {
-  let isNative = false;
+async function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const idx = result.indexOf(',');
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function saveOrShareBlob(blob, filename, title, text, onNotify, mode = 'share') {
   try {
     const { Capacitor } = await import('@capacitor/core');
-    isNative = Capacitor.isNativePlatform();
-    if (isNative) {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
+    if (Capacitor.isNativePlatform()) {
       const { Filesystem, Directory } = await import('@capacitor/filesystem');
-      const { Share } = await import('@capacitor/share');
-      const res = await Filesystem.writeFile({
+      const base64Data = await blobToBase64(blob);
+      const saved = await Filesystem.writeFile({
         path: filename,
-        data: base64,
+        data: base64Data,
         directory: Directory.Cache,
       });
-      await Share.share({
-        title: filename,
-        files: [res.uri],
-        dialogTitle: 'Share workout card',
-      });
-      return 'shared';
+      if (mode === 'save') {
+        onNotify?.('Saved image to device.');
+        return;
+      }
+      const { Share } = await import('@capacitor/share');
+      await Share.share({ title, text, url: saved.uri, dialogTitle: 'Share Athix Card' });
+      onNotify?.('Ready to share.');
+      return;
     }
   } catch (err) {
-    if (String(err?.message || '').toLowerCase().includes('cancel')) return 'cancelled';
-    if (isNative) return 'error';
+    if (err?.name === 'AbortError') return;
+    onNotify?.('Could not share image. Try saving it instead.');
+    return;
+  }
+
+  const file = new File([blob], filename, { type: 'image/png' });
+  if (mode === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title, text, files: [file] });
+      onNotify?.('Shared.');
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
   }
 
   const url = URL.createObjectURL(blob);
@@ -38,823 +60,813 @@ export async function shareOrDownloadPng(blob, filename) {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
-  return 'downloaded';
-}
-
-export async function generateWrapPosterCard({
-  periodType,
-  recap,
-  weekStreak,
-  weightUnit,
-  distUnit,
-  athleteProfile,
-  onNotify,
-  story = false,
-}) {
-  if (!recap) return;
-  try {
-    const height = story ? 1920 : 1080;
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-
-    ctx.fillStyle = '#0e1424';
-    ctx.fillRect(0, 0, 1080, height);
-
-    const topPad = story ? 140 : 64;
-
-    // Cobalt A-with-rising-crossbar mark
-    ctx.fillStyle = '#2f5bff';
-    ctx.beginPath();
-    ctx.roundRect(72, topPad, 52, 52, 12);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 38px "Barlow Condensed", system-ui, sans-serif';
-    ctx.fillText('A', 89, topPad + 39);
-    ctx.fillStyle = '#f5c518';
-    ctx.fillRect(85, topPad + 32, 26, 5);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 40px "Barlow Condensed", system-ui, sans-serif';
-    const brand = athleteProfile?.name ? `ATHIX · ${athleteProfile.name.toUpperCase().slice(0, 18)}` : 'ATHIX';
-    ctx.fillText(brand, 140, topPad + 40);
-
-    ctx.fillStyle = '#c5cad8';
-    ctx.font = '600 26px "Barlow", system-ui, sans-serif';
-    ctx.fillText(`${periodType.toUpperCase()} WRAP · ${recap.bounds.label.toUpperCase()}`, 72, topPad + 111);
-
-    const bestWin = recap.wins?.[0] || '';
-    ctx.fillStyle = '#f5c518';
-    ctx.font = '700 128px "Barlow Condensed", system-ui, sans-serif';
-    ctx.fillText(`${recap.curr.sessionsCount} ${recap.curr.sessionsCount === 1 ? 'WORKOUT' : 'WORKOUTS'}`, 72, topPad + 256);
-
-    let subY = topPad + 326;
-    if (bestWin) {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '600 34px "Barlow", system-ui, sans-serif';
-      ctx.fillText(bestWin.slice(0, 48), 72, subY);
-      subY += 48;
-    }
-    if (weekStreak > 0) {
-      ctx.fillStyle = '#c5cad8';
-      ctx.font = '600 30px "Barlow", system-ui, sans-serif';
-      ctx.fillText(`${weekStreak}W STREAK`, 72, subY);
-      subY += 36;
-    }
-
-    const dividerY = subY + 24;
-    ctx.fillStyle = '#2a3248';
-    ctx.fillRect(72, dividerY, 936, 3);
-
-    const stats = [];
-    if (recap.displayVolume > 0) stats.push(['VOLUME LIFTED', `${recap.displayVolume.toLocaleString()} ${weightUnit}`]);
-    if (recap.displayDistance > 0) stats.push(['DISTANCE', `${recap.displayDistance} ${distUnit}`]);
-    if (recap.curr.totalDurationMin > 0) {
-      stats.push(['ACTIVE TIME', `${recap.curr.totalDurationMin} min${recap.curr.hasEstimatedDuration ? ' est.' : ''}`]);
-    }
-    if (recap.curr.totalRounds > 0) stats.push(['BOXING / ROUNDS', `${recap.curr.totalRounds} rds`]);
-
-    let y = dividerY + (story ? 110 : 85);
-    for (const [k, v] of stats) {
-      ctx.fillStyle = '#c5cad8';
-      ctx.font = '600 26px "Barlow", system-ui, sans-serif';
-      ctx.fillText(k, 72, y);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 46px "Barlow Condensed", system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(v, 1008, y + 6);
-      ctx.textAlign = 'left';
-      y += story ? 120 : 96;
-    }
-
-    // One square per training day motif
-    const sqCount = Math.min(14, Math.max(0, Number(recap.curr.sessionsCount) || 0));
-    if (sqCount > 0) {
-      const sqSize = 18;
-      const sqGap = 8;
-      for (let i = 0; i < sqCount; i += 1) {
-        ctx.fillStyle = '#2f5bff';
-        ctx.fillRect(72 + i * (sqSize + sqGap), height - 122, sqSize, sqSize);
-      }
-    }
-    ctx.fillStyle = '#8b93a8';
-    ctx.font = '600 22px "Barlow", system-ui, sans-serif';
-    ctx.fillText('SAME WORK. BETTER YOU. · ATHIX', 72, height - 68);
-
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (blob) {
-      const suffix = story ? '-story' : '';
-      const outcome = await shareOrDownloadPng(blob, `athix-${periodType}-wrap${suffix}.png`);
-      if (outcome === 'shared') onNotify?.('Shared wrap card.');
-      else if (outcome === 'downloaded') onNotify?.(`Saved 1080×${height} wrap card.`);
-      else if (outcome === 'error') onNotify?.('Could not share wrap card on device.');
-    }
-  } catch {
-    onNotify?.('Could not generate wrap card.');
-  }
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  onNotify?.('Saved image.');
 }
 
 function defaultCardStyle() {
   return document.documentElement?.dataset?.theme === 'light' ? 'light' : 'dark';
 }
 
-function stylePalette(style) {
+function stylePalette(style, hasPhoto = false) {
+  if (hasPhoto) {
+    return {
+      bg: '#0e1424',
+      ink: '#ffffff',
+      muted: 'rgba(255, 255, 255, 0.82)',
+      divider: 'rgba(255, 255, 255, 0.24)',
+      brand: '#3b6bff',
+      pr: '#f5c518',
+      footer: 'rgba(255, 255, 255, 0.78)',
+      chipInactive: 'rgba(255, 255, 255, 0.16)',
+      barTrack: 'rgba(255, 255, 255, 0.18)',
+      cardBg: 'rgba(14, 20, 36, 0.56)',
+    };
+  }
   if (style === 'light') {
     return {
-      bg: '#eef0f5',
+      bg: '#f2f4f8',
       ink: '#0e1424',
-      muted: '#545b6e',
+      muted: '#525b70',
       divider: 'rgba(14, 20, 36, 0.14)',
       brand: '#2f5bff',
-      good: '#157a4b',
       pr: '#2f5bff',
       footer: '#667085',
       chipInactive: 'rgba(14, 20, 36, 0.08)',
-      barInactive: 'rgba(14, 20, 36, 0.16)',
+      barTrack: 'rgba(14, 20, 36, 0.10)',
+      cardBg: 'rgba(14, 20, 36, 0.04)',
     };
   }
   if (style === 'blue') {
     return {
-      bg: '#2f5bff',
+      bg: '#2452ff',
       ink: '#ffffff',
-      muted: '#dbe4ff',
-      divider: 'rgba(255, 255, 255, 0.24)',
+      muted: 'rgba(255, 255, 255, 0.86)',
+      divider: 'rgba(255, 255, 255, 0.26)',
       brand: '#0e1424',
-      good: '#f5c518',
       pr: '#f5c518',
-      footer: 'rgba(255, 255, 255, 0.72)',
+      footer: 'rgba(255, 255, 255, 0.8)',
       chipInactive: 'rgba(255, 255, 255, 0.18)',
-      barInactive: 'rgba(255, 255, 255, 0.28)',
+      barTrack: 'rgba(255, 255, 255, 0.16)',
+      cardBg: 'rgba(255, 255, 255, 0.10)',
     };
   }
   return {
-    bg: '#0e1424',
+    bg: '#111726',
     ink: '#ffffff',
-    muted: '#c5cad8',
-    divider: '#2a3248',
-    brand: '#2f5bff',
-    good: '#157a4b',
+    muted: '#b9c2d6',
+    divider: '#28324a',
+    brand: '#3b6bff',
     pr: '#f5c518',
-    footer: '#8b93a8',
-    chipInactive: 'rgba(255, 255, 255, 0.08)',
-    barInactive: 'rgba(255, 255, 255, 0.2)',
+    footer: '#8c96ad',
+    chipInactive: 'rgba(255, 255, 255, 0.09)',
+    barTrack: 'rgba(255, 255, 255, 0.10)',
+    cardBg: 'rgba(255, 255, 255, 0.04)',
   };
 }
 
-const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-function sumRows(rows, key) {
-  return Number(((rows || []).reduce((sum, r) => sum + (Number(r[key]) || 0), 0)).toFixed(2));
-}
-
-function cleanDelta(deltaText) {
-  return String(deltaText || '')
-    .replace(/\s*e1RM$/i, '')
-    .replace(/\s*vol$/i, '')
-    .replace(/\s*reps$/i, '')
-    .replace(/\.0+$/, '')
-    .trim();
-}
-
-/**
- * Hero text for the share card. Priority chain:
- * 1. Best PR from comparison rows ("Bench Press +5 kg")
- * 2. Total volume lifted (sum of row volumeKg)
- * 3. Total distance (sum of row distanceKm)
- * 4. "Workout N done" from the session id
- * Never a naked 0% or negative number.
- */
-function computeShareHero({ session, rows }) {
-  const prRow = (rows || []).find((r) => r.isPr);
-  if (prRow) {
-    const short = getShortExerciseName(prRow.name) || 'PR';
-    const delta = cleanDelta(prRow.deltaText);
-    return {
-      text: delta ? `${short} ${delta}` : `PR · ${short}`,
-      kind: 'pr',
-      color: 'pr',
-    };
-  }
-  const totalVolume = sumRows(rows, 'volumeKg');
-  if (totalVolume > 0) {
-    return {
-      text: `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg lifted`,
-      kind: 'volume',
-      color: 'brand',
-    };
-  }
-  const totalDistance = sumRows(rows, 'distanceKm');
-  if (totalDistance > 0) {
-    return {
-      text: `${Number(totalDistance.toFixed(2))} km run`,
-      kind: 'distance',
-      color: 'brand',
-    };
-  }
-  return {
-    text: `Workout ${session?.id ?? 0} done`,
-    kind: 'count',
-    color: 'muted',
-  };
-}
-
-function computeStats({ session, rows }) {
-  const stats = [];
-  const totalVolume = sumRows(rows, 'volumeKg');
-  if (totalVolume > 0) {
-    stats.push(['VOLUME LIFTED', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
-  }
-  const totalDistance = sumRows(rows, 'distanceKm');
-  if (totalDistance > 0) {
-    stats.push(['DISTANCE', `${Number(totalDistance.toFixed(2))} km`]);
-  }
-  const durMin = Math.round(session?.metrics?.totalDurationMin || 0);
-  if (durMin > 0) {
-    stats.push(['ACTIVE TIME', `${durMin} min`]);
-  }
-  const totalRounds = Math.round(session?.metrics?.totalRounds || 0);
-  if (totalRounds > 0) {
-    stats.push(['ROUNDS', `${totalRounds} rds`]);
-  }
-  return stats.slice(0, 3);
-}
-
-function fitFont(ctx, text, maxWidth, fontFamily, maxSize, minSize) {
+function fitFont(ctx, text, maxWidth, fontFamily, maxSize, minSize, weight = 700) {
   let size = maxSize;
-  ctx.font = `600 ${size}px ${fontFamily}`;
+  ctx.font = `${weight} ${size}px ${fontFamily}`;
   while (ctx.measureText(text).width > maxWidth && size > minSize) {
     size -= 2;
-    ctx.font = `600 ${size}px ${fontFamily}`;
+    ctx.font = `${weight} ${size}px ${fontFamily}`;
   }
   return size;
 }
 
-function detectCardOptions({ session, rows, allSessions, weekStreak }) {
-  const completed = (allSessions || []).filter((s) => s.status === 'completed');
-  const totalWorkouts = completed.length || (session ? 1 : 0);
-  const prRow = (rows || []).find((r) => r.isPr);
-  const isRoundMilestone = [10, 25, 50, 100].includes(totalWorkouts);
-  const hasFirstBwLift = Boolean(
-    (session?.items || []).some((it) => it.isBodyweight && !it.skipped) &&
-      completed.filter((s) => s.id !== session?.id).every((s) => !(s.items || []).some((it) => it.isBodyweight && !it.skipped))
-  );
-  const options = [];
-  if (prRow) options.push('pr');
-  if (weekStreak >= 1 || totalWorkouts >= 1) options.push('consistency');
-  if (isRoundMilestone || hasFirstBwLift || totalWorkouts >= 1) options.push('milestone');
-  const defaultType = prRow ? 'pr' : isRoundMilestone || hasFirstBwLift ? 'milestone' : 'consistency';
-  return { options: [...new Set(options)], defaultType, prRow, totalWorkouts, isRoundMilestone, hasFirstBwLift };
+function drawCoverPhoto(ctx, img, width, height) {
+  const ir = img.width / Math.max(1, img.height);
+  const cr = width / height;
+  let dw = width;
+  let dh = height;
+  let dx = 0;
+  let dy = 0;
+  if (ir > cr) {
+    dw = height * ir;
+    dx = (width - dw) / 2;
+  } else {
+    dh = width / ir;
+    dy = (height - dh) / 2;
+  }
+  ctx.drawImage(img, dx, dy, dw, dh);
+  // Dark readability scrim so foreground type is crisp on any photo
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0, 'rgba(10, 14, 24, 0.58)');
+  grad.addColorStop(0.45, 'rgba(10, 14, 24, 0.68)');
+  grad.addColorStop(1, 'rgba(10, 14, 24, 0.86)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
 }
 
-function drawCard(ctx, { width, height, size, style, cardType, showBwRatio, session, overall, rows, athleteProfile, allSessions, weekStreak }) {
-  const p = stylePalette(style);
-  const story = size === 'story';
-  const topPad = story ? 130 : 64;
-  const fontDisplay = '"Barlow Condensed", system-ui, sans-serif';
-  const fontSans = '"Barlow", system-ui, sans-serif';
-  const completed = (allSessions || []).filter((s) => s.status === 'completed');
-  const totalWorkouts = completed.length || 1;
-  const prRow = (rows || []).find((r) => r.isPr);
-  const totalVolume = sumRows(rows, 'volumeKg');
-  const bwKg = Number(session?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
-
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  // Athix brand mark (A with rising crossbar)
+function drawBrandHeader(ctx, { x, y, p, fontDisplay, athleteName }) {
   ctx.fillStyle = p.brand;
   ctx.beginPath();
-  ctx.roundRect(72, topPad, 52, 52, 12);
+  ctx.roundRect(x, y, 52, 52, 12);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 38px ' + fontDisplay;
-  ctx.fillText('A', 89, topPad + 39);
+  ctx.font = `700 38px ${fontDisplay}`;
+  ctx.fillText('A', x + 17, y + 39);
   ctx.fillStyle = '#f5c518';
-  ctx.fillRect(85, topPad + 32, 26, 5);
+  ctx.fillRect(x + 13, y + 32, 26, 5);
 
   ctx.fillStyle = p.ink;
-  ctx.font = '700 40px ' + fontDisplay;
-  const brandLine = athleteProfile?.name ? `ATHIX · ${athleteProfile.name.toUpperCase().slice(0, 18)}` : 'ATHIX';
-  ctx.fillText(brandLine, 140, topPad + 40);
+  ctx.font = `700 36px ${fontDisplay}`;
+  const label = athleteName ? `ATHIX · ${athleteName.toUpperCase().slice(0, 16)}` : 'ATHIX';
+  ctx.fillText(label, x + 68, y + 39);
+}
 
-  if (cardType === 'pr' && prRow) {
-    const shortName = getShortExerciseName(prRow.name) || 'Lift';
-    ctx.fillStyle = p.pr;
-    ctx.font = '700 30px ' + fontSans;
-    ctx.fillText('NEW PERSONAL BEST', 72, topPad + 126);
+function drawSessionTrace(ctx, { x, y, width, height, trace, trackColor }) {
+  if (!trace || trace.length < 2) return false;
+  ctx.fillStyle = trackColor;
+  ctx.beginPath();
+  ctx.roundRect(x, y + height - 6, width, 6, 3);
+  ctx.fill();
 
-    ctx.fillStyle = p.ink;
-    ctx.font = `700 ${story ? 96 : 74}px ` + fontDisplay;
-    ctx.fillText(shortName.toUpperCase().slice(0, 22), 72, topPad + (story ? 235 : 196));
+  const barW = Math.max(8, Math.min(22, Math.floor((width * 0.55) / trace.length)));
+  const usableW = width - barW;
+  for (const bar of trace) {
+    const bx = x + Math.round(bar.pos * usableW);
+    const bh = Math.max(24, Math.round(height * bar.heightRatio));
+    const by = y + height - bh;
+    ctx.fillStyle = bar.color;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, bh, 5);
+    ctx.fill();
+  }
+  return true;
+}
 
-    const matchItem = (session?.items || []).find((it) => (it.name || '').toLowerCase() === (prRow.rawName || prRow.name || '').toLowerCase());
-    const topSet = (matchItem?.sets || []).filter((s) => !s.isWarmup).sort((a, b) => (Number(b.weightKg) || 0) - (Number(a.weightKg) || 0))[0];
-    const isLevelUp = /^level up:/i.test(String(prRow.deltaText || ''));
-    const heroVal = isLevelUp
-      ? String(prRow.deltaText).replace(/^level up:\s*/i, '').toUpperCase().slice(0, 20)
-      : prRow.modality === 'running' && prRow.latestText
-      ? String(prRow.latestText).toUpperCase().slice(0, 18)
-      : prRow.modality === 'boxing' && matchItem?.roundsCompleted
-      ? `${matchItem.roundsCompleted} × ${matchItem.roundMin || 3}M`
-      : prRow.modality === 'crossfit' && (matchItem?.scoreDisplay || matchItem?.scoreInput)
-      ? `${matchItem.scoreDisplay || matchItem.scoreInput} ${matchItem.scaling || 'Rx'}`.toUpperCase()
-      : topSet && (Number(topSet.weightKg) > 0 || Number(topSet.reps) > 0)
-      ? `${Math.max(0, Number(topSet.weightKg) || 0)} × ${topSet.reps ?? 0}`
-      : cleanDelta(prRow.deltaText) || 'NEW BEST';
-    ctx.fillStyle = p.pr;
-    ctx.font = `700 ${story ? (heroVal.length > 10 ? 98 : 148) : (heroVal.length > 10 ? 78 : 112)}px ` + fontDisplay;
-    ctx.fillText(heroVal, 72, topPad + (story ? 390 : 300));
+function drawFooter(ctx, { x, y, width, p, fontSans, signature, dateLabel }) {
+  ctx.strokeStyle = p.divider;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 34);
+  ctx.lineTo(x + width, y - 34);
+  ctx.stroke();
 
-    const deltaClean = cleanDelta(prRow.deltaText);
-    if (deltaClean && !deltaClean.startsWith('-') && deltaClean !== '0') {
-      ctx.fillStyle = p.muted;
-      ctx.font = '600 32px ' + fontSans;
-      ctx.fillText(`${deltaClean} best`, 72, topPad + (story ? 458 : 352));
-    }
+  ctx.fillStyle = p.footer;
+  ctx.font = `600 28px ${fontSans}`;
+  ctx.fillText(signature, x, y + 4);
+  if (dateLabel) {
+    ctx.textAlign = 'right';
+    ctx.fillText(dateLabel, x + width, y + 4);
+    ctx.textAlign = 'left';
+  }
+}
 
-    // 6-session bars
-    const liftPts = [];
-    for (const s of [...completed].sort((a, b) => a.localDate.localeCompare(b.localDate))) {
-      const m = (s.items || []).find((it) => !it.skipped && (it.name || '').toLowerCase() === (prRow.rawName || prRow.name || '').toLowerCase());
-      if (m && (m.est1RMKg || m.topWeightKg)) liftPts.push(Number(m.est1RMKg || m.topWeightKg));
-    }
-    const recent6 = liftPts.slice(-6);
-    if (recent6.length >= 2) {
-      const barY = topPad + (story ? 530 : 400);
-      const barH = story ? 180 : 120;
-      const maxV = Math.max(...recent6, 1);
-      const bw = 96;
-      const gap = 22;
-      recent6.forEach((v, idx) => {
-        const h = Math.max(24, Math.round((v / maxV) * barH));
-        ctx.fillStyle = idx === recent6.length - 1 ? p.pr : p.barInactive;
-        ctx.beginPath();
-        ctx.roundRect(72 + idx * (bw + gap), barY + (barH - h), bw, h, 10);
-        ctx.fill();
-      });
-    }
+function drawRedesignedCard(ctx, {
+  width,
+  height,
+  size,
+  style,
+  cardType,
+  data,
+  athleteProfile,
+  photoImg,
+  weightUnit = 'kg',
+  bwKg = 0,
+  showBwRatio = false,
+}) {
+  const story = size === 'story';
+  // Story safe zone: NOTHING important in top 250px or bottom 250px
+  const padX = story ? 84 : 68;
+  const contentW = width - padX * 2;
+  const safeTop = story ? 270 : 68;
+  const safeBottom = story ? height - 270 : height - 64;
+  const fontDisplay = '"Barlow Condensed", system-ui, sans-serif';
+  const fontSans = '"Barlow", system-ui, sans-serif';
+  const hasPhoto = Boolean(photoImg);
+  const p = stylePalette(style, hasPhoto);
 
-    const stats = [];
-    if (showBwRatio && bwKg > 0 && topSet && Number(topSet.weightKg) > 0) {
-      const ratio = (Number(topSet.weightKg) / bwKg).toFixed(2);
-      if (Number(ratio) > 0) stats.push(['BW RATIO', `${ratio}×`]);
-    }
-    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
-    if (weekStreak > 0) stats.push(['WEEK STREAK', `${weekStreak} wk`]);
-
-    let y = height - (story ? 430 : 280);
-    ctx.fillStyle = p.divider;
-    ctx.fillRect(72, y - 56, width - 144, 3);
-    for (const [label, val] of stats.slice(0, 3)) {
-      ctx.fillStyle = p.muted;
-      ctx.font = '600 24px ' + fontSans;
-      ctx.fillText(label, 72, y);
-      ctx.fillStyle = p.ink;
-      ctx.font = '700 48px ' + fontDisplay;
-      ctx.textAlign = 'right';
-      ctx.fillText(val, width - 72, y + 6);
-      ctx.textAlign = 'left';
-      y += story ? 105 : 74;
-    }
-  } else if (cardType === 'milestone') {
-    const isRound = [10, 25, 50, 100].includes(totalWorkouts);
-    const hasFirstBw = Boolean(
-      (session?.items || []).some((it) => it.isBodyweight && !it.skipped) &&
-        completed.filter((s) => s.id !== session?.id).every((s) => !(s.items || []).some((it) => it.isBodyweight && !it.skipped))
-    );
-    ctx.fillStyle = p.pr;
-    ctx.font = '700 30px ' + fontSans;
-    ctx.fillText('MILESTONE', 72, topPad + 130);
-    ctx.fillStyle = p.ink;
-    ctx.font = `700 ${story ? 140 : 108}px ` + fontDisplay;
-    ctx.fillText(isRound ? `WORKOUT ${totalWorkouts}` : hasFirstBw ? 'FIRST BW LIFT' : `WORKOUT ${totalWorkouts}`, 72, topPad + (story ? 310 : 255));
-    ctx.fillStyle = p.muted;
-    ctx.font = '600 32px ' + fontSans;
-    ctx.fillText(session?.localDate || '', 72, topPad + (story ? 385 : 320));
-    const stats = [];
-    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
-    if (weekStreak > 0) stats.push(['WEEK STREAK', `${weekStreak} wk`]);
-    const prCount = (rows || []).filter((r) => r.isPr).length;
-    if (prCount > 0) stats.push(['NEW BESTS', `${prCount}`]);
-    let y = height - (story ? 430 : 280);
-    ctx.fillStyle = p.divider;
-    ctx.fillRect(72, y - 56, width - 144, 3);
-    for (const [label, val] of stats.slice(0, 3)) {
-      ctx.fillStyle = p.muted;
-      ctx.font = '600 24px ' + fontSans;
-      ctx.fillText(label, 72, y);
-      ctx.fillStyle = p.ink;
-      ctx.font = '700 48px ' + fontDisplay;
-      ctx.textAlign = 'right';
-      ctx.fillText(val, width - 72, y + 6);
-      ctx.textAlign = 'left';
-      y += story ? 105 : 74;
-    }
+  if (hasPhoto) {
+    drawCoverPhoto(ctx, photoImg, width, height);
   } else {
-    // Consistency card: "I SHOWED UP"
-    ctx.fillStyle = p.pr;
-    ctx.font = '700 30px ' + fontSans;
-    ctx.fillText('I SHOWED UP', 72, topPad + 130);
-    const streakVal = Math.max(1, weekStreak || 1);
-    ctx.fillStyle = p.ink;
-    ctx.font = `700 ${story ? 160 : 120}px ` + fontDisplay;
-    ctx.fillText(`${streakVal} ${streakVal === 1 ? 'WEEK' : 'WEEKS'}`, 72, topPad + (story ? 310 : 250));
-    ctx.fillStyle = p.muted;
-    ctx.font = '600 32px ' + fontSans;
-    ctx.fillText('in a row', 72, topPad + (story ? 372 : 300));
-
-    // 4-week grid of training days
-    const trainedDates = new Set(completed.map((s) => s.localDate));
-    const anchor = session?.localDate ? new Date(`${session.localDate}T00:00:00`) : new Date();
-    const gridY = topPad + (story ? 450 : 350);
-    const cell = story ? 76 : 52;
-    const gap = 14;
-    const startDate = new Date(anchor);
-    startDate.setDate(anchor.getDate() - 27);
-    for (let i = 0; i < 28; i++) {
-      const d = new Date(startDate);
-      d.setDate(startDate.getDate() + i);
-      const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const col = i % 7;
-      const row = Math.floor(i / 7);
-      ctx.fillStyle = trainedDates.has(ds) ? p.pr : p.chipInactive;
-      ctx.beginPath();
-      ctx.roundRect(72 + col * (cell + gap), gridY + row * (cell + gap), cell, cell, 12);
-      ctx.fill();
-    }
-
-    const stats = [];
-    if (totalWorkouts > 0) stats.push(['WORKOUTS', `${totalWorkouts}`]);
-    if (totalVolume > 0) stats.push(['LIFTED TODAY', `${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })} kg`]);
-    const prCount = (rows || []).filter((r) => r.isPr).length;
-    if (prCount > 0) stats.push(['NEW BESTS', `${prCount}`]);
-    let y = height - (story ? 430 : 280);
-    ctx.fillStyle = p.divider;
-    ctx.fillRect(72, y - 56, width - 144, 3);
-    for (const [label, val] of stats.slice(0, 3)) {
-      ctx.fillStyle = p.muted;
-      ctx.font = '600 24px ' + fontSans;
-      ctx.fillText(label, 72, y);
-      ctx.fillStyle = p.ink;
-      ctx.font = '700 48px ' + fontDisplay;
-      ctx.textAlign = 'right';
-      ctx.fillText(val, width - 72, y + 6);
-      ctx.textAlign = 'left';
-      y += story ? 105 : 74;
-    }
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0, 0, width, height);
   }
 
-  // Short exercise names footer line
-  const names = (rows || [])
-    .filter((r) => !r.skipped)
-    .map((r) => getShortExerciseName(r.name))
-    .filter(Boolean);
-  let nameLine = names.slice(0, 5).join(' · ');
-  const nameSize = fitFont(ctx, nameLine, width - 144, fontSans, 24, 16);
-  ctx.font = `600 ${nameSize}px ` + fontSans;
-  ctx.fillStyle = p.muted;
-  ctx.fillText(nameLine, 72, height - 118);
+  drawBrandHeader(ctx, {
+    x: padX,
+    y: safeTop,
+    p,
+    fontDisplay,
+    athleteName: athleteProfile?.name || '',
+  });
 
-  // One square per training day motif + Athix signature footer
-  const sqY = height - 102;
-  ctx.fillStyle = p.accent || '#2f5bff';
-  ctx.fillRect(72, sqY, 14, 14);
-  ctx.fillStyle = p.footer;
-  ctx.font = '600 22px ' + fontSans;
-  ctx.fillText('SAME WORK. BETTER YOU. · ATHIX', 72, height - 64);
+  if (cardType === 'pr' && data.hasRealPR && data.prRow) {
+    const shortName = getShortExerciseName(data.prRow.name) || 'Lift';
+    const topSet = data.topExercises.find((e) => e.isPR)?.bestLabel || '';
+
+    ctx.fillStyle = p.pr;
+    ctx.font = `700 30px ${fontSans}`;
+    ctx.fillText('NEW BEST', padX, safeTop + 130);
+
+    fitFont(ctx, shortName.toUpperCase(), contentW, fontDisplay, story ? 104 : 76, 48, 700);
+    ctx.fillStyle = p.ink;
+    ctx.fillText(shortName.toUpperCase(), padX, safeTop + (story ? 235 : 210));
+
+    if (topSet) {
+      fitFont(ctx, topSet, contentW, fontDisplay, story ? 132 : 96, 56, 700);
+      ctx.fillStyle = p.pr;
+      ctx.fillText(topSet, padX, safeTop + (story ? 385 : 320));
+    }
+
+    const stats = [];
+    if (data.durationLabel) stats.push(['DURATION', data.durationLabel]);
+    if (data.volumeLabel) stats.push(['LIFTED', data.volumeLabel]);
+    if (showBwRatio && bwKg > 0 && Number(data.prRow?.est1RMKg) > 0) {
+      const ratio = (Number(data.prRow.est1RMKg) / bwKg).toFixed(2);
+      if (Number(ratio) > 0) stats.push(['BW RATIO', `${ratio}×`]);
+    }
+    if (data.weekStreak) stats.push(['STREAK', `${data.weekStreak} wk`]);
+
+    let sy = story ? safeBottom - 360 : safeBottom - 260;
+    for (const [k, v] of stats.slice(0, 3)) {
+      ctx.fillStyle = p.muted;
+      ctx.font = `600 26px ${fontSans}`;
+      ctx.fillText(k, padX, sy);
+      ctx.fillStyle = p.ink;
+      ctx.font = `700 40px ${fontDisplay}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(v, padX + contentW, sy + 2);
+      ctx.textAlign = 'left';
+      sy += 68;
+    }
+
+    drawFooter(ctx, {
+      x: padX,
+      y: safeBottom,
+      width: contentW,
+      p,
+      fontSans,
+      signature: data.signature,
+      dateLabel: data.dateLabel,
+    });
+    return;
+  }
+
+  if (cardType === 'week') {
+    ctx.fillStyle = p.pr;
+    ctx.font = `700 30px ${fontSans}`;
+    ctx.fillText('MY WEEK', padX, safeTop + 130);
+
+    const weekHero = data.weekActiveCount === 1 ? '1 day trained.' : `${data.weekActiveCount} days trained.`;
+    fitFont(ctx, weekHero.toUpperCase(), contentW, fontDisplay, story ? 112 : 84, 52, 700);
+    ctx.fillStyle = p.ink;
+    ctx.fillText(weekHero.toUpperCase(), padX, safeTop + (story ? 245 : 220));
+
+    // 7 day squares (Mon–Sun)
+    const gap = 16;
+    const sqW = Math.floor((contentW - gap * 6) / 7);
+    const sqH = story ? 140 : 108;
+    const sqY = safeTop + (story ? 360 : 300);
+
+    data.weekDays.forEach((d, i) => {
+      const sx = padX + i * (sqW + gap);
+      ctx.fillStyle = d.active ? d.color || p.brand : p.chipInactive;
+      ctx.beginPath();
+      ctx.roundRect(sx, sqY, sqW, sqH, 16);
+      ctx.fill();
+
+      ctx.fillStyle = d.active ? '#ffffff' : p.muted;
+      ctx.font = `700 ${story ? 32 : 26}px ${fontSans}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(d.label, sx + sqW / 2, sqY + sqH / 2 + 11);
+      ctx.textAlign = 'left';
+    });
+
+    if (data.weekStreak) {
+      ctx.fillStyle = p.muted;
+      ctx.font = `600 32px ${fontSans}`;
+      ctx.fillText(`${data.weekStreak}-week streak`, padX, sqY + sqH + 74);
+    }
+
+    drawFooter(ctx, {
+      x: padX,
+      y: safeBottom,
+      width: contentW,
+      p,
+      fontSans,
+      signature: data.signature,
+      dateLabel: data.dateLabel,
+    });
+    return;
+  }
+
+  // Default: "Today's Work" card
+  ctx.fillStyle = p.muted;
+  ctx.font = `700 28px ${fontSans}`;
+  ctx.fillText("TODAY'S WORK", padX, safeTop + 118);
+
+  fitFont(ctx, data.title.toUpperCase(), contentW, fontDisplay, story ? 96 : 72, 46, 700);
+  ctx.fillStyle = p.ink;
+  ctx.fillText(data.title.toUpperCase(), padX, safeTop + (story ? 212 : 190));
+
+  // Hero line ("14 sets. Showed up." / "5 km · 5:24/km" / "6 rounds. Showed up.")
+  fitFont(ctx, data.heroLine, contentW, fontDisplay, story ? 104 : 74, 44, 700);
+  ctx.fillStyle = p.pr;
+  ctx.fillText(data.heroLine, padX, safeTop + (story ? 326 : 276));
+
+  let curY = safeTop + (story ? 395 : 326);
+
+  // Meta row: duration & volume (only if > 0; never show 0)
+  const metaBits = [];
+  if (data.durationLabel) metaBits.push(data.durationLabel);
+  if (data.volumeLabel) metaBits.push(data.volumeLabel);
+  if (metaBits.length > 0) {
+    ctx.fillStyle = p.muted;
+    ctx.font = `600 ${story ? 34 : 28}px ${fontSans}`;
+    ctx.fillText(metaBits.join('  ·  '), padX, curY);
+    curY += story ? 72 : 54;
+  }
+
+  // Session trace (hidden automatically if < 2 valid distinct timestamps)
+  if (data.trace.length >= 2) {
+    const traceH = story ? 140 : 96;
+    drawSessionTrace(ctx, {
+      x: padX,
+      y: curY,
+      width: contentW,
+      height: traceH,
+      trace: data.trace,
+      trackColor: p.barTrack,
+    });
+    curY += traceH + (story ? 74 : 46);
+  } else {
+    curY += story ? 40 : 20;
+  }
+
+  // Up to 3 top exercises with best set
+  if (data.topExercises.length > 0) {
+    const rowH = story ? 116 : 86;
+    const blockH = data.topExercises.length * rowH + 28;
+    const maxBlockY = safeBottom - 80 - blockH;
+    const listY = Math.min(curY, Math.max(curY, maxBlockY));
+
+    ctx.fillStyle = p.cardBg;
+    ctx.beginPath();
+    ctx.roundRect(padX, listY, contentW, blockH, 22);
+    ctx.fill();
+
+    data.topExercises.forEach((ex, i) => {
+      const ry = listY + 72 + i * rowH;
+      // Sport accent bar
+      ctx.fillStyle = ex.color;
+      ctx.beginPath();
+      ctx.roundRect(padX + 26, ry - 34, 8, 42, 4);
+      ctx.fill();
+
+      ctx.fillStyle = p.ink;
+      fitFont(ctx, ex.name, contentW * 0.56, fontSans, story ? 36 : 30, 24, 700);
+      ctx.fillText(ex.name, padX + 52, ry);
+
+      ctx.fillStyle = ex.isPR ? p.pr : p.muted;
+      const rightText = ex.isPR ? `${ex.bestLabel}  PR` : ex.bestLabel;
+      fitFont(ctx, rightText, contentW * 0.36, fontDisplay, story ? 38 : 32, 24, 700);
+      ctx.textAlign = 'right';
+      ctx.fillText(rightText, padX + contentW - 26, ry + 1);
+      ctx.textAlign = 'left';
+    });
+  }
+
+  drawFooter(ctx, {
+    x: padX,
+    y: safeBottom,
+    width: contentW,
+    p,
+    fontSans,
+    signature: data.signature,
+    dateLabel: data.dateLabel,
+  });
+
+  // Unused param lint guard
+  void weightUnit;
+}
+
+async function renderShareBlob(opts) {
+  const size = opts.size || 'story';
+  const width = 1080;
+  const height = size === 'story' ? 1920 : 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  drawRedesignedCard(ctx, { width, height, ...opts });
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+export async function generateWrapPosterCard({
+  periodType,
+  recap,
+  weightUnit,
+  athleteProfile,
+  allSessions = [],
+  size = 'story',
+  onNotify,
+}) {
+  try {
+    const width = 1080;
+    const height = size === 'story' ? 1920 : 1080;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const story = size === 'story';
+    const padX = story ? 84 : 68;
+    const contentW = width - padX * 2;
+    const safeTop = story ? 270 : 68;
+    const safeBottom = story ? height - 270 : height - 64;
+    const fontDisplay = '"Barlow Condensed", system-ui, sans-serif';
+    const fontSans = '"Barlow", system-ui, sans-serif';
+    const p = stylePalette(defaultCardStyle(), false);
+
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0, 0, width, height);
+    drawBrandHeader(ctx, { x: padX, y: safeTop, p, fontDisplay, athleteName: athleteProfile?.name || '' });
+
+    const heading = periodType === 'week' ? 'WEEKLY WRAP' : 'MONTHLY WRAP';
+    ctx.fillStyle = p.pr;
+    ctx.font = `700 30px ${fontSans}`;
+    ctx.fillText(heading, padX, safeTop + 130);
+
+    const sessionsCount = Number(recap?.curr?.sessionsCount) || 0;
+    const headline = `${sessionsCount} ${sessionsCount === 1 ? 'workout' : 'workouts'}. Showed up.`;
+    fitFont(ctx, headline.toUpperCase(), contentW, fontDisplay, story ? 104 : 78, 48, 700);
+    ctx.fillStyle = p.ink;
+    ctx.fillText(headline.toUpperCase(), padX, safeTop + (story ? 235 : 210));
+
+    // Training day squares
+    const days = [...new Set((allSessions || []).filter((s) => s.status === 'completed' && s.localDate).map((s) => s.localDate))].slice(-28);
+    if (days.length > 0) {
+      const cols = 7;
+      const gap = 14;
+      const sq = Math.min(72, Math.floor((contentW - gap * (cols - 1)) / cols));
+      const sy0 = safeTop + (story ? 310 : 265);
+      for (let i = 0; i < 28; i += 1) {
+        const r = Math.floor(i / cols);
+        const c = i % cols;
+        ctx.fillStyle = i < days.length ? p.brand : p.chipInactive;
+        ctx.beginPath();
+        ctx.roundRect(padX + c * (sq + gap), sy0 + r * (sq + gap), sq, sq, 12);
+        ctx.fill();
+      }
+    }
+
+    const stats = [];
+    const vol = Number(recap?.displayVolume) || 0;
+    if (vol > 0) stats.push(['VOLUME', `${vol.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnit}`]);
+    const durMin = Math.round(Number(recap?.curr?.totalDurationMin) || 0);
+    if (durMin > 0) stats.push(['ACTIVE TIME', durMin >= 60 ? `${(durMin / 60).toFixed(1)} h` : `${durMin} min`]);
+
+    let sy = safeBottom - 210;
+    for (const [k, v] of stats.slice(0, 2)) {
+      ctx.fillStyle = p.muted;
+      ctx.font = `600 28px ${fontSans}`;
+      ctx.fillText(k, padX, sy);
+      ctx.fillStyle = p.ink;
+      ctx.font = `700 44px ${fontDisplay}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(v, padX + contentW, sy + 2);
+      ctx.textAlign = 'left';
+      sy += 74;
+    }
+
+    drawFooter(ctx, {
+      x: padX,
+      y: safeBottom,
+      width: contentW,
+      p,
+      fontSans,
+      signature: 'Same work. Better you.',
+      dateLabel: recap?.bounds?.label || '',
+    });
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (blob) {
+      await saveOrShareBlob(blob, `athix-${periodType}-wrap-${size}.png`, `Athix ${heading}`, 'Same work. Better you.', onNotify, 'share');
+    }
+  } catch {
+    onNotify?.('Could not generate wrap card.');
+  }
+}
+
+function toggleBtn(active) {
+  return {
+    padding: '0.32rem 0.7rem',
+    border: 'none',
+    cursor: 'pointer',
+    fontSize: '0.78rem',
+    fontWeight: 600,
+    background: active ? 'var(--accent)' : 'transparent',
+    color: active ? 'var(--accent-contrast)' : 'var(--muted)',
+  };
+}
+
+function cardTypeLabel(t) {
+  if (t === 'today') return "Today's Work";
+  if (t === 'pr') return 'New Best';
+  if (t === 'week') return 'My Week';
+  return t;
+}
+
+/**
+ * Inline live card preview shown at the top of the saved session summary (`CompareAndGraphs`).
+ * Includes Share / Save / Add photo / card type switcher.
+ */
+export function SessionSummaryCard({
+  session,
+  rows = [],
+  athleteProfile,
+  allSessions = [],
+  weekStreak = 0,
+  weightUnit = 'kg',
+  distUnit = 'km',
+  defaultExpanded = true,
+  onNotify,
+}) {
+  const data = useMemo(
+    () => buildShareCardData({ session, rows, allSessions, weekStreak, weightUnit, distUnit }),
+    [session, rows, allSessions, weekStreak, weightUnit, distUnit]
+  );
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [cardType, setCardType] = useState('today');
+  const [style, setStyle] = useState(defaultCardStyle);
+  const [photoImg, setPhotoImg] = useState(null);
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [previewSrc, setPreviewSrc] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef(null);
+  const bwKg = Number(session?.bodyweightKg) || Number(athleteProfile?.bodyweightKg) || 0;
+
+  useEffect(() => {
+    setExpanded(defaultExpanded);
+  }, [session?.id, defaultExpanded]);
+
+  const activeType = data.availableTypes.includes(cardType) ? cardType : 'today';
+
+  useEffect(() => {
+    let active = true;
+    let lastUrl = '';
+    renderShareBlob({
+      size: 'story',
+      style,
+      cardType: activeType,
+      data,
+      athleteProfile,
+      photoImg,
+      weightUnit,
+      bwKg,
+      showBwRatio: bwKg > 0,
+    }).then((blob) => {
+      if (!active || !blob) return;
+      lastUrl = URL.createObjectURL(blob);
+      setPreviewSrc(lastUrl);
+    });
+    return () => {
+      active = false;
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+    };
+  }, [style, activeType, data, athleteProfile, photoImg, weightUnit, bwKg]);
+
+  useEffect(() => {
+    return () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    };
+  }, [photoUrl]);
+
+  const handlePhotoPick = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      setPhotoUrl(url);
+      setPhotoImg(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      onNotify?.('Could not load photo.');
+    };
+    img.src = url;
+    e.target.value = '';
+  };
+
+  const handleExport = async (mode) => {
+    setBusy(true);
+    try {
+      const blob = await renderShareBlob({
+        size: 'story',
+        style,
+        cardType: activeType,
+        data,
+        athleteProfile,
+        photoImg,
+        weightUnit,
+        bwKg,
+        showBwRatio: bwKg > 0,
+      });
+      if (blob) {
+        await saveOrShareBlob(
+          blob,
+          `athix-${activeType}-${data.dateLabel || 'session'}.png`,
+          `Athix — ${data.title}`,
+          data.signature,
+          onNotify,
+          mode
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!session) return null;
+
+  if (!expanded) {
+    return (
+      <div className="bento-card" style={{ marginBlockEnd: '0.85rem', paddingBlock: '0.6rem' }}>
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setExpanded(true)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: 'transparent',
+            border: 0,
+            padding: '0.15rem 0',
+            color: 'inherit',
+            cursor: 'pointer',
+            fontWeight: 650,
+            fontSize: '0.94rem',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            <ShareNetwork size={16} weight="duotone" aria-hidden="true" />
+            <span>Share card</span>
+          </span>
+          <span className="small muted">{data.heroLine} ▾</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bento-card" style={{ marginBlockEnd: '0.9rem', display: 'grid', gap: '0.65rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+          {data.availableTypes.map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={activeType === t ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+              style={{ minBlockSize: '36px', padding: '0.2rem 0.65rem', fontSize: '0.8rem' }}
+              onClick={() => setCardType(t)}
+            >
+              {cardTypeLabel(t)}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          {!photoImg && (
+            <div style={{ display: 'inline-flex', border: '1px solid var(--border-strong)', borderRadius: 999, overflow: 'hidden' }}>
+              {['dark', 'light', 'blue'].map((st) => (
+                <button key={st} type="button" style={toggleBtn(style === st)} onClick={() => setStyle(st)}>
+                  {st[0].toUpperCase() + st.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Hide share card"
+            onClick={() => setExpanded(false)}
+            style={{ minBlockSize: '34px', padding: '0.15rem 0.45rem', fontSize: '0.8rem' }}
+          >
+            Hide
+          </button>
+        </div>
+      </div>
+
+      {previewSrc && (
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <img
+            src={previewSrc}
+            alt={`${cardTypeLabel(activeType)} share card preview`}
+            style={{
+              display: 'block',
+              width: '100%',
+              maxWidth: '280px',
+              borderRadius: 12,
+              border: '1px solid var(--border-strong)',
+            }}
+          />
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoPick}
+        style={{ display: 'none' }}
+        aria-label="Choose background photo"
+      />
+
+      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => handleExport('share')}>
+          <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
+          <span>Share</span>
+        </button>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleExport('save')}>
+          <DownloadSimple size={15} weight="bold" aria-hidden="true" />
+          <span>Save</span>
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
+          <Camera size={15} weight="duotone" aria-hidden="true" />
+          <span>{photoImg ? 'Change photo' : 'Add photo'}</span>
+        </button>
+        {photoImg && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              if (photoUrl) URL.revokeObjectURL(photoUrl);
+              setPhotoUrl('');
+              setPhotoImg(null);
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+            <span>Remove</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function ShareCardButton({
   session,
-  overall,
-  rows,
+  rows = [],
   athleteProfile,
   allSessions = [],
   weekStreak = 0,
+  weightUnit = 'kg',
+  distUnit = 'km',
+  label = 'Share',
   onNotify,
-  label = 'Share this win',
 }) {
-  const cardMeta = detectCardOptions({ session, rows, allSessions, weekStreak });
-  const [busy, setBusy] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewStyle, setPreviewStyle] = useState(defaultCardStyle);
-  const [previewCardType, setPreviewCardType] = useState(cardMeta.defaultType);
-  const [showBwRatio, setShowBwRatio] = useState(true);
-  const [previewConfig, setPreviewConfig] = useState(null);
-  const [previewSrc, setPreviewSrc] = useState(null);
-  const [previewBlob, setPreviewBlob] = useState(null);
-  const wrapRef = useRef(null);
-
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const onPointerDown = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [menuOpen]);
-
-  useEffect(() => {
-    const dlg = wrapRef.current;
-    if (!dlg || typeof dlg.showModal !== 'function') return;
-    if (menuOpen && !dlg.open) dlg.showModal();
-    if (!menuOpen && dlg.open) dlg.close();
-  }, [menuOpen]);
-
-  async function renderCardBlob({ size, style, cardType = previewCardType, bwRatio = showBwRatio }) {
-    const height = size === 'story' ? 1920 : 1080;
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    drawCard(ctx, {
-      width: 1080,
-      height,
-      size,
-      style,
-      cardType,
-      showBwRatio: bwRatio,
-      session,
-      overall,
-      rows,
-      athleteProfile,
-      allSessions,
-      weekStreak,
-    });
-    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  }
-
-  async function openPreview(size) {
-    if (!session) return;
-    setMenuOpen(false);
-    setBusy(true);
-    const initialType = cardMeta.defaultType;
-    setPreviewCardType(initialType);
-    try {
-      const blob = await renderCardBlob({ size, style: previewStyle, cardType: initialType, bwRatio: showBwRatio });
-      setPreviewConfig({ size, style: previewStyle });
-      setPreviewBlob(blob);
-      setPreviewSrc(URL.createObjectURL(blob));
-      setPreviewOpen(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function closePreview() {
-    if (previewSrc) {
-      URL.revokeObjectURL(previewSrc);
-      setPreviewSrc(null);
-    }
-    setPreviewBlob(null);
-    setPreviewConfig(null);
-    setPreviewOpen(false);
-  }
-
-  async function rerenderPreview(next = {}) {
-    if (!previewConfig) return;
-    const nextStyle = next.style ?? previewStyle;
-    const nextType = next.cardType ?? previewCardType;
-    const nextRatio = next.bwRatio ?? showBwRatio;
-    setPreviewStyle(nextStyle);
-    setPreviewCardType(nextType);
-    setShowBwRatio(nextRatio);
-    setBusy(true);
-    try {
-      const blob = await renderCardBlob({ size: previewConfig.size, style: nextStyle, cardType: nextType, bwRatio: nextRatio });
-      if (previewSrc) URL.revokeObjectURL(previewSrc);
-      setPreviewBlob(blob);
-      setPreviewSrc(URL.createObjectURL(blob));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleStyleChange(nextStyle) {
-    await rerenderPreview({ style: nextStyle });
-  }
-
-  async function handleSharePreview() {
-    if (!previewBlob || !previewConfig) return;
-    setBusy(true);
-    try {
-      const suffix = previewConfig.size === 'story' ? '-story' : '';
-      const filename = `athix-${session?.localDate || 'workout'}${suffix}.png`;
-      const outcome = await shareOrDownloadPng(previewBlob, filename);
-      if (outcome === 'shared') onNotify?.('Shared workout card.');
-      else if (outcome === 'downloaded') onNotify?.(`Saved 1080×${previewConfig.size === 'story' ? 1920 : 1080} workout card.`);
-      else if (outcome === 'error') onNotify?.('Could not share card on device.');
-      closePreview();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSavePreview() {
-    if (!previewBlob || !previewConfig) return;
-    try {
-      const suffix = previewConfig.size === 'story' ? '-story' : '';
-      const filename = `athix-${session?.localDate || 'workout'}${suffix}.png`;
-      const url = URL.createObjectURL(previewBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-      onNotify?.(`Saved 1080×${previewConfig.size === 'story' ? 1920 : 1080} workout card.`);
-      closePreview();
-    } catch {
-      onNotify?.('Could not save card.');
-    }
-  }
-
-  const toggleBtn = (active) => ({
-    border: 'none',
-    borderRadius: 0,
-    padding: '0.22rem 0.72rem',
-    fontSize: '0.78rem',
-    fontWeight: 600,
-    fontFamily: '"Barlow", system-ui, sans-serif',
-    background: active ? 'var(--signal)' : 'transparent',
-    color: active ? 'var(--signal-contrast)' : 'var(--muted)',
-    cursor: 'pointer',
-  });
+  const [open, setOpen] = useState(false);
+  const dialogRef = useRef(null);
+  useDialogOpenSync(dialogRef, open);
 
   return (
     <>
       <button
         type="button"
         className="btn btn-ghost btn-sm"
-        disabled={busy}
-        onClick={() => setMenuOpen((v) => !v)}
-        aria-expanded={menuOpen}
+        onClick={() => setOpen(true)}
         aria-label="Share workout summary card"
-        title="Share summary card"
       >
         <ShareNetwork size={15} weight="duotone" aria-hidden="true" />
         <span>{label}</span>
       </button>
       <dialog
-        ref={wrapRef}
+        ref={dialogRef}
         className="app-dialog"
         aria-label="Share workout card"
         onCancel={(e) => {
           e.preventDefault();
-          setMenuOpen(false);
+          setOpen(false);
         }}
       >
         <div className="dialog-header">
-          <h3 className="sheet-title" style={{ fontSize: '1.08rem' }}>Share Workout</h3>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMenuOpen(false)}>
+          <h3 className="sheet-title" style={{ fontSize: '1.05rem' }}>Share card</h3>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
             Close
           </button>
         </div>
-        <div style={{ display: 'grid', gap: '0.6rem' }}>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => openPreview('story')}>
-            Story Card (1080×1920)
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => openPreview('square')}>
-            Square Card (1080×1080)
-          </button>
-        </div>
+        {open && (
+          <SessionSummaryCard
+            session={session}
+            rows={rows}
+            athleteProfile={athleteProfile}
+            allSessions={allSessions}
+            weekStreak={weekStreak}
+            weightUnit={weightUnit}
+            distUnit={distUnit}
+            onNotify={onNotify}
+          />
+        )}
       </dialog>
-      {previewOpen && (
-        <dialog
-          open
-          className="app-dialog"
-          aria-label="Preview workout card"
-          onCancel={closePreview}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            maxInlineSize: 'none',
-            width: '100%',
-            height: '100%',
-            padding: 0,
-            margin: 0,
-            border: 'none',
-            borderRadius: 0,
-            background: 'transparent',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 9999,
-          }}
-        >
-          <div
-            style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--border-strong)',
-              borderRadius: 16,
-              padding: '1rem 1rem 1.25rem',
-              width: 'min(92vw, 560px)',
-              maxHeight: 'min(90vh, 1000px)',
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '0.8rem',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', width: '100%' }}>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text)' }}>Card preview</h3>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 999,
-                  overflow: 'hidden',
-                }}
-              >
-                <button
-                  type="button"
-                  style={toggleBtn(previewStyle === 'dark')}
-                  onClick={() => handleStyleChange('dark')}
-                >
-                  Dark
-                </button>
-                <button
-                  type="button"
-                  style={toggleBtn(previewStyle === 'light')}
-                  onClick={() => handleStyleChange('light')}
-                >
-                  Light
-                </button>
-                <button
-                  type="button"
-                  style={toggleBtn(previewStyle === 'blue')}
-                  onClick={() => handleStyleChange('blue')}
-                >
-                  Blue
-                </button>
-              </div>
-              <button type="button" onClick={closePreview} style={{ border: 'none', background: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '1.35rem', lineHeight: 1, padding: 0 }}>
-                ✕
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: '0.4rem', width: '100%', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                {cardMeta.options.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={previewCardType === t ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                    onClick={() => rerenderPreview({ cardType: t })}
-                  >
-                    {t === 'pr' ? 'Personal Best' : t === 'milestone' ? 'Milestone' : 'Consistency'}
-                  </button>
-                ))}
-              </div>
-              {previewCardType === 'pr' && (
-                <button
-                  type="button"
-                  className={showBwRatio ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
-                  onClick={() => rerenderPreview({ bwRatio: !showBwRatio })}
-                >
-                  {showBwRatio ? 'BW ratio: On' : 'BW ratio: Off'}
-                </button>
-              )}
-            </div>
-            <img
-              src={previewSrc}
-              alt="Preview of workout share card"
-              style={{
-                display: 'block',
-                width: 'auto',
-                maxWidth: 'min(90vw, 500px)',
-                maxHeight: 'min(72vh, 860px)',
-                height: 'auto',
-                objectFit: 'contain',
-                borderRadius: 12,
-                border: '1px solid var(--border-strong)',
-                background: '#0000000d',
-              }}
-            />
-            <div style={{ display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn-ghost" onClick={closePreview}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={handleSavePreview} disabled={busy}>
-                Save image
-              </button>
-              <button type="button" className="btn btn-primary" onClick={handleSharePreview} disabled={busy}>
-                Share
-              </button>
-            </div>
-          </div>
-        </dialog>
-      )}
     </>
   );
 }
+
+// Re-export helper for external tests/checks if needed
+export { convertWeightFromKg };

@@ -4,7 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   build: {
-    sourcemap: true,
+    sourcemap: false,
   },
   plugins: [
     react(),
@@ -25,6 +25,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,json,mjs,woff2,png}'],
+        globIgnores: ['download.html', 'privacy-policy.html', 'screenshots/**'],
+        navigateFallbackDenylist: [/^\/download\.html/, /^\/privacy-policy\.html/, /^\/screenshots\//],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),

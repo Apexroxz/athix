@@ -19,17 +19,25 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "SessionNotification")
 public class SessionNotificationPlugin extends Plugin {
-    private static final String CHANNEL_ID = "active-session-v1";
+    // IMPORTANCE_DEFAULT + silent + VISIBILITY_PUBLIC so Android/One UI shows it on the lock screen
+    private static final String CHANNEL_ID = "active-session-v2";
     private static final int SESSION_NOTIF_ID = 2001;
 
+    @Override
+    public void load() {
+        ensureChannel(getContext());
+    }
+
     private void ensureChannel(Context ctx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
                 "Active Workout Session",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             );
-            channel.setDescription("Live workout timer in the notification bar and lock screen");
+            channel.setDescription("Live workout timer in the notification shade and lock screen");
+            channel.setSound(null, null);
+            channel.enableVibration(false);
             channel.setShowBadge(false);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             NotificationManager mgr = ctx.getSystemService(NotificationManager.class);
@@ -66,14 +74,16 @@ public class SessionNotificationPlugin extends Plugin {
         PendingIntent pendingIntent = PendingIntent.getActivity(ctx, 0, launchIntent, flags);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(ctx.getApplicationInfo().icon)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(body)
             .setWhen(startedAt)
             .setShowWhen(true)
             .setUsesChronometer(true)
             .setOngoing(true)
+            .setSilent(true)
             .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
             .setContentIntent(pendingIntent);
